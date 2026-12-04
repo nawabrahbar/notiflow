@@ -17,8 +17,10 @@ User-facing explanation:
 - Activity filters: **All, Digest, History, Silenced, Allowed**, in that order.
 - History-only entries show one **History** status pill in the same position as
   the Allowed/Silenced pill, replacing it rather than appearing as a second badge.
-  The stored delivery outcome remains intact for filtering and policy behavior.
+  The stored delivery outcome remains intact for policy behavior and backup.
 - The History filter shows notifications captured through history-only tracking.
+- The Allowed filter and its count exclude History-source entries, even when
+  their delivery outcome was allowed. All and History still show those entries.
 - A floating **Manage apps** button appears only while History is selected.
   Match the Rules floating-button styling and smooth scroll-driven collapse and
   expansion on phone and tablet.

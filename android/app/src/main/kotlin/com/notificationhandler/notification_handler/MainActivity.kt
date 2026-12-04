@@ -9,12 +9,20 @@ import io.flutter.plugin.common.MethodChannel
 class MainActivity : FlutterActivity() {
     private val CHANNEL = "com.notificationhandler/bridge"
     private var bridge: AndroidNotificationBridge? = null
+    private var updates: PlayAppUpdateBridge? = null
     private var pendingDigestOpen = false
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         val channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL)
         bridge = AndroidNotificationBridge(applicationContext, channel, this)
+        updates = PlayAppUpdateBridge(this, flutterEngine.dartExecutor.binaryMessenger)
+    }
+
+    override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        updates?.dispose()
+        updates = null
+        super.cleanUpFlutterEngine(flutterEngine)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -45,6 +53,7 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (updates?.handleActivityResult(requestCode, resultCode) == true) return
         if (bridge?.handleActivityResult(requestCode, resultCode, data) == true) {
             return
         }

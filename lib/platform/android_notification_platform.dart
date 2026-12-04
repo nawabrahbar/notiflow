@@ -1,7 +1,9 @@
 import 'dart:convert';
-import 'package:flutter/foundation.dart';
+
 import 'package:flutter/services.dart';
+
 import '../domain/models/digest_window.dart';
+import '../domain/models/insights.dart';
 import '../domain/models/managed_app.dart';
 import '../domain/models/schedule_rule.dart';
 import '../domain/models/temporary_override.dart';
@@ -9,8 +11,91 @@ import 'notification_platform_interface.dart';
 
 /// Android implementation of [NotificationPlatformInterface] communicating via [MethodChannel].
 class AndroidNotificationPlatform implements NotificationPlatformInterface {
-  static const MethodChannel _channel =
-      MethodChannel('com.notificationhandler/bridge');
+  static const MethodChannel _channel = MethodChannel(
+    'com.notificationhandler/bridge',
+  );
+
+  static Future<void> openPlayStore() =>
+      _channel.invokeMethod<void>('openPlayStore');
+
+  @override
+  Future<Map<String, dynamic>> readBackupSnapshot({
+    required Set<String> categories,
+    required bool includeInsights,
+  }) => getBackupSnapshot(
+    categories: categories,
+    includeInsights: includeInsights,
+  );
+
+  @override
+  Future<Map<String, dynamic>> applyBackupSnapshot({
+    required Map<String, dynamic> snapshot,
+    required Set<String> activityPackages,
+    required Set<String> categories,
+    required bool activityReplace,
+    required Set<String> insightsPackages,
+    required bool insightsReplace,
+  }) => restoreBackupSnapshot(
+    snapshot: snapshot,
+    activityPackages: activityPackages,
+    categories: categories,
+    activityReplace: activityReplace,
+    insightsPackages: insightsPackages,
+    insightsReplace: insightsReplace,
+  );
+
+  static Future<Insights> fetchInsights() async {
+    final raw = await _channel.invokeMethod<String>('getInsights');
+    if (raw == null) throw StateError('Insights data is unavailable.');
+    return Insights.fromJson(Map<String, dynamic>.from(jsonDecode(raw) as Map));
+  }
+
+  static Future<Map<String, dynamic>> getBackupSnapshot({
+    required Set<String> categories,
+    required bool includeInsights,
+  }) async {
+    final raw = await _channel.invokeMethod<String>('getBackupSnapshot', {
+      'categories': categories.toList(),
+      'includeInsights': includeInsights,
+    });
+    if (raw == null) throw StateError('Backup data is unavailable.');
+    return Map<String, dynamic>.from(jsonDecode(raw) as Map);
+  }
+
+  static Future<Map<String, dynamic>> restoreBackupSnapshot({
+    required Map<String, dynamic> snapshot,
+    required Set<String> activityPackages,
+    required Set<String> categories,
+    required bool activityReplace,
+    required Set<String> insightsPackages,
+    required bool insightsReplace,
+  }) async {
+    final raw = await _channel.invokeMethod<String>('restoreBackupSnapshot', {
+      'snapshot': jsonEncode(snapshot),
+      'activityPackages': activityPackages.toList(),
+      'categories': categories.toList(),
+      'activityReplace': activityReplace,
+      'insightsPackages': insightsPackages.toList(),
+      'insightsReplace': insightsReplace,
+    });
+    if (raw == null) throw StateError('Backup restore returned no result.');
+    return Map<String, dynamic>.from(jsonDecode(raw) as Map);
+  }
+
+  static Future<void> setInsightsEnabled(bool enabled) =>
+      _channel.invokeMethod<void>('setInsightsEnabled', {'enabled': enabled});
+
+  static Future<void> clearInsights() =>
+      _channel.invokeMethod<void>('clearInsights');
+
+  static Future<void> resetAllData() =>
+      _channel.invokeMethod<void>('resetAllData');
+
+  static Future<void> deleteActivityForApps(List<String> packages) => _channel
+      .invokeMethod<void>('deleteActivityForApps', {'packages': packages});
+
+  static Future<void> deleteAllActivityDetails() =>
+      _channel.invokeMethod<void>('deleteAllActivityDetails');
 
   @override
   Future<bool> isPlatformSupported() async => true;
@@ -18,8 +103,9 @@ class AndroidNotificationPlatform implements NotificationPlatformInterface {
   @override
   Future<bool> isNotificationAccessGranted() async {
     try {
-      final bool? granted =
-          await _channel.invokeMethod<bool>('isNotificationAccessGranted');
+      final bool? granted = await _channel.invokeMethod<bool>(
+        'isNotificationAccessGranted',
+      );
       return granted ?? false;
     } on PlatformException {
       return false;
@@ -47,8 +133,9 @@ class AndroidNotificationPlatform implements NotificationPlatformInterface {
   @override
   Future<List<DiscoveredAppInfo>> getInstalledApplications() async {
     try {
-      final List<dynamic>? rawList =
-          await _channel.invokeMethod<List<dynamic>>('getInstalledApplications');
+      final List<dynamic>? rawList = await _channel.invokeMethod<List<dynamic>>(
+        'getInstalledApplications',
+      );
       if (rawList == null) return [];
 
       return rawList.map((item) {
@@ -69,8 +156,9 @@ class AndroidNotificationPlatform implements NotificationPlatformInterface {
   @override
   Future<List<DiscoveredAppInfo>> getInstalledAppsLite() async {
     try {
-      final rawList =
-          await _channel.invokeMethod<List<dynamic>>('getInstalledAppsLite');
+      final rawList = await _channel.invokeMethod<List<dynamic>>(
+        'getInstalledAppsLite',
+      );
       if (rawList == null) return [];
       return rawList.map((item) {
         final map = Map<String, dynamic>.from(item as Map);
@@ -91,7 +179,9 @@ class AndroidNotificationPlatform implements NotificationPlatformInterface {
     if (packageNames.isEmpty) return {};
     try {
       final raw = await _channel.invokeMethod<Map<dynamic, dynamic>>(
-          'getAppIcons', {'packageNames': packageNames});
+        'getAppIcons',
+        {'packageNames': packageNames},
+      );
       if (raw == null) return {};
       return {
         for (final e in raw.entries)
@@ -103,11 +193,15 @@ class AndroidNotificationPlatform implements NotificationPlatformInterface {
   }
 
   @override
-  Future<Map<String, bool>> getInstalledStatus(List<String> packageNames) async {
+  Future<Map<String, bool>> getInstalledStatus(
+    List<String> packageNames,
+  ) async {
     if (packageNames.isEmpty) return {};
     try {
       final raw = await _channel.invokeMethod<Map<dynamic, dynamic>>(
-          'getInstalledStatus', {'packageNames': packageNames});
+        'getInstalledStatus',
+        {'packageNames': packageNames},
+      );
       if (raw == null) return {};
       return {
         for (final e in raw.entries)
@@ -122,10 +216,13 @@ class AndroidNotificationPlatform implements NotificationPlatformInterface {
   Future<PackageChanges?> getChangedPackages(int sequenceNumber) async {
     try {
       final raw = await _channel.invokeMethod<Map<dynamic, dynamic>>(
-          'getChangedPackages', {'sequenceNumber': sequenceNumber});
+        'getChangedPackages',
+        {'sequenceNumber': sequenceNumber},
+      );
       if (raw == null) return null;
       return PackageChanges(
-        sequenceNumber: (raw['sequenceNumber'] as num?)?.toInt() ?? sequenceNumber,
+        sequenceNumber:
+            (raw['sequenceNumber'] as num?)?.toInt() ?? sequenceNumber,
         packageNames: [
           for (final p in (raw['packageNames'] as List<dynamic>? ?? const []))
             p as String,
@@ -166,10 +263,10 @@ class AndroidNotificationPlatform implements NotificationPlatformInterface {
     required String content,
   }) async {
     try {
-      final String? path = await _channel.invokeMethod<String>('exportBackupFile', {
-        'fileName': fileName,
-        'content': content,
-      });
+      final String? path = await _channel.invokeMethod<String>(
+        'exportBackupFile',
+        {'fileName': fileName, 'content': content},
+      );
       return path;
     } on Exception {
       return null;
@@ -177,14 +274,8 @@ class AndroidNotificationPlatform implements NotificationPlatformInterface {
   }
 
   @override
-  Future<String?> pickBackupFile() async {
-    try {
-      final String? content = await _channel.invokeMethod<String>('pickBackupFile');
-      return content;
-    } on Exception {
-      return null;
-    }
-  }
+  Future<String?> pickBackupFile() =>
+      _channel.invokeMethod<String>('pickBackupFile');
 
   static final Set<VoidCallback> _activityUpdatedListeners = {};
   static final Set<VoidCallback> _openDigestListeners = {};
@@ -238,8 +329,11 @@ class AndroidNotificationPlatform implements NotificationPlatformInterface {
   }
 
   /// Reads installed package metadata, including Flutter build overrides.
-  static Future<({String version, String buildNumber})> fetchAppVersion() async {
-    final raw = await _channel.invokeMapMethod<String, dynamic>('getAppVersion');
+  static Future<({String version, String buildNumber})>
+  fetchAppVersion() async {
+    final raw = await _channel.invokeMapMethod<String, dynamic>(
+      'getAppVersion',
+    );
     final version = raw?['version'];
     final buildNumber = raw?['buildNumber'];
     if (version is! String ||
@@ -255,7 +349,8 @@ class AndroidNotificationPlatform implements NotificationPlatformInterface {
   static Future<DigestNotificationSettings?> fetchDigestSettings() async {
     try {
       final raw = await _channel.invokeMethod<Map<dynamic, dynamic>>(
-          'getDigestSettings');
+        'getDigestSettings',
+      );
       if (raw == null) return null;
       return DigestNotificationSettings(
         enabled: raw['enabled'] as bool? ?? true,
@@ -281,8 +376,9 @@ class AndroidNotificationPlatform implements NotificationPlatformInterface {
   /// Notiflow can post notifications now.
   static Future<bool> requestNotificationPermission() async {
     try {
-      return await _channel
-              .invokeMethod<bool>('requestNotificationPermission') ??
+      return await _channel.invokeMethod<bool>(
+            'requestNotificationPermission',
+          ) ??
           false;
     } on Exception {
       return false;
@@ -302,7 +398,9 @@ class AndroidNotificationPlatform implements NotificationPlatformInterface {
   /// Asks for notification permission once per install or update.
   static Future<void> requestNotificationPermissionOnStartup() async {
     try {
-      await _channel.invokeMethod<bool>('requestNotificationPermissionOnStartup');
+      await _channel.invokeMethod<bool>(
+        'requestNotificationPermissionOnStartup',
+      );
     } on Exception {
       // Not available on this platform.
     }
@@ -311,10 +409,9 @@ class AndroidNotificationPlatform implements NotificationPlatformInterface {
   /// Launches an installed application by its [packageName].
   static Future<bool> openApp(String packageName) async {
     try {
-      final bool? launched = await _channel.invokeMethod<bool>(
-        'openApp',
-        {'packageName': packageName},
-      );
+      final bool? launched = await _channel.invokeMethod<bool>('openApp', {
+        'packageName': packageName,
+      });
       return launched ?? false;
     } on Exception {
       return false;
@@ -340,7 +437,9 @@ class AndroidNotificationPlatform implements NotificationPlatformInterface {
       if (raw == null || raw.isEmpty) return [];
       final List<dynamic> decoded = jsonDecode(raw) as List<dynamic>;
       return decoded
-          .map((e) => DigestWindow.fromJson(Map<String, dynamic>.from(e as Map)))
+          .map(
+            (e) => DigestWindow.fromJson(Map<String, dynamic>.from(e as Map)),
+          )
           .toList();
     } on Exception {
       return [];
@@ -351,7 +450,9 @@ class AndroidNotificationPlatform implements NotificationPlatformInterface {
   static Future<void> markDigestReviewed(List<int> windowIds) async {
     if (windowIds.isEmpty) return;
     try {
-      await _channel.invokeMethod<void>('markDigestReviewed', {'ids': windowIds});
+      await _channel.invokeMethod<void>('markDigestReviewed', {
+        'ids': windowIds,
+      });
     } on Exception {
       // No-op when running in tests or non-Android platform
     }
@@ -369,17 +470,18 @@ class AndroidNotificationPlatform implements NotificationPlatformInterface {
 
   /// Deletes only notifications captured in History-only mode for one package.
   static Future<void> deleteHistoryForApp(String packageName) async {
-    await _channel.invokeMethod<void>(
-      'deleteHistoryForApp',
-      {'packageName': packageName},
-    );
+    await _channel.invokeMethod<void>('deleteHistoryForApp', {
+      'packageName': packageName,
+    });
   }
 
   /// Deletes everything the given digest windows silenced.
   static Future<void> deleteDigestWindows(List<int> windowIds) async {
     if (windowIds.isEmpty) return;
     try {
-      await _channel.invokeMethod<void>('deleteDigestWindows', {'ids': windowIds});
+      await _channel.invokeMethod<void>('deleteDigestWindows', {
+        'ids': windowIds,
+      });
     } on Exception {
       // No-op when running in tests or non-Android platform
     }

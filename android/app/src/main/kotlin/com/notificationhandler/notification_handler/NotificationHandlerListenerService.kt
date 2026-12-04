@@ -152,36 +152,38 @@ class NotificationHandlerListenerService : NotificationListenerService(), HeldNo
         val canSnooze = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
             !sbn.isOngoing && !isForeground
 
-        val decision = scheduleStore.evaluateAndRecordNotification(
-            packageName = packageName,
-            postTimeMs = postTime,
-            appName = appName,
-            title = title,
-            message = message,
-            subText = subText,
-            category = category,
-            isGroupSummary = isGroupSummary,
-            notificationKey = key,
-            conversationKey = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
-                notification?.shortcutId ?: ""
-            } else "",
-            evaluationTimeMs = System.currentTimeMillis(),
-            canSnooze = canSnooze,
-            isSelfMessage = isOwnMessage(extras, title)
-        )
+        synchronized(NativeScheduleStore.resetLock) {
+            val decision = scheduleStore.evaluateAndRecordNotification(
+                packageName = packageName,
+                postTimeMs = postTime,
+                appName = appName,
+                title = title,
+                message = message,
+                subText = subText,
+                category = category,
+                isGroupSummary = isGroupSummary,
+                notificationKey = key,
+                conversationKey = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+                    notification?.shortcutId ?: ""
+                } else "",
+                evaluationTimeMs = System.currentTimeMillis(),
+                canSnooze = canSnooze,
+                isSelfMessage = isOwnMessage(extras, title)
+            )
 
-        if (decision.isReturningOriginal && !decision.shouldBlock) {
-            // An original is back after its window: post the digest once returns settle.
-            mainHandler.removeCallbacks(postDigestRunnable)
-            mainHandler.postDelayed(postDigestRunnable, DigestPlanner.SETTLE_MS)
-            return
-        }
+            if (decision.isReturningOriginal && !decision.shouldBlock) {
+                // An original is back after its window: post the digest once returns settle.
+                mainHandler.removeCallbacks(postDigestRunnable)
+                mainHandler.postDelayed(postDigestRunnable, DigestPlanner.SETTLE_MS)
+                return
+            }
 
-        if (decision.shouldBlock) {
-            val snoozeMs = decision.snoozeDurationMs
-            if (snoozeMs == null || !snooze(key, snoozeMs)) {
-                if (snoozeMs != null) scheduleStore.onHeldNotificationRemoved(key)
-                cancelNotification(key)
+            if (decision.shouldBlock) {
+                val snoozeMs = decision.snoozeDurationMs
+                if (snoozeMs == null || !snooze(key, snoozeMs)) {
+                    if (snoozeMs != null) scheduleStore.onHeldNotificationRemoved(key)
+                    cancelNotification(key)
+                }
             }
         }
     }
@@ -189,6 +191,13 @@ class NotificationHandlerListenerService : NotificationListenerService(), HeldNo
     override fun onNotificationRemoved(sbn: StatusBarNotification?, rankingMap: RankingMap?, reason: Int) {
         super.onNotificationRemoved(sbn, rankingMap, reason)
         val key = sbn?.key ?: return
+        if (reason != REASON_SNOOZED) {
+            try {
+                NotiflowDatabase.getInstance(applicationContext).forgetInsightNotification(key)
+            } catch (e: Exception) {
+                Log.e(TAG, "Could not update Insights notification state", e)
+            }
+        }
         // Snoozing and our own cancels also remove; only the source app removing it counts.
         if (reason == REASON_APP_CANCEL || reason == REASON_APP_CANCEL_ALL) {
             worker.execute { scheduleStore.onHeldNotificationRemoved(key) }

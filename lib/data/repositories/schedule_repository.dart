@@ -1,8 +1,13 @@
 import 'dart:async';
 import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
 import '../../domain/engine/schedule_evaluator.dart';
+import '../../domain/engine/backup_rule_planner.dart';
+import '../services/backup_codec.dart';
+import '../services/backup_inspection.dart';
 import '../../domain/models/bulk_apply.dart';
 import '../../domain/models/import_report.dart';
 import '../../domain/models/managed_app.dart';
@@ -44,15 +49,17 @@ class ScheduleRepository extends ChangeNotifier {
   ScheduleRepository({
     NotificationPlatformInterface? platformService,
     this._evaluator = const ScheduleEvaluator(),
-  })  : _platformService = platformService ?? PlatformFactory.createPlatformService();
+  }) : _platformService =
+           platformService ?? PlatformFactory.createPlatformService();
 
   bool get isInitialized => _isInitialized;
   bool get unmanagedAppsUntouched => _unmanagedAppsUntouched;
   bool get vipEmergencyBypass => _vipEmergencyBypass;
   String get defaultScheduleMode => _defaultScheduleMode;
   bool get use24HourFormat => _use24HourFormat;
-  List<ManagedApp> get managedApps =>
-      List.unmodifiable(_managedApps.where((a) => !a.isDormantVault && !a.isHistoryOnly));
+  List<ManagedApp> get managedApps => List.unmodifiable(
+    _managedApps.where((a) => !a.isDormantVault && !a.isHistoryOnly),
+  );
   List<ManagedApp> get historyApps =>
       List.unmodifiable(_managedApps.where((a) => a.isHistoryOnly));
   List<ManagedApp> get allManagedApps => List.unmodifiable(_managedApps);
@@ -89,13 +96,17 @@ class ScheduleRepository extends ChangeNotifier {
     final appsJson = prefs.getString(_keyManagedApps);
     if (appsJson != null) {
       final List<dynamic> decoded = jsonDecode(appsJson);
-      _managedApps = decoded.map((e) => ManagedApp.fromJson(e as Map<String, dynamic>)).toList();
+      _managedApps = decoded
+          .map((e) => ManagedApp.fromJson(e as Map<String, dynamic>))
+          .toList();
     }
 
     final rulesJson = prefs.getString(_keySchedules);
     if (rulesJson != null) {
       final List<dynamic> decoded = jsonDecode(rulesJson);
-      _schedules = decoded.map((e) => ScheduleRule.fromJson(e as Map<String, dynamic>)).toList();
+      _schedules = decoded
+          .map((e) => ScheduleRule.fromJson(e as Map<String, dynamic>))
+          .toList();
     }
 
     final templatesJson = prefs.getString(_keyRuleTemplates);
@@ -103,7 +114,9 @@ class ScheduleRepository extends ChangeNotifier {
       try {
         final List<dynamic> decoded = jsonDecode(templatesJson);
         _ruleTemplates = decoded
-            .map((e) => RuleTemplate.fromJson(Map<String, dynamic>.from(e as Map)))
+            .map(
+              (e) => RuleTemplate.fromJson(Map<String, dynamic>.from(e as Map)),
+            )
             .toList();
       } catch (e) {
         debugPrint('Failed to decode saved rule templates: $e');
@@ -111,14 +124,16 @@ class ScheduleRepository extends ChangeNotifier {
       }
     }
 
-    _ensureDefaultTemplate();
+    _ensureDefaultTemplate(seedIfMissing: templatesJson == null);
 
     final overridesJson = prefs.getString(_keyOverrides);
     if (overridesJson != null) {
       final List<dynamic> decoded = jsonDecode(overridesJson);
       _overrides = {
-        for (var o in decoded.map((e) => TemporaryOverride.fromJson(e as Map<String, dynamic>)))
-          o.appId: o
+        for (var o in decoded.map(
+          (e) => TemporaryOverride.fromJson(e as Map<String, dynamic>),
+        ))
+          o.appId: o,
       };
     }
 
@@ -191,9 +206,39 @@ class ScheduleRepository extends ChangeNotifier {
     await _persist();
   }
 
+  /// Clears local configuration after the native reset has completed.
+  Future<void> resetAllData() async {
+    _managedApps.clear();
+    _schedules.clear();
+    _overrides.clear();
+    _ruleTemplates.clear();
+    _unmanagedAppsUntouched = true;
+    _vipEmergencyBypass = true;
+    _defaultScheduleMode = 'allow';
+    _use24HourFormat = false;
+    notifyListeners();
+
+    final prefs = await SharedPreferences.getInstance();
+    if (!await prefs.setString(_keyRuleTemplates, '[]')) {
+      throw StateError('Could not clear saved rules');
+    }
+    for (final key in prefs.getKeys()) {
+      if (key == 'pref_onboarding_completed' ||
+          key == 'pref_whats_new_seen_version' ||
+          key == _keyRuleTemplates) {
+        continue;
+      }
+      if (!await prefs.remove(key)) {
+        throw StateError('Could not clear app preferences');
+      }
+    }
+  }
+
   /// Adds a new managed application.
   Future<void> addApp(ManagedApp app) async {
-    _managedApps.removeWhere((a) => a.id == app.id || a.packageName == app.packageName);
+    _managedApps.removeWhere(
+      (a) => a.id == app.id || a.packageName == app.packageName,
+    );
     _managedApps.add(app);
     await _persist();
   }
@@ -238,20 +283,24 @@ class ScheduleRepository extends ChangeNotifier {
     final existing = _managedAppForPackage(packageName);
     if (existing != null) {
       if (!existing.isHistoryOnly) {
-        throw StateError('Apps with rules already record notification activity.');
+        throw StateError(
+          'Apps with rules already record notification activity.',
+        );
       }
       return;
     }
     final now = DateTime.now();
-    await addApp(ManagedApp(
-      id: 'history_${packageName}_${now.microsecondsSinceEpoch}',
-      packageName: packageName,
-      displayName: displayName,
-      iconBytes: iconBytes,
-      isHistoryOnly: true,
-      createdAt: now,
-      updatedAt: now,
-    ));
+    await addApp(
+      ManagedApp(
+        id: 'history_${packageName}_${now.microsecondsSinceEpoch}',
+        packageName: packageName,
+        displayName: displayName,
+        iconBytes: iconBytes,
+        isHistoryOnly: true,
+        createdAt: now,
+        updatedAt: now,
+      ),
+    );
   }
 
   /// Stops future History-only capture without deleting stored notifications.
@@ -264,7 +313,9 @@ class ScheduleRepository extends ChangeNotifier {
   }
 
   void _promoteHistoryApp(String appId) {
-    final index = _managedApps.indexWhere((a) => a.id == appId && a.isHistoryOnly);
+    final index = _managedApps.indexWhere(
+      (a) => a.id == appId && a.isHistoryOnly,
+    );
     if (index < 0) return;
     _managedApps[index] = _managedApps[index].copyWith(
       isHistoryOnly: false,
@@ -293,10 +344,12 @@ class ScheduleRepository extends ChangeNotifier {
   }
 
   /// Alias for toggleAppEnabled.
-  Future<void> toggleApp(String appId, bool enabled) => toggleAppEnabled(appId, enabled);
+  Future<void> toggleApp(String appId, bool enabled) =>
+      toggleAppEnabled(appId, enabled);
 
   /// Alias for toggleAppEnabled (UI nomenclature).
-  Future<void> toggleAppMonitoring(String appId, bool enabled) => toggleAppEnabled(appId, enabled);
+  Future<void> toggleAppMonitoring(String appId, bool enabled) =>
+      toggleAppEnabled(appId, enabled);
 
   /// Gets all schedule rules configured for [appId].
   List<ScheduleRule> getRulesForApp(String appId) {
@@ -312,7 +365,10 @@ class ScheduleRepository extends ChangeNotifier {
   }
 
   /// Adds or updates a schedule rule, and automatically evaluates caching it as a saved template.
-  Future<void> saveRule(ScheduleRule rule, {bool autoSaveTemplate = true}) async {
+  Future<void> saveRule(
+    ScheduleRule rule, {
+    bool autoSaveTemplate = true,
+  }) async {
     _promoteHistoryApp(rule.appId);
     final index = _schedules.indexWhere((r) => r.id == rule.id);
     if (index != -1) {
@@ -332,14 +388,16 @@ class ScheduleRepository extends ChangeNotifier {
   /// If a template with matching mode, start time, end time, and days already exists,
   /// returns the existing template. Otherwise adds and persists the new template.
   Future<RuleTemplate> saveRuleTemplate(RuleTemplate template) async {
-    final existingIndex = _ruleTemplates.indexWhere((t) =>
-        t.id == template.id ||
-        t.matchesConfiguration(
-          targetMode: template.mode,
-          targetStartTime: template.startTime,
-          targetEndTime: template.endTime,
-          targetDaysOfWeek: template.daysOfWeek,
-        ));
+    final existingIndex = _ruleTemplates.indexWhere(
+      (t) =>
+          t.id == template.id ||
+          t.matchesConfiguration(
+            targetMode: template.mode,
+            targetStartTime: template.startTime,
+            targetEndTime: template.endTime,
+            targetDaysOfWeek: template.daysOfWeek,
+          ),
+    );
 
     if (existingIndex != -1) {
       return _ruleTemplates[existingIndex];
@@ -352,12 +410,14 @@ class ScheduleRepository extends ChangeNotifier {
 
   /// Helper to cache a custom schedule rule into saved templates if not already present.
   bool _maybeCacheRuleAsTemplate(ScheduleRule rule) {
-    final isDuplicate = _ruleTemplates.any((t) => t.matchesConfiguration(
-          targetMode: rule.mode,
-          targetStartTime: rule.startTime,
-          targetEndTime: rule.endTime,
-          targetDaysOfWeek: rule.daysOfWeek,
-        ));
+    final isDuplicate = _ruleTemplates.any(
+      (t) => t.matchesConfiguration(
+        targetMode: rule.mode,
+        targetStartTime: rule.startTime,
+        targetEndTime: rule.endTime,
+        targetDaysOfWeek: rule.daysOfWeek,
+      ),
+    );
 
     if (isDuplicate) {
       return false;
@@ -382,16 +442,18 @@ class ScheduleRepository extends ChangeNotifier {
     return true;
   }
 
-  /// Keeps the pre-seeded default template present and renames the legacy
-  /// "Work Focus Hours" name to "Focus Hours" (custom names are kept).
-  void _ensureDefaultTemplate() {
-    final index =
-        _ruleTemplates.indexWhere((t) => t.id == RuleTemplate.defaultWorkFocus.id);
-    if (index == -1) {
+  /// Seeds a fresh install and migrates the legacy default template name.
+  void _ensureDefaultTemplate({bool seedIfMissing = false}) {
+    final index = _ruleTemplates.indexWhere(
+      (t) => t.id == RuleTemplate.defaultWorkFocus.id,
+    );
+    if (index == -1 && seedIfMissing) {
       _ruleTemplates.insert(0, RuleTemplate.defaultWorkFocus);
-    } else if (_ruleTemplates[index].name == _legacyDefaultTemplateName) {
-      _ruleTemplates[index] =
-          _ruleTemplates[index].copyWith(name: RuleTemplate.defaultWorkFocus.name);
+    } else if (index != -1 &&
+        _ruleTemplates[index].name == _legacyDefaultTemplateName) {
+      _ruleTemplates[index] = _ruleTemplates[index].copyWith(
+        name: RuleTemplate.defaultWorkFocus.name,
+      );
     }
   }
 
@@ -488,7 +550,9 @@ class ScheduleRepository extends ChangeNotifier {
     var skipped = 0;
     for (final pkg in packageNames) {
       final app = _managedAppForPackage(pkg);
-      final rules = app == null ? const <ScheduleRule>[] : getRulesForApp(app.id);
+      final rules = app == null
+          ? const <ScheduleRule>[]
+          : getRulesForApp(app.id);
       for (final t in templates) {
         if (templateAlreadyApplied(t, rules)) {
           skipped++;
@@ -543,30 +607,34 @@ class ScheduleRepository extends ChangeNotifier {
           skipped.add(t);
           continue;
         }
-        added.add(ScheduleRule(
-          id: 'rule_${app.id}_${stamp}_${seq++}',
-          appId: app.id,
-          name: t.name,
-          mode: t.mode,
-          startTime: t.startTime,
-          endTime: t.endTime,
-          daysOfWeek: Set<int>.from(t.daysOfWeek),
-          allowVipContacts: t.allowVipContacts,
-          createdAt: now,
-          updatedAt: now,
-        ));
+        added.add(
+          ScheduleRule(
+            id: 'rule_${app.id}_${stamp}_${seq++}',
+            appId: app.id,
+            name: t.name,
+            mode: t.mode,
+            startTime: t.startTime,
+            endTime: t.endTime,
+            daysOfWeek: Set<int>.from(t.daysOfWeek),
+            allowVipContacts: t.allowVipContacts,
+            createdAt: now,
+            updatedAt: now,
+          ),
+        );
       }
       _schedules.addAll(added);
       if (added.isNotEmpty) {
         _promoteHistoryApp(app.id);
       }
-      results.add(BulkApplyAppResult(
-        app: app,
-        appAdded: appAdded,
-        wasHistoryOnly: wasHistoryOnly,
-        addedRules: added,
-        skipped: skipped,
-      ));
+      results.add(
+        BulkApplyAppResult(
+          app: app,
+          appAdded: appAdded,
+          wasHistoryOnly: wasHistoryOnly,
+          addedRules: added,
+          skipped: skipped,
+        ),
+      );
     }
 
     await _persist();
@@ -632,7 +700,10 @@ class ScheduleRepository extends ChangeNotifier {
   }
 
   /// Sets a temporary mute override for [appId] lasting [duration].
-  Future<void> setTemporaryMute({required String appId, required Duration duration}) async {
+  Future<void> setTemporaryMute({
+    required String appId,
+    required Duration duration,
+  }) async {
     final now = DateTime.now();
     final override = TemporaryOverride(
       id: 'override_${now.millisecondsSinceEpoch}',
@@ -647,7 +718,10 @@ class ScheduleRepository extends ChangeNotifier {
 
   /// Pushes the end of the active override for [appId] out by [extra].
   /// Starts a fresh mute if nothing is active.
-  Future<void> extendTemporaryMute({required String appId, required Duration extra}) async {
+  Future<void> extendTemporaryMute({
+    required String appId,
+    required Duration extra,
+  }) async {
     final current = _overrides[appId];
     if (current == null || !current.isActive) {
       await setTemporaryMute(appId: appId, duration: extra);
@@ -665,7 +739,10 @@ class ScheduleRepository extends ChangeNotifier {
   }
 
   /// Sets a temporary allow override for [appId] lasting [duration].
-  Future<void> setTemporaryAllow({required String appId, required Duration duration}) async {
+  Future<void> setTemporaryAllow({
+    required String appId,
+    required Duration duration,
+  }) async {
     final now = DateTime.now();
     final override = TemporaryOverride(
       id: 'override_${now.millisecondsSinceEpoch}',
@@ -702,7 +779,10 @@ class ScheduleRepository extends ChangeNotifier {
   }
 
   /// Gets any active temporary override for [appId] (checking per-app first, then global).
-  TemporaryOverride? getActiveOverride(String appId, [DateTime? targetDateTime]) {
+  TemporaryOverride? getActiveOverride(
+    String appId, [
+    DateTime? targetDateTime,
+  ]) {
     final checkTime = targetDateTime ?? DateTime.now();
 
     final appOv = _overrides[appId];
@@ -740,7 +820,10 @@ class ScheduleRepository extends ChangeNotifier {
   }
 
   /// Alias for getActiveOverride with optional targetDateTime support.
-  TemporaryOverride? getOverrideForApp(String appId, [DateTime? targetDateTime]) {
+  TemporaryOverride? getOverrideForApp(
+    String appId, [
+    DateTime? targetDateTime,
+  ]) {
     return getActiveOverride(appId, targetDateTime);
   }
 
@@ -792,11 +875,17 @@ class ScheduleRepository extends ChangeNotifier {
       }
     }
 
-    return (total: activeApps.length, blocked: blockedCount, allowed: allowedCount);
+    return (
+      total: activeApps.length,
+      blocked: blockedCount,
+      allowed: allowedCount,
+    );
   }
 
   /// Alias for getMetrics.
-  ({int total, int blocked, int allowed}) getSummary([DateTime? targetDateTime]) {
+  ({int total, int blocked, int allowed}) getSummary([
+    DateTime? targetDateTime,
+  ]) {
     return getMetrics(targetDateTime);
   }
 
@@ -816,6 +905,261 @@ class ScheduleRepository extends ChangeNotifier {
       'use24HourFormat': _use24HourFormat,
     };
     return const JsonEncoder.withIndent('  ').convert(payload);
+  }
+
+  /// Writes a portable version-2 backup containing only explicitly selected
+  /// optional sections. Rules and saved rules are always included.
+  Future<String?> exportSelectiveBackupToFile(
+    BackupExportSelection selection,
+  ) async {
+    const categories = {'history', 'digest', 'silenced', 'allowed'};
+    if (!categories.containsAll(selection.activityCategories)) {
+      throw const FormatException('Unknown Activity backup category.');
+    }
+    final snapshot = await _platformService.readBackupSnapshot(
+      categories: selection.activityCategories,
+      includeInsights: selection.includeInsights,
+    );
+    final payload = <String, dynamic>{
+      'app': 'Notiflow',
+      'version': '1.6.1',
+      'format': 'notiflow-backup-v2',
+      'exportedAt': DateTime.now().toUtc().toIso8601String(),
+      'managedApps': _managedApps.map((a) => a.toJson()).toList(),
+      'schedules': _schedules.map((r) => r.toJson()).toList(),
+      'ruleTemplates': _ruleTemplates.map((t) => t.toJson()).toList(),
+    };
+    if (selection.includeSettings) {
+      payload['settings'] = {
+        'unmanagedAppsUntouched': _unmanagedAppsUntouched,
+        'vipEmergencyBypass': _vipEmergencyBypass,
+        'defaultScheduleMode': _defaultScheduleMode,
+        'use24HourFormat': _use24HourFormat,
+      };
+    }
+    if (selection.activityCategories.isNotEmpty &&
+        snapshot.containsKey('activity')) {
+      payload['activity'] = snapshot['activity'];
+    }
+    if (selection.includeInsights && snapshot.containsKey('insights')) {
+      payload['insights'] = snapshot['insights'];
+    }
+    final content = BackupCodec.encode(payload);
+    final timestamp = DateTime.now().millisecondsSinceEpoch;
+    return _platformService.exportBackupFile(
+      fileName: 'notiflow_backup_$timestamp.notiflow',
+      content: content,
+    );
+  }
+
+  /// Restores only user-selected sections after validating the whole file.
+  /// Optional database changes are committed transactionally by the native
+  /// store. Flutter configuration is persisted first and rolled back if the
+  /// native operation fails; process-death recovery across both stores is not
+  /// available.
+  Future<SelectiveBackupResult> importSelectiveBackup(
+    String rawContent,
+    BackupImportSelection selection,
+  ) async {
+    final backup = await inspectBackup(rawContent);
+    final payload = backup.payload;
+    final incomingByPackage = {
+      for (final app in backup.apps) app.packageName.toLowerCase(): app,
+    };
+    if (!incomingByPackage.keys.toSet().containsAll(
+      selection.rulePackages.map((package) => package.toLowerCase()),
+    )) {
+      throw const FormatException('A selected rules app is not in the backup.');
+    }
+    final activity = payload['activity'];
+    final insights = payload['insights'];
+    if (selection.activityCategories.isNotEmpty && activity == null) {
+      throw const FormatException(
+        'Selected Activity data is not in the backup.',
+      );
+    }
+    if (selection.insightsPackages.isNotEmpty && insights == null) {
+      throw const FormatException(
+        'Selected Insights data is not in the backup.',
+      );
+    }
+
+    final installed = await _platformService.getInstalledApplications();
+    final installedPackages = installed
+        .map((app) => app.packageName.toLowerCase())
+        .toSet();
+    final requestedPackages = selection.rulePackages
+        .map((package) => package.toLowerCase())
+        .toSet();
+    final skippedUninstalled = <String>[];
+    final selectedRulePackages = <String>{};
+    final incomingApps = <ManagedApp>[];
+    for (final app in backup.apps) {
+      final package = app.packageName.toLowerCase();
+      if (!requestedPackages.contains(package)) continue;
+      final isUninstalled =
+          installed.isNotEmpty && !installedPackages.contains(package);
+      if (isUninstalled && !selection.vaultUninstalled) {
+        skippedUninstalled.add(package);
+        continue;
+      }
+      selectedRulePackages.add(package);
+      incomingApps.add(
+        isUninstalled ? app.copyWith(isDormantVault: true) : app,
+      );
+    }
+    final selectedAppIds = incomingApps.map((app) => app.id).toSet();
+    final incomingRules = backup.rules
+        .where((rule) => selectedAppIds.contains(rule.appId))
+        .toList();
+    final plan = planBackupRules(
+      existingApps: _managedApps,
+      existingRules: _schedules,
+      existingTemplates: _ruleTemplates,
+      incomingApps: incomingApps,
+      incomingRules: incomingRules,
+      incomingTemplates: backup.templates,
+      selectedPackages: selectedRulePackages,
+      mode:
+          selection.ruleMode == BackupDataMode.replace &&
+              payload.containsKey('schedules')
+          ? BackupRuleMode.replace
+          : BackupRuleMode.merge,
+    );
+    final restoredRuleIds = incomingRules
+        .where(
+          (rule) =>
+              !plan.skippedRuleIds.contains(rule.id) &&
+              plan.rules.any((planned) => planned.id == rule.id),
+        )
+        .map((rule) => rule.id)
+        .toSet();
+    final oldTemplateIds = _ruleTemplates
+        .map((template) => template.id)
+        .toSet();
+    final restoredTemplateNames = backup.templates
+        .where(
+          (template) =>
+              !plan.skippedTemplateIds.contains(template.id) &&
+              !oldTemplateIds.contains(template.id) &&
+              plan.templates.any((planned) => planned.id == template.id),
+        )
+        .map((template) => template.name)
+        .toList();
+
+    final activityPackages = selection.activityCategories.isEmpty
+        ? <String>{}
+        : selection.activityPackages
+              .map((package) => package.toLowerCase())
+              .toSet();
+    final insightsPackages = selection.insightsPackages
+        .map((package) => package.toLowerCase())
+        .toSet();
+    final oldApps = _managedApps;
+    final oldRules = _schedules;
+    final oldTemplates = _ruleTemplates;
+    final oldOverrides = _overrides;
+    final oldUnmanagedAppsUntouched = _unmanagedAppsUntouched;
+    final oldVipEmergencyBypass = _vipEmergencyBypass;
+    final oldDefaultScheduleMode = _defaultScheduleMode;
+    final oldUse24HourFormat = _use24HourFormat;
+    _managedApps = [...plan.apps];
+    _schedules = [...plan.rules];
+    _ruleTemplates = [...plan.templates];
+    if (selection.importSettings && payload['settings'] is Map) {
+      final settings = Map<String, dynamic>.from(payload['settings'] as Map);
+      _unmanagedAppsUntouched =
+          settings['unmanagedAppsUntouched'] as bool? ??
+          payload['unmanagedAppsUntouched'] as bool? ??
+          _unmanagedAppsUntouched;
+      _vipEmergencyBypass =
+          settings['vipEmergencyBypass'] as bool? ??
+          payload['vipEmergencyBypass'] as bool? ??
+          _vipEmergencyBypass;
+      final defaultMode =
+          settings['defaultScheduleMode'] ?? payload['defaultScheduleMode'];
+      if (defaultMode is String &&
+          (defaultMode == 'allow' || defaultMode == 'block')) {
+        _defaultScheduleMode = defaultMode;
+      }
+      _use24HourFormat =
+          settings['use24HourFormat'] as bool? ??
+          payload['use24HourFormat'] as bool? ??
+          _use24HourFormat;
+    } else if (selection.importSettings) {
+      _unmanagedAppsUntouched =
+          payload['unmanagedAppsUntouched'] as bool? ?? _unmanagedAppsUntouched;
+      _vipEmergencyBypass =
+          payload['vipEmergencyBypass'] as bool? ?? _vipEmergencyBypass;
+      final defaultMode = payload['defaultScheduleMode'];
+      if (defaultMode is String &&
+          (defaultMode == 'allow' || defaultMode == 'block')) {
+        _defaultScheduleMode = defaultMode;
+      }
+      _use24HourFormat =
+          payload['use24HourFormat'] as bool? ?? _use24HourFormat;
+    }
+    for (final rule in _schedules) {
+      _promoteHistoryApp(rule.appId);
+    }
+    _ensureDefaultTemplate();
+    await _persist();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_keyUnmanagedUntouched, _unmanagedAppsUntouched);
+    await prefs.setBool(_keyVipBypass, _vipEmergencyBypass);
+    await prefs.setString(_keyDefaultScheduleMode, _defaultScheduleMode);
+    await prefs.setBool(_keyUse24HourFormat, _use24HourFormat);
+    await _syncToNative();
+    Map<String, dynamic> optionalResult = const {};
+    if (activityPackages.isNotEmpty || insightsPackages.isNotEmpty) {
+      try {
+        final snapshot = <String, dynamic>{};
+        if (activity != null) snapshot['activity'] = activity;
+        if (insights != null) snapshot['insights'] = insights;
+        optionalResult = await _platformService.applyBackupSnapshot(
+          snapshot: snapshot,
+          activityPackages: activityPackages,
+          categories: selection.activityCategories,
+          activityReplace: selection.activityMode == BackupDataMode.replace,
+          insightsPackages: insightsPackages,
+          insightsReplace: selection.insightsMode == BackupDataMode.replace,
+        );
+      } catch (error) {
+        _managedApps = oldApps;
+        _schedules = oldRules;
+        _ruleTemplates = oldTemplates;
+        _overrides = oldOverrides;
+        _unmanagedAppsUntouched = oldUnmanagedAppsUntouched;
+        _vipEmergencyBypass = oldVipEmergencyBypass;
+        _defaultScheduleMode = oldDefaultScheduleMode;
+        _use24HourFormat = oldUse24HourFormat;
+        try {
+          await _persist();
+          await prefs.setBool(
+            _keyUnmanagedUntouched,
+            oldUnmanagedAppsUntouched,
+          );
+          await prefs.setBool(_keyVipBypass, oldVipEmergencyBypass);
+          await prefs.setString(
+            _keyDefaultScheduleMode,
+            oldDefaultScheduleMode,
+          );
+          await prefs.setBool(_keyUse24HourFormat, oldUse24HourFormat);
+        } catch (rollbackError) {
+          throw StateError(
+            'Restore failed ($error), and configuration rollback failed ($rollbackError).',
+          );
+        }
+        rethrow;
+      }
+    }
+    return SelectiveBackupResult(
+      rulePlan: plan,
+      optionalResult: optionalResult,
+      skippedUninstalledPackages: List.unmodifiable(skippedUninstalled),
+      restoredRuleIds: List.unmodifiable(restoredRuleIds),
+      restoredTemplateNames: List.unmodifiable(restoredTemplateNames),
+    );
   }
 
   /// Exports active rules to a user-selected .notiflow file on device storage.
@@ -889,7 +1233,9 @@ class ScheduleRepository extends ChangeNotifier {
           .toList();
 
       final installed = await _platformService.getInstalledApplications();
-      final installedPkgs = installed.map((a) => a.packageName.toLowerCase()).toSet();
+      final installedPkgs = installed
+          .map((a) => a.packageName.toLowerCase())
+          .toSet();
 
       return importedApps
           .where((a) => !installedPkgs.contains(a.packageName.toLowerCase()))
@@ -955,36 +1301,57 @@ class ScheduleRepository extends ChangeNotifier {
       }
 
       final List<dynamic>? appsList = decoded['managedApps'] as List<dynamic>?;
-      final List<dynamic>? schedulesList = decoded['schedules'] as List<dynamic>?;
-      final List<dynamic>? templatesList = decoded['ruleTemplates'] as List<dynamic>?;
+      final List<dynamic>? schedulesList =
+          decoded['schedules'] as List<dynamic>?;
+      final List<dynamic>? templatesList =
+          decoded['ruleTemplates'] as List<dynamic>?;
 
       if (appsList == null && schedulesList == null && templatesList == null) {
         return null;
       }
 
       final importedApps = appsList != null
-          ? appsList.map((e) => ManagedApp.fromJson(Map<String, dynamic>.from(e as Map))).toList()
+          ? appsList
+                .map(
+                  (e) =>
+                      ManagedApp.fromJson(Map<String, dynamic>.from(e as Map)),
+                )
+                .toList()
           : <ManagedApp>[];
 
       final importedSchedules = schedulesList != null
-          ? schedulesList.map((e) => ScheduleRule.fromJson(Map<String, dynamic>.from(e as Map))).toList()
+          ? schedulesList
+                .map(
+                  (e) => ScheduleRule.fromJson(
+                    Map<String, dynamic>.from(e as Map),
+                  ),
+                )
+                .toList()
           : <ScheduleRule>[];
 
       final importedTemplates = templatesList != null
-          ? templatesList.map((e) => RuleTemplate.fromJson(Map<String, dynamic>.from(e as Map))).toList()
+          ? templatesList
+                .map(
+                  (e) => RuleTemplate.fromJson(
+                    Map<String, dynamic>.from(e as Map),
+                  ),
+                )
+                .toList()
           : <RuleTemplate>[];
 
       // Handle uninstalled apps:
       final installed = await _platformService.getInstalledApplications();
-      final installedPkgs = installed.map((a) => a.packageName.toLowerCase()).toSet();
+      final installedPkgs = installed
+          .map((a) => a.packageName.toLowerCase())
+          .toSet();
 
       bool isMissing(ManagedApp a) =>
           installed.isNotEmpty &&
           !installedPkgs.contains(a.packageName.toLowerCase());
       ImportReportApp summarize(ManagedApp a) => ImportReportApp(
-            app: a,
-            ruleCount: importedSchedules.where((r) => r.appId == a.id).length,
-          );
+        app: a,
+        ruleCount: importedSchedules.where((r) => r.appId == a.id).length,
+      );
       final report = ImportReport(
         imported: [
           for (final a in importedApps)
@@ -1007,9 +1374,13 @@ class ScheduleRepository extends ChangeNotifier {
       if (installed.isNotEmpty) {
         if (excludeUninstalled) {
           // Exclude uninstalled apps and their rules completely
-          importedApps.removeWhere((a) => !installedPkgs.contains(a.packageName.toLowerCase()));
+          importedApps.removeWhere(
+            (a) => !installedPkgs.contains(a.packageName.toLowerCase()),
+          );
           final remainingAppIds = importedApps.map((a) => a.id).toSet();
-          importedSchedules.removeWhere((r) => !remainingAppIds.contains(r.appId));
+          importedSchedules.removeWhere(
+            (r) => !remainingAppIds.contains(r.appId),
+          );
         } else if (vaultUninstalled) {
           // Keep in vault & auto-apply when installed: mark isDormantVault: true so they are not shown on Rules page
           for (int i = 0; i < importedApps.length; i++) {
@@ -1031,9 +1402,14 @@ class ScheduleRepository extends ChangeNotifier {
       } else {
         final appIdRemap = <String, String>{};
         for (final app in importedApps) {
-          final existing = _managedApps.where((a) =>
-              a.id == app.id ||
-              a.packageName.toLowerCase() == app.packageName.toLowerCase()).firstOrNull;
+          final existing = _managedApps
+              .where(
+                (a) =>
+                    a.id == app.id ||
+                    a.packageName.toLowerCase() ==
+                        app.packageName.toLowerCase(),
+              )
+              .firstOrNull;
           if (existing == null) {
             _managedApps.add(app);
           } else {
@@ -1042,20 +1418,22 @@ class ScheduleRepository extends ChangeNotifier {
         }
         for (final rule in importedSchedules) {
           if (!_schedules.any((r) => r.id == rule.id)) {
-            _schedules.add(rule.copyWith(
-              appId: appIdRemap[rule.appId] ?? rule.appId,
-            ));
+            _schedules.add(
+              rule.copyWith(appId: appIdRemap[rule.appId] ?? rule.appId),
+            );
           }
         }
         for (final tmpl in importedTemplates) {
-          if (!_ruleTemplates.any((t) =>
-              t.id == tmpl.id ||
-              t.matchesConfiguration(
-                targetMode: tmpl.mode,
-                targetStartTime: tmpl.startTime,
-                targetEndTime: tmpl.endTime,
-                targetDaysOfWeek: tmpl.daysOfWeek,
-              ))) {
+          if (!_ruleTemplates.any(
+            (t) =>
+                t.id == tmpl.id ||
+                t.matchesConfiguration(
+                  targetMode: tmpl.mode,
+                  targetStartTime: tmpl.startTime,
+                  targetEndTime: tmpl.endTime,
+                  targetDaysOfWeek: tmpl.daysOfWeek,
+                ),
+          )) {
             _ruleTemplates.add(tmpl);
           }
         }
@@ -1065,11 +1443,12 @@ class ScheduleRepository extends ChangeNotifier {
         _promoteHistoryApp(rule.appId);
       }
 
-      // Always ensure the default pre-seeded template exists
+      // Migrate the legacy default name when it is present.
       _ensureDefaultTemplate();
 
       if (decoded.containsKey('unmanagedAppsUntouched')) {
-        _unmanagedAppsUntouched = decoded['unmanagedAppsUntouched'] as bool? ?? true;
+        _unmanagedAppsUntouched =
+            decoded['unmanagedAppsUntouched'] as bool? ?? true;
       }
       if (decoded.containsKey('vipEmergencyBypass')) {
         _vipEmergencyBypass = decoded['vipEmergencyBypass'] as bool? ?? true;
@@ -1160,10 +1539,14 @@ class ScheduleRepository extends ChangeNotifier {
     final rulesJson = jsonEncode(_schedules.map((r) => r.toJson()).toList());
     await prefs.setString(_keySchedules, rulesJson);
 
-    final templatesJson = jsonEncode(_ruleTemplates.map((t) => t.toJson()).toList());
+    final templatesJson = jsonEncode(
+      _ruleTemplates.map((t) => t.toJson()).toList(),
+    );
     await prefs.setString(_keyRuleTemplates, templatesJson);
 
-    final overridesJson = jsonEncode(_overrides.values.map((o) => o.toJson()).toList());
+    final overridesJson = jsonEncode(
+      _overrides.values.map((o) => o.toJson()).toList(),
+    );
     await prefs.setString(_keyOverrides, overridesJson);
 
     notifyListeners();

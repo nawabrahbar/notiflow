@@ -1,7 +1,7 @@
 # Privacy Policy for Notiflow
 
 **Effective Date:** November 7, 2026  
-**Last Updated:** November 7, 2026  
+**Last Updated:** December 5, 2026<br>
 **Application Name:** Notiflow (`com.notificationhandler.notification_handler`)  
 **Developer:** Mohammad Enayatullah (`nawabrahbar`)
 
@@ -13,7 +13,7 @@
 
 We believe your notifications and device usage are strictly private:
 - **Zero Data Collection:** Notiflow does **not** collect, transmit, rent, sell, or share any personal data, notification contents, or installed application lists with the developer or any third party.
-- **100% On-Device Processing:** All notification filtering, schedule evaluation, muted-notification activity logging, and `.notiflow` rule backups happen exclusively on your Android device.
+- **100% On-Device Processing:** Notification filtering, schedule evaluation, muted-notification activity logging, Insights aggregation, and backup creation/restoration happen on your Android device. If you choose a cloud-backed document provider, that provider may upload the backup under its own terms.
 - **No Internet Transmission:** Notiflow operates without any backend servers, cloud databases, analytics SDKs, crash-reporting trackers, or advertising networks.
 
 ---
@@ -38,13 +38,15 @@ To function as an automatic notification scheduler and blocker on Android, Notif
 - **How your data is handled:** The summary contains app names and counts only—no sender names or message text—and the lock-screen version shows only the total. Nothing leaves your device.
 
 ### D. Storage Access Framework (Export & Import `.notiflow` Backup Files)
-- **Why it is required:** When you explicitly tap **Export .notiflow File** or **Select .notiflow File**, Android's system file picker (`ACTION_CREATE_DOCUMENT` / `ACTION_OPEN_DOCUMENT`) is used to save or load your rules backup file in the folder you select. Notiflow cannot access any other files on your device.
+- **Why it is required:** When you explicitly export or import a backup, Android's system file picker (`ACTION_CREATE_DOCUMENT` / `ACTION_OPEN_DOCUMENT`) is used to save or load the file in the folder you select. Notiflow cannot access any other files on your device.
+- **Backup contents:** Apps and rules are included. Settings, Insights aggregates, and Activity categories are optional and unchecked by default. Activity logs may contain notification titles, message text, and sender information.
+- **Backup protection:** New backups are compressed and encoded to avoid plain JSON display, but this is **not encryption**. Anyone with the file and knowledge of the format can decode it. Existing plain-JSON backups remain readable/importable. Keep backup files private; a selected file provider may store or transmit them according to its own policy.
 
 ---
 
 ## 3. Data Storage, Retention & Deletion
 
-All app data (managed app selections, schedule rules, temporary overrides, and the muted notification activity log) is stored locally in your device's private application sandbox.
+App data (managed app selections, schedule rules, temporary overrides, the muted notification Activity log, and Insights aggregates) is stored locally in your device's private application sandbox. Activity details and Insights aggregates are retained for 30 days.
 
 You have full control over your data at all times:
 1. **Clear Muted Activity Log:** Tap the **Trash / Clear** icon in the **Activity** tab to permanently erase all recorded notification history on your device.
@@ -56,7 +58,8 @@ You have full control over your data at all times:
 
 ## 4. Third-Party Services & Children's Privacy
 
-- **Third-Party Sharing:** Notiflow does not integrate with any third-party analytics, advertising, cloud storage, or tracking services. No data is shared with third parties.
+- **Third-Party Sharing:** Notiflow does not include third-party analytics, advertising or tracking services. Notification contents, rules and Insights are not sent to Google Play for update checks.
+- **Google Play Updates:** Eligible Android installs automatically check Google Play after startup and on foreground resume, with a manual check in Settings. Google Play handles update checks, downloads and installation using its own services and permissions, which may involve network access and technical app, device or account information under Google's policies. Notiflow does not add Internet permission for this feature.
 - **Children's Privacy:** Notiflow does not knowingly collect any personal information from anyone, including children under the age of 13.
 
 ---

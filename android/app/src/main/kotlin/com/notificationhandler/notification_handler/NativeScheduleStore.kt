@@ -344,7 +344,7 @@ class NativeScheduleEvaluator {
             return NativeEvaluationDecision(
                 shouldBlock = false,
                 isManagedOrOverridden = true,
-                reason = "Recorded for history; no app-specific rules"
+                reason = "Recorded for history, no app-specific rules"
             )
         }
 
@@ -556,6 +556,7 @@ class NativeScheduleStore(context: Context) {
         private const val KEY_LAST_PRUNE_MS = "activity_last_prune_ms"
         private const val DEDUP_WINDOW_MS = 2000L
         private const val PRUNE_INTERVAL_MS = 24L * 60 * 60 * 1000
+        val resetLock = Any()
 
         @Volatile
         var onActivityUpdatedListener: (() -> Unit)? = null
@@ -898,8 +899,8 @@ class NativeScheduleStore(context: Context) {
             pruneIfDue()
             if (recorded) onActivityUpdatedListener?.invoke()
             windowId
-        } catch (_: Exception) {
-            // Ignore logging failures in background
+        } catch (e: Exception) {
+            android.util.Log.e("NativeScheduleStore", "Could not record notification activity and Insights", e)
             null
         }
     }
@@ -957,5 +958,28 @@ class NativeScheduleStore(context: Context) {
         prefs.edit().remove(KEY_ACTIVITY_LOG).apply()
         windowCache.clear()
         onActivityUpdatedListener?.invoke()
+    }
+
+    fun resetAllData(controller: HeldNotificationController?) = synchronized(resetLock) {
+        val held = database.getAllHeld()
+        check(held.isEmpty() || controller != null) {
+            "Notification access is needed to release held notifications"
+        }
+        val emptyPayload = """{"managedApps":[],"schedules":[],"overrides":[],"unmanagedAppsUntouched":true,"vipEmergencyBypass":true}"""
+        check(prefs.edit().putString(KEY_PAYLOAD, emptyPayload)
+            .remove(KEY_ACTIVITY_LOG).remove(KEY_LAST_PRUNE_MS).commit()) {
+            "Could not reset native schedule settings"
+        }
+        evaluator.parsePayload(emptyPayload)
+        lastLoadedPayload = emptyPayload
+
+        for (notification in held) {
+            check(controller!!.snooze(notification.key, DigestPlanner.RELEASE_NOW_MS)) {
+                "Could not release a held notification"
+            }
+        }
+        database.resetAllData()
+        windowCache.clear()
+        DigestNotifier.reset(appContext)
     }
 }

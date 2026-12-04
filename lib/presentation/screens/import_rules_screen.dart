@@ -1,11 +1,18 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
 import '../../data/repositories/schedule_repository.dart';
+import '../../data/services/backup_codec.dart';
+import '../../data/services/backup_inspection.dart';
 import '../../domain/models/managed_app.dart';
+import '../../domain/models/import_report.dart';
 import '../theme/app_theme.dart';
 import '../widgets/app_toast.dart';
+import '../widgets/app_dialog.dart';
+import '../widgets/bottom_sheet_constraints.dart';
 import '../widgets/import_summary_sheet.dart';
+import '../widgets/selective_backup_dialogs.dart';
 import '../widgets/stitch_header.dart';
 import 'main_navigation_shell.dart';
 
@@ -13,10 +20,7 @@ import 'main_navigation_shell.dart';
 class ImportRulesScreen extends StatefulWidget {
   final ScheduleRepository repository;
 
-  const ImportRulesScreen({
-    super.key,
-    required this.repository,
-  });
+  const ImportRulesScreen({super.key, required this.repository});
 
   @override
   State<ImportRulesScreen> createState() => _ImportRulesScreenState();
@@ -24,78 +28,40 @@ class ImportRulesScreen extends StatefulWidget {
 
 class _ImportRulesScreenState extends State<ImportRulesScreen> {
   bool _isProcessing = false;
-  String? _statusMessage;
-  bool _isSuccessMessage = true;
 
   Future<void> _handlePickFromDevice() async {
-    final rawContent = await widget.repository.pickBackupRawContent();
-    if (!mounted || rawContent == null) return;
-    if (rawContent.trim().isEmpty) {
-      AppToast.show(
-        context,
-        message: 'Selected backup file is empty.',
-        type: AppToastType.error,
+    try {
+      final rawContent = await widget.repository.pickBackupRawContent();
+      if (!mounted || rawContent == null) return;
+      await _processBackupContent(rawContent);
+    } catch (error, stackTrace) {
+      debugPrint(
+        'Backup file selection failed (${error.runtimeType}).\n$stackTrace',
       );
-      return;
+      if (mounted) {
+        AppToast.show(
+          context,
+          message: 'Import failed',
+          type: AppToastType.error,
+        );
+      }
     }
-    await _processBackupContent(rawContent);
   }
 
   Future<void> _processBackupContent(String rawContent) async {
-    setState(() {
-      _isProcessing = true;
-      _statusMessage = null;
-    });
+    setState(() => _isProcessing = true);
 
-    final uninstalled =
-        await widget.repository.detectUninstalledAppsInBackup(rawContent);
-    bool excludeUninstalled = false;
-
-    if (uninstalled.isNotEmpty && mounted) {
-      final choice = await showUninstalledBackupChoiceSheet(context, uninstalled);
-      if (choice == null) {
-        setState(() => _isProcessing = false);
-        return;
-      }
-      excludeUninstalled = (choice == 'exclude');
-    }
-
-    final report = await widget.repository.importRulesWithReport(
+    final success = await importSelectiveBackupWithUi(
+      context,
+      widget.repository,
       rawContent,
-      replaceAll: true,
-      vaultUninstalled: !excludeUninstalled,
-      excludeUninstalled: excludeUninstalled,
     );
 
     if (!mounted) return;
-    final success = report != null;
-    setState(() {
-      _isProcessing = false;
-      if (success) {
-        _statusMessage =
-            'Rules successfully restored from .notiflow backup file!';
-        _isSuccessMessage = true;
-      } else {
-        _statusMessage =
-            'Invalid .notiflow backup file. Please select a valid backup exported from Notiflow.';
-        _isSuccessMessage = false;
-      }
-    });
+    setState(() => _isProcessing = false);
 
     if (success) {
-      final viewRules = await showImportSummarySheet(context, report,
-          repository: widget.repository);
-      await _finishFlow(
-        initialIndex: viewRules
-            ? MainNavigationShell.rulesTab
-            : MainNavigationShell.dashboardTab,
-      );
-    } else {
-      AppToast.show(
-        context,
-        message: 'Invalid .notiflow backup file.',
-        type: AppToastType.error,
-      );
+      await _finishFlow(initialIndex: MainNavigationShell.dashboardTab);
     }
   }
 
@@ -118,53 +84,25 @@ class _ImportRulesScreenState extends State<ImportRulesScreen> {
   }
 
   Future<void> _handlePasteBackupJson() async {
-    final controller = TextEditingController();
-    String? content;
-    try {
-      content = await showDialog<String>(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: const Text('Paste Backup JSON'),
-          content: SizedBox(
-            width: 480,
-            child: TextField(
-              controller: controller,
-              autofocus: true,
-              maxLines: 8,
-              decoration: const InputDecoration(
-                hintText: 'Paste your exported .notiflow JSON',
-                border: OutlineInputBorder(),
-              ),
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(context, controller.text),
-              child: const Text('Restore'),
-            ),
-          ],
-        ),
-      );
-    } finally {
-      controller.dispose();
-    }
+    final content = await showDialog<String>(
+      context: context,
+      builder: (context) => const _PasteBackupDialog(),
+    );
 
-    if (content != null && content.trim().isNotEmpty) {
+    if (content != null) {
       await _processBackupContent(content);
     }
   }
 
   Widget _buildImportPage(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final background =
-        isDark ? AppTheme.darkBackground : AppTheme.lightBackground;
+    final background = isDark
+        ? AppTheme.darkBackground
+        : AppTheme.lightBackground;
     final textMain = isDark ? AppTheme.darkOnSurface : AppTheme.lightOnSurface;
-    final textMuted =
-        isDark ? AppTheme.darkOnSurfaceVariant : AppTheme.lightOnSurfaceVariant;
+    final textMuted = isDark
+        ? AppTheme.darkOnSurfaceVariant
+        : AppTheme.lightOnSurfaceVariant;
     final primary = isDark ? AppTheme.darkPrimary : AppTheme.lightPrimary;
     final onPrimary = isDark ? AppTheme.darkOnPrimary : AppTheme.lightOnPrimary;
     final isTablet = MediaQuery.sizeOf(context).width >= 600;
@@ -211,8 +149,9 @@ class _ImportRulesScreenState extends State<ImportRulesScreen> {
                             borderRadius: BorderRadius.circular(999),
                             border: isDark
                                 ? Border.all(
-                                    color: AppTheme.darkSecondary
-                                        .withValues(alpha: 0.22),
+                                    color: AppTheme.darkSecondary.withValues(
+                                      alpha: 0.22,
+                                    ),
                                   )
                                 : null,
                           ),
@@ -252,72 +191,59 @@ class _ImportRulesScreenState extends State<ImportRulesScreen> {
                   Expanded(
                     child: HeaderScrollTransition(
                       child: SingleChildScrollView(
-                      padding: EdgeInsets.only(
-                        top: isTablet ? 42 : 46,
-                        bottom: 18,
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Text(
-                            'Import Rules',
-                            style: GoogleFonts.newsreader(
-                              fontSize: isTablet ? 38 : 32,
-                              height: 1.2,
-                              color: textMain,
-                            ),
-                          ),
-                          const SizedBox(height: 10),
-                          Text(
-                            'Restore rules from an exported backup or start fresh with defaults.',
-                            style: GoogleFonts.plusJakartaSans(
-                              fontSize: isTablet ? 17 : 15.5,
-                              height: 1.55,
-                              color: textMuted,
-                            ),
-                          ),
-                          SizedBox(height: isTablet ? 42 : 34),
-                          _buildImportCard(
-                            isTablet: isTablet,
-                            isDark: isDark,
-                            textMain: textMain,
-                            textMuted: textMuted,
-                            primary: primary,
-                            onPrimary: onPrimary,
-                            border: border,
-                          ),
-                          if (_statusMessage != null) ...[
-                            const SizedBox(height: 16),
-                            Container(
-                              padding: const EdgeInsets.all(14),
-                              decoration: BoxDecoration(
-                                color: _isSuccessMessage
-                                    ? (isDark
-                                        ? const Color(0xFF173124)
-                                        : const Color(0xFFE7F2E4))
-                                    : (isDark
-                                        ? const Color(0xFF3A211F)
-                                        : const Color(0xFFFCE9E6)),
-                                borderRadius: BorderRadius.circular(12),
-                                border: Border.all(
-                                  color: _isSuccessMessage
-                                      ? AppTheme.signalSuccess
-                                      : AppTheme.signalError,
-                                ),
-                              ),
-                              child: Text(
-                                _statusMessage!,
-                                style: GoogleFonts.plusJakartaSans(
-                                  fontSize: 13,
-                                  color: textMain,
-                                ),
+                        padding: EdgeInsets.only(
+                          top: isTablet ? 42 : 46,
+                          bottom: 18,
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Text(
+                              'Import Rules',
+                              style: GoogleFonts.newsreader(
+                                fontSize: isTablet ? 38 : 32,
+                                height: 1.2,
+                                color: textMain,
                               ),
                             ),
+                            const SizedBox(height: 10),
+                            Text(
+                              'Restore rules from an exported backup or start fresh with defaults.',
+                              style: GoogleFonts.plusJakartaSans(
+                                fontSize: isTablet ? 17 : 15.5,
+                                height: 1.55,
+                                color: textMuted,
+                              ),
+                            ),
+                            SizedBox(height: isTablet ? 42 : 34),
+                            isTablet
+                                ? _buildImportCard(
+                                    isTablet: isTablet,
+                                    isDark: isDark,
+                                    textMain: textMain,
+                                    textMuted: textMuted,
+                                    primary: primary,
+                                    onPrimary: onPrimary,
+                                    border: border,
+                                  )
+                                : Center(
+                                    child: Padding(
+                                      padding: const EdgeInsets.all(18),
+                                      child: _buildImportCard(
+                                        isTablet: isTablet,
+                                        isDark: isDark,
+                                        textMain: textMain,
+                                        textMuted: textMuted,
+                                        primary: primary,
+                                        onPrimary: onPrimary,
+                                        border: border,
+                                      ),
+                                    ),
+                                  ),
                           ],
-                        ],
+                        ),
                       ),
                     ),
-                  ),
                   ),
                   if (isTablet) ...[
                     Padding(
@@ -395,7 +321,8 @@ class _ImportRulesScreenState extends State<ImportRulesScreen> {
     required Color border,
   }) {
     final card = Container(
-      height: isTablet ? null : 300,
+      key: const ValueKey('onboarding-import-card'),
+      constraints: isTablet ? null : const BoxConstraints(minHeight: 300),
       padding: EdgeInsets.symmetric(
         horizontal: isTablet ? 32 : 24,
         vertical: isTablet ? 32 : 24,
@@ -428,8 +355,7 @@ class _ImportRulesScreenState extends State<ImportRulesScreen> {
               color: isDark
                   ? AppTheme.darkPrimary.withValues(alpha: 0.16)
                   : const Color(0xFFFFF3DF),
-              borderRadius:
-                  BorderRadius.circular(isTablet ? 44 : 20),
+              borderRadius: BorderRadius.circular(isTablet ? 44 : 20),
               border: Border.all(
                 color: primary.withValues(alpha: isDark ? 0.36 : 0.6),
               ),
@@ -445,7 +371,7 @@ class _ImportRulesScreenState extends State<ImportRulesScreen> {
             'Import .notiflow Backup File',
             textAlign: TextAlign.center,
             style: GoogleFonts.plusJakartaSans(
-              fontSize: isTablet ? 20 : 19,
+              fontSize: isTablet ? 20 : 15.5,
               fontWeight: FontWeight.w700,
               color: textMain,
               letterSpacing: -0.4,
@@ -485,8 +411,7 @@ class _ImportRulesScreenState extends State<ImportRulesScreen> {
                 const SizedBox(width: 14),
                 Expanded(
                   child: OutlinedButton.icon(
-                    onPressed:
-                        _isProcessing ? null : _handlePasteBackupJson,
+                    onPressed: _isProcessing ? null : _handlePasteBackupJson,
                     icon: Icon(
                       Icons.data_object_rounded,
                       color: isDark
@@ -506,10 +431,6 @@ class _ImportRulesScreenState extends State<ImportRulesScreen> {
                 ),
               ],
             ),
-          ],
-          if (_isProcessing) ...[
-            const SizedBox(height: 16),
-            const CircularProgressIndicator(),
           ],
         ],
       ),
@@ -538,11 +459,11 @@ Future<bool> restoreBackupFromFile(
   ScheduleRepository repository,
 ) async {
   final overlay = Overlay.of(context, rootOverlay: true);
-  void toast(String message, {required bool success}) {
+  void toastFailure() {
     AppToast.showOn(
       overlay,
-      message: message,
-      type: success ? AppToastType.success : AppToastType.error,
+      message: 'Import failed',
+      type: AppToastType.error,
     );
   }
 
@@ -573,44 +494,455 @@ Future<bool> restoreBackupFromFile(
     if (rawContent == null || !context.mounted) return false;
     if (rawContent.trim().isEmpty) {
       hideProgress();
-      toast('Selected backup file is empty.', success: false);
+      toastFailure();
       return false;
     }
 
-    final uninstalled =
-        await repository.detectUninstalledAppsInBackup(rawContent);
-    var excludeUninstalled = false;
-    if (uninstalled.isNotEmpty) {
-      hideProgress();
-      if (!context.mounted) return false;
-      final choice =
-          await showUninstalledBackupChoiceSheet(context, uninstalled);
-      if (choice == null) return false;
-      excludeUninstalled = choice == 'exclude';
-      showProgress();
-    }
-
-    final report = await repository.importRulesWithReport(
-      rawContent,
-      replaceAll: true,
-      vaultUninstalled: !excludeUninstalled,
-      excludeUninstalled: excludeUninstalled,
-    );
     hideProgress();
-    if (report == null) {
-      toast('Invalid .notiflow backup file.', success: false);
-      return false;
-    }
-    if (context.mounted) {
-      final shell = MainNavigationShell.of(context);
-      final viewRules = await showImportSummarySheet(context, report,
-          repository: repository);
-      if (viewRules) shell?.switchTab(MainNavigationShell.rulesTab);
-    }
-    return true;
+    return await importSelectiveBackupWithUi(context, repository, rawContent);
+  } catch (error, stackTrace) {
+    debugPrint(
+      'Backup file selection failed (${error.runtimeType}).\n$stackTrace',
+    );
+    toastFailure();
+    return false;
   } finally {
     hideProgress();
   }
+}
+
+/// Shared selective restore flow for Settings and first-time onboarding.
+Future<bool> importSelectiveBackupWithUi(
+  BuildContext context,
+  ScheduleRepository repository,
+  String rawContent,
+) async {
+  final overlay = Overlay.of(context, rootOverlay: true);
+  void toastFailure() => AppToast.showOn(
+    overlay,
+    message: 'Import failed',
+    type: AppToastType.error,
+  );
+  try {
+    final backup = await inspectBackup(rawContent);
+    if (!context.mounted) return false;
+    final draft = BackupImportDraft();
+    late BackupImportSelection selection;
+    late Map<String, String> appNamesByPackage;
+    while (true) {
+      final chosen = await showBackupImportDialog(
+        context,
+        backup,
+        draft: draft,
+      );
+      if (chosen == null || !context.mounted) return false;
+      selection = chosen;
+
+      final hasActivitySelection =
+          selection.activityCategories.isNotEmpty &&
+          selection.activityPackages.isNotEmpty;
+      final hasOptional =
+          selection.importSettings ||
+          hasActivitySelection ||
+          selection.insightsPackages.isNotEmpty;
+      final isEncodedBackup = rawContent.trim().startsWith(BackupCodec.marker);
+      final selectedRulePackages = selection.rulePackages
+          .map((package) => package.toLowerCase())
+          .toSet();
+      appNamesByPackage = <String, String>{
+        for (final app in backup.apps)
+          if (app.displayName.trim().isNotEmpty)
+            app.packageName.toLowerCase(): app.displayName.trim(),
+      };
+      for (final section in ['activity', 'insights']) {
+        final data = backup.payload[section] as Map?;
+        final rows = data?[section == 'activity' ? 'events' : 'buckets'];
+        if (rows is! List) continue;
+        for (final row in rows.whereType<Map>()) {
+          final package = row['packageName'];
+          final name = row['appName'];
+          if (package is String && name is String && name.trim().isNotEmpty) {
+            appNamesByPackage.putIfAbsent(
+              package.toLowerCase(),
+              () => name.trim(),
+            );
+          }
+        }
+      }
+      String appNameFor(String package) =>
+          appNamesByPackage[package.toLowerCase()] ?? 'App name unavailable';
+      String categoryNameFor(String category) => switch (category) {
+        'history' => 'History',
+        'digest' => 'Digest',
+        'silenced' => 'Silenced',
+        'allowed' => 'Allowed',
+        _ => category,
+      };
+      String modeNameFor(BackupDataMode mode) => switch (mode) {
+        BackupDataMode.merge => 'Merge',
+        BackupDataMode.replace => 'Replace',
+      };
+      ImportAppInfo appInfoFor(String package) =>
+          ImportAppInfo(packageName: package, displayName: appNameFor(package));
+      final ruleApps = backup.apps
+          .where(
+            (app) =>
+                selectedRulePackages.contains(app.packageName.toLowerCase()),
+          )
+          .map((app) => appInfoFor(app.packageName))
+          .toList();
+      List<ImportAppInfo> optionalApps(
+        String section,
+        String rowsKey,
+        Set<String> selected,
+      ) {
+        final data = backup.payload[section] as Map?;
+        final rows = data?[rowsKey];
+        if (rows is! List) return [];
+        final packages = <String, ImportAppInfo>{};
+        for (final row in rows.whereType<Map>()) {
+          final package = row['packageName'];
+          if (package is! String ||
+              !selected
+                  .map((value) => value.toLowerCase())
+                  .contains(package.toLowerCase())) {
+            continue;
+          }
+          packages.putIfAbsent(
+            package.toLowerCase(),
+            () => appInfoFor(package),
+          );
+        }
+        return packages.values.toList();
+      }
+
+      final activityPackages = selection.activityPackages
+          .map((package) => package.toLowerCase())
+          .toSet();
+      final activityRanges = <BackupReviewRange>[];
+      final activityData = backup.payload['activity'] as Map?;
+      final ranges = activityData?['ranges'];
+      if (ranges is List) {
+        for (final range in ranges.whereType<Map>()) {
+          final package = range['packageName'];
+          final category = range['category'];
+          final start = range['startMs'];
+          final end = range['endMs'];
+          if (package is! String ||
+              category is! String ||
+              start is! int ||
+              end is! int ||
+              !activityPackages.contains(package.toLowerCase()) ||
+              !selection.activityCategories.contains(category)) {
+            continue;
+          }
+          final from = DateTime.fromMillisecondsSinceEpoch(start).toLocal();
+          final to = DateTime.fromMillisecondsSinceEpoch(end).toLocal();
+          final categoryName = categoryNameFor(category);
+          final localizations = MaterialLocalizations.of(context);
+          String formatDateTime(DateTime value) =>
+              '${localizations.formatMediumDate(value)}, '
+              '${localizations.formatTimeOfDay(TimeOfDay.fromDateTime(value))}';
+          activityRanges.add(
+            BackupReviewRange(
+              app: appInfoFor(package),
+              description:
+                  '$categoryName\n'
+                  '${formatDateTime(from)} – ${formatDateTime(to)}',
+            ),
+          );
+        }
+      }
+      final activityRangeSummary =
+          hasActivitySelection &&
+              selection.activityMode == BackupDataMode.replace
+          ? activityRanges.isEmpty
+                ? 'No represented Activity time ranges. Existing records will be kept.'
+                : ''
+          : '';
+      final confirmation = await showBackupConfirmationSheet(
+        context,
+        title: 'Review restore',
+        isImportReview: true,
+        reviewSections: [
+          BackupReviewSection(
+            title: 'SAVED RULES',
+            icon: Icons.bookmark_outline_rounded,
+            items: [
+              for (final template in backup.templates)
+                (label: template.name, icon: Icons.bookmark_border_rounded),
+            ],
+            content: backup.payload.containsKey('ruleTemplates')
+                ? backup.templates.isEmpty
+                      ? 'No saved rules in the backup.'
+                      : 'Merge, conflicts skipped.'
+                : 'Not included in the backup.',
+          ),
+          BackupReviewSection(
+            title: 'RULES APP',
+            icon: Icons.tune_rounded,
+            apps: ruleApps,
+            mode: ruleApps.isEmpty ? null : modeNameFor(selection.ruleMode),
+            content: [
+              if (ruleApps.isEmpty) 'None selected.',
+              if (selection.importSettings) 'Settings included.',
+            ].join(' '),
+          ),
+          BackupReviewSection(
+            title: 'ACTIVITY',
+            icon: Icons.history_rounded,
+            items: [
+              for (final category in [
+                'history',
+                'digest',
+                'silenced',
+                'allowed',
+              ])
+                if (selection.activityCategories.contains(category))
+                  (
+                    label: categoryNameFor(category),
+                    icon: switch (category) {
+                      'history' => Icons.history_rounded,
+                      'digest' => Icons.inbox_rounded,
+                      'silenced' => Icons.notifications_off_rounded,
+                      _ => Icons.notifications_active_rounded,
+                    },
+                  ),
+            ],
+            content: selection.activityCategories.isEmpty
+                ? 'None selected.'
+                : '',
+          ),
+          BackupReviewSection(
+            title: 'ACTIVITY APPS',
+            icon: Icons.apps_rounded,
+            apps: hasActivitySelection
+                ? optionalApps('activity', 'events', selection.activityPackages)
+                : [],
+            mode: hasActivitySelection
+                ? modeNameFor(selection.activityMode)
+                : null,
+            content: hasActivitySelection ? '' : 'None selected.',
+          ),
+          BackupReviewSection(
+            title: 'INSIGHTS APPS',
+            icon: Icons.insights_rounded,
+            apps: optionalApps(
+              'insights',
+              'buckets',
+              selection.insightsPackages,
+            ),
+            mode: selection.insightsPackages.isNotEmpty
+                ? modeNameFor(selection.insightsMode)
+                : null,
+            content: selection.insightsPackages.isNotEmpty
+                ? ''
+                : 'None selected.',
+          ),
+        ],
+        activityRanges:
+            hasActivitySelection &&
+                selection.activityMode == BackupDataMode.replace
+            ? activityRanges
+            : const [],
+        content: TextSpan(
+          text:
+              '${activityRangeSummary.isEmpty ? '' : '$activityRangeSummary\n\n'}'
+              '${hasOptional ? 'Only the selected sections and apps will change. Replace affects data only within that selection.\n\n' : ''}'
+              '${isEncodedBackup ? 'The backup is encoded, not securely encrypted.' : 'This older backup is plain JSON.'}',
+        ),
+        confirmLabel: 'Restore selected',
+      );
+      if (!context.mounted || confirmation == null) return false;
+      if (confirmation) break;
+    }
+
+    final selectedRulePackages = selection.rulePackages
+        .map((package) => package.toLowerCase())
+        .toSet();
+
+    showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => const _ImportProgressDialog(),
+    );
+    SelectiveBackupResult result;
+    try {
+      result = await repository.importSelectiveBackup(rawContent, selection);
+    } finally {
+      if (context.mounted) Navigator.of(context, rootNavigator: true).pop();
+    }
+
+    if (!context.mounted) return true;
+    final optional = result.optionalResult;
+    List<ImportAppInfo> selectedApps(Set<String> packages) => [
+      for (final package in packages)
+        ImportAppInfo(
+          packageName: package,
+          displayName:
+              appNamesByPackage[package.toLowerCase()] ??
+              'App name unavailable',
+        ),
+    ];
+    String modeName(BackupDataMode mode) =>
+        mode == BackupDataMode.merge ? 'Merge' : 'Replace';
+    final hasActivity =
+        selection.activityCategories.isNotEmpty &&
+        selection.activityPackages.isNotEmpty;
+    final report = ImportReport(
+      imported: [
+        for (final app in result.rulePlan.apps)
+          if (selectedRulePackages.contains(app.packageName.toLowerCase()) &&
+              !app.isDormantVault)
+            ImportReportApp(
+              app: app,
+              ruleCount: backup.rules
+                  .where(
+                    (rule) =>
+                        result.restoredRuleIds.contains(rule.id) &&
+                        backup.apps
+                                .firstWhere((source) => source.id == rule.appId)
+                                .packageName
+                                .toLowerCase() ==
+                            app.packageName.toLowerCase(),
+                  )
+                  .length,
+            ),
+      ],
+      waiting: [
+        for (final app in result.rulePlan.apps)
+          if (selectedRulePackages.contains(app.packageName.toLowerCase()) &&
+              app.isDormantVault)
+            ImportReportApp(
+              app: app,
+              ruleCount: backup.rules
+                  .where(
+                    (rule) =>
+                        result.restoredRuleIds.contains(rule.id) &&
+                        backup.apps
+                                .firstWhere((source) => source.id == rule.appId)
+                                .packageName
+                                .toLowerCase() ==
+                            app.packageName.toLowerCase(),
+                  )
+                  .length,
+            ),
+      ],
+      skipped: [
+        for (final package in result.skippedUninstalledPackages)
+          for (final app in backup.apps)
+            if (app.packageName.toLowerCase() == package)
+              ImportReportApp(
+                app: app,
+                ruleCount: backup.rules
+                    .where((rule) => rule.appId == app.id)
+                    .length,
+              ),
+      ],
+      savedRules: result.restoredTemplateNames,
+      skippedRuleConflicts: result.rulePlan.skippedRuleIds.length,
+      skippedSavedRuleConflicts: result.rulePlan.skippedTemplateIds.length,
+      settingsRestored: selection.importSettings,
+      activity: hasActivity
+          ? ImportReportDataSection(
+              apps: selectedApps(selection.activityPackages),
+              categories: [
+                for (final category in [
+                  'history',
+                  'digest',
+                  'silenced',
+                  'allowed',
+                ])
+                  if (selection.activityCategories.contains(category))
+                    switch (category) {
+                      'history' => 'History',
+                      'digest' => 'Digest',
+                      'silenced' => 'Silenced',
+                      _ => 'Allowed',
+                    },
+              ],
+              mode: modeName(selection.activityMode),
+              restored: optional['events'] as int,
+              skipped:
+                  (optional['oldEvents'] as int? ?? 0) +
+                  (optional['skippedEvents'] as int? ?? 0),
+              digestWindows: selection.activityCategories.contains('digest')
+                  ? optional['windows'] as int?
+                  : null,
+            )
+          : null,
+      insights: selection.insightsPackages.isNotEmpty
+          ? ImportReportDataSection(
+              apps: selectedApps(selection.insightsPackages),
+              mode: modeName(selection.insightsMode),
+              restored: optional['buckets'] as int,
+              skipped:
+                  (optional['oldBuckets'] as int? ?? 0) +
+                  (optional['skippedBuckets'] as int? ?? 0),
+              sourceCoverageSkipped:
+                  (optional['skippedCoverage'] as int? ?? 0) > 0,
+            )
+          : null,
+    );
+    await showImportSummarySheet(context, report, repository: repository);
+    return true;
+  } catch (error, stackTrace) {
+    debugPrint('Backup import failed (${error.runtimeType}).\n$stackTrace');
+    toastFailure();
+    return false;
+  }
+}
+
+class _PasteBackupDialog extends StatefulWidget {
+  const _PasteBackupDialog();
+
+  @override
+  State<_PasteBackupDialog> createState() => _PasteBackupDialogState();
+}
+
+class _PasteBackupDialogState extends State<_PasteBackupDialog> {
+  final _controller = TextEditingController();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    backgroundColor: appDialogSurface(context),
+    shape: appDialogShape(),
+    scrollable: true,
+    title: Text(
+      'Paste Backup JSON',
+      style: Theme.of(context).textTheme.headlineSmall,
+    ),
+    content: SizedBox(
+      width: 480,
+      child: TextField(
+        controller: _controller,
+        autofocus: true,
+        maxLines: 8,
+        decoration: const InputDecoration(
+          hintText: 'Paste your exported .notiflow JSON',
+          border: OutlineInputBorder(),
+        ),
+      ),
+    ),
+    actions: [
+      OutlinedButton(
+        onPressed: () => Navigator.pop(context),
+        style: appDialogSecondaryStyle(context),
+        child: const Text('Cancel'),
+      ),
+      FilledButton(
+        onPressed: () => Navigator.pop(context, _controller.text),
+        style: appDialogPrimaryStyle(context),
+        child: const Text('Restore'),
+      ),
+    ],
+  );
 }
 
 class _ImportProgressDialog extends StatelessWidget {
@@ -619,18 +951,12 @@ class _ImportProgressDialog extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final bg = isDark
-        ? AppTheme.darkSurfaceContainerLow
-        : AppTheme.lightSurfaceContainerLow;
-    final textMain = isDark ? AppTheme.darkOnSurface : AppTheme.lightOnSurface;
-    final textMuted =
-        isDark ? AppTheme.darkOnSurfaceVariant : AppTheme.lightOnSurfaceVariant;
     final primary = isDark ? AppTheme.darkPrimary : AppTheme.lightPrimary;
     return PopScope(
       canPop: false,
       child: Dialog(
-        backgroundColor: bg,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        backgroundColor: appDialogSurface(context),
+        shape: appDialogShape(),
         child: Padding(
           padding: const EdgeInsets.fromLTRB(24, 24, 24, 22),
           child: Row(
@@ -639,7 +965,10 @@ class _ImportProgressDialog extends StatelessWidget {
               SizedBox(
                 width: 28,
                 height: 28,
-                child: CircularProgressIndicator(strokeWidth: 3, color: primary),
+                child: CircularProgressIndicator(
+                  strokeWidth: 3,
+                  color: primary,
+                ),
               ),
               const SizedBox(width: 18),
               Flexible(
@@ -649,19 +978,12 @@ class _ImportProgressDialog extends StatelessWidget {
                   children: [
                     Text(
                       'Importing backup…',
-                      style: GoogleFonts.plusJakartaSans(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w700,
-                        color: textMain,
-                      ),
+                      style: Theme.of(context).textTheme.titleSmall,
                     ),
                     const SizedBox(height: 4),
                     Text(
                       'Restoring your apps and rules. Please wait.',
-                      style: GoogleFonts.plusJakartaSans(
-                        fontSize: 12.5,
-                        color: textMuted,
-                      ),
+                      style: Theme.of(context).textTheme.bodySmall,
                     ),
                   ],
                 ),
@@ -700,6 +1022,8 @@ Future<String?> showUninstalledBackupChoiceSheet(
   return showModalBottomSheet<String>(
     context: context,
     isScrollControlled: true,
+    useSafeArea: true,
+    constraints: bottomSheetConstraints(context),
     backgroundColor: Colors.transparent,
     builder: (ctx) => Container(
       decoration: BoxDecoration(
@@ -707,204 +1031,223 @@ Future<String?> showUninstalledBackupChoiceSheet(
         borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
         border: Border.all(color: borderCol),
       ),
-      padding: const EdgeInsets.fromLTRB(22, 16, 22, 30),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Center(
-            child: Container(
-              width: 36,
-              height: 4,
-              decoration: BoxDecoration(
-                color: isDark
-                    ? AppTheme.darkSurfaceContainerHigh
-                    : AppTheme.lightSurfaceContainerHigh,
-                borderRadius: BorderRadius.circular(2),
-              ),
-            ),
-          ),
-          const SizedBox(height: 18),
-          Row(
+      child: SafeArea(
+        top: false,
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(22, 16, 22, 30),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Container(
-                width: 40,
-                height: 40,
-                decoration: BoxDecoration(
-                  color: primary.withOpacity(0.15),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Icon(Icons.apps_outage_rounded,
-                    color: primary, size: 22),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Uninstalled Apps (${uninstalled.length})',
-                      style: GoogleFonts.newsreader(
-                        fontSize: 20,
-                        fontWeight: FontWeight.w600,
-                        color: textMain,
-                      ),
-                    ),
-                    Text(
-                      'Detected in backup, but not installed on this device',
-                      style: GoogleFonts.plusJakartaSans(
-                        fontSize: 12,
-                        color: textMuted,
-                      ),
-                    ),
-                  ],
+              Center(
+                child: Container(
+                  width: 36,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: isDark
+                        ? AppTheme.darkSurfaceContainerHigh
+                        : AppTheme.lightSurfaceContainerHigh,
+                    borderRadius: BorderRadius.circular(2),
+                  ),
                 ),
               ),
-            ],
-          ),
-          const SizedBox(height: 14),
-          Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: (isDark
-                      ? AppTheme.darkSurfaceContainer
-                      : AppTheme.lightSurfaceContainer)
-                  .withOpacity(0.7),
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: borderCol),
-            ),
-            child: Text(
-              'Apps: ${uninstalled.map((a) => a.displayName).take(5).join(', ')}${uninstalled.length > 5 ? ' ...and ${uninstalled.length - 5} more' : ''}',
-              style: GoogleFonts.plusJakartaSans(
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-                color: textMain,
-              ),
-            ),
-          ),
-          const SizedBox(height: 18),
-
-          // Option 1: Keep in Vault (Recommended)
-          InkWell(
-            onTap: () => Navigator.pop(ctx, 'vault'),
-            borderRadius: BorderRadius.circular(14),
-            child: Container(
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: secContainer.withOpacity(0.5),
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(
-                    color: (isDark
-                            ? AppTheme.darkSecondary
-                            : AppTheme.lightSecondary)
-                        .withOpacity(0.4)),
-              ),
-              child: Row(
+              const SizedBox(height: 18),
+              Row(
                 children: [
-                  Icon(Icons.inventory_2_outlined,
-                      color: onSecContainer, size: 22),
+                  Container(
+                    width: 40,
+                    height: 40,
+                    decoration: BoxDecoration(
+                      color: primary.withOpacity(0.15),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Icon(
+                      Icons.apps_outage_rounded,
+                      color: primary,
+                      size: 22,
+                    ),
+                  ),
                   const SizedBox(width: 12),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Row(
+                        Text(
+                          'Uninstalled Apps (${uninstalled.length})',
+                          style: GoogleFonts.newsreader(
+                            fontSize: 20,
+                            fontWeight: FontWeight.w600,
+                            color: textMain,
+                          ),
+                        ),
+                        Text(
+                          'Detected in backup, but not installed on this device',
+                          style: GoogleFonts.plusJakartaSans(
+                            fontSize: 12,
+                            color: textMuted,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color:
+                      (isDark
+                              ? AppTheme.darkSurfaceContainer
+                              : AppTheme.lightSurfaceContainer)
+                          .withOpacity(0.7),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: borderCol),
+                ),
+                child: Text(
+                  'Apps: ${uninstalled.map((a) => a.displayName).take(5).join(', ')}${uninstalled.length > 5 ? ' ...and ${uninstalled.length - 5} more' : ''}',
+                  style: GoogleFonts.plusJakartaSans(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: textMain,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 18),
+
+              // Option 1: Keep in Vault (Recommended)
+              InkWell(
+                onTap: () => Navigator.pop(ctx, 'vault'),
+                borderRadius: BorderRadius.circular(14),
+                child: Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: secContainer.withOpacity(0.5),
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(
+                      color:
+                          (isDark
+                                  ? AppTheme.darkSecondary
+                                  : AppTheme.lightSecondary)
+                              .withOpacity(0.4),
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.inventory_2_outlined,
+                        color: onSecContainer,
+                        size: 22,
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Text(
+                                  'Keep in Vault',
+                                  style: GoogleFonts.plusJakartaSans(
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w700,
+                                    color: textMain,
+                                  ),
+                                ),
+                                const SizedBox(width: 6),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 6,
+                                    vertical: 1.5,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: secContainer,
+                                    borderRadius: BorderRadius.circular(6),
+                                  ),
+                                  child: Text(
+                                    'RECOMMENDED',
+                                    style: GoogleFonts.plusJakartaSans(
+                                      fontSize: 9,
+                                      fontWeight: FontWeight.w800,
+                                      color: onSecContainer,
+                                      letterSpacing: 0.5,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 3),
+                            Text(
+                              'Keep rules in local database. Hidden from Rules page now, and auto-applied when you install the app.',
+                              style: GoogleFonts.plusJakartaSans(
+                                fontSize: 11.5,
+                                color: textMuted,
+                                height: 1.35,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Icon(Icons.chevron_right_rounded, color: onSecContainer),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 10),
+
+              // Option 2: Exclude Apps
+              InkWell(
+                onTap: () => Navigator.pop(ctx, 'exclude'),
+                borderRadius: BorderRadius.circular(14),
+                child: Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: isDark
+                        ? AppTheme.darkSurfaceContainer
+                        : AppTheme.lightSurfaceContainer,
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: borderCol),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.remove_circle_outline_rounded,
+                        color: textMuted,
+                        size: 22,
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              'Keep in Vault',
+                              'Exclude These Apps',
                               style: GoogleFonts.plusJakartaSans(
                                 fontSize: 14,
                                 fontWeight: FontWeight.w700,
                                 color: textMain,
                               ),
                             ),
-                            const SizedBox(width: 6),
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 6, vertical: 1.5),
-                              decoration: BoxDecoration(
-                                color: secContainer,
-                                borderRadius: BorderRadius.circular(6),
-                              ),
-                              child: Text(
-                                'RECOMMENDED',
-                                style: GoogleFonts.plusJakartaSans(
-                                  fontSize: 9,
-                                  fontWeight: FontWeight.w800,
-                                  color: onSecContainer,
-                                  letterSpacing: 0.5,
-                                ),
+                            const SizedBox(height: 3),
+                            Text(
+                              'Discard rules for uninstalled apps and only import rules for apps installed on this device.',
+                              style: GoogleFonts.plusJakartaSans(
+                                fontSize: 11.5,
+                                color: textMuted,
+                                height: 1.35,
                               ),
                             ),
                           ],
                         ),
-                        const SizedBox(height: 3),
-                        Text(
-                          'Keep rules in local database. Hidden from Rules page now, and auto-applied when you install the app.',
-                          style: GoogleFonts.plusJakartaSans(
-                            fontSize: 11.5,
-                            color: textMuted,
-                            height: 1.35,
-                          ),
-                        ),
-                      ],
-                    ),
+                      ),
+                      Icon(Icons.chevron_right_rounded, color: textMuted),
+                    ],
                   ),
-                  Icon(Icons.chevron_right_rounded, color: onSecContainer),
-                ],
+                ),
               ),
-            ),
+            ],
           ),
-          const SizedBox(height: 10),
-
-          // Option 2: Exclude Apps
-          InkWell(
-            onTap: () => Navigator.pop(ctx, 'exclude'),
-            borderRadius: BorderRadius.circular(14),
-            child: Container(
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: isDark
-                    ? AppTheme.darkSurfaceContainer
-                    : AppTheme.lightSurfaceContainer,
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: borderCol),
-              ),
-              child: Row(
-                children: [
-                  Icon(Icons.remove_circle_outline_rounded,
-                      color: textMuted, size: 22),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Exclude These Apps',
-                          style: GoogleFonts.plusJakartaSans(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w700,
-                            color: textMain,
-                          ),
-                        ),
-                        const SizedBox(height: 3),
-                        Text(
-                          'Discard rules for uninstalled apps and only import rules for apps installed on this device.',
-                          style: GoogleFonts.plusJakartaSans(
-                            fontSize: 11.5,
-                            color: textMuted,
-                            height: 1.35,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  Icon(Icons.chevron_right_rounded, color: textMuted),
-                ],
-              ),
-            ),
-          ),
-        ],
+        ),
       ),
     ),
   );

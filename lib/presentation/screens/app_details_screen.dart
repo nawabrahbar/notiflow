@@ -9,6 +9,7 @@ import '../theme/app_theme.dart';
 import '../widgets/stitch_header.dart';
 import '../widgets/stitch_switch.dart';
 import '../widgets/app_toast.dart';
+import '../widgets/app_dialog.dart';
 import 'main_navigation_shell.dart';
 import 'schedule_editor_screen.dart';
 
@@ -1073,11 +1074,8 @@ class AppDetailsScreen extends StatelessWidget {
             const quickPresets = [2, 3, 4, 8, 12, 24];
 
             return AlertDialog(
-              backgroundColor: cardBg,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(20),
-                side: BorderSide(color: borderCol),
-              ),
+              backgroundColor: appDialogSurface(context),
+              shape: appDialogShape(),
               contentPadding: const EdgeInsets.fromLTRB(20, 20, 20, 16),
               titlePadding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
               title: Row(
@@ -1096,27 +1094,9 @@ class AppDetailsScreen extends StatelessWidget {
                   ),
                   const SizedBox(width: 12),
                   Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Custom Mute Duration',
-                          style: GoogleFonts.plusJakartaSans(
-                            fontSize: 17,
-                            fontWeight: FontWeight.w700,
-                            color: textMain,
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          'Silence notifications for ${app.displayName}',
-                          style: GoogleFonts.plusJakartaSans(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w500,
-                            color: textMuted,
-                          ),
-                        ),
-                      ],
+                    child: Text(
+                      'Custom mute',
+                      style: Theme.of(context).textTheme.headlineSmall,
                     ),
                   ),
                 ],
@@ -1126,13 +1106,16 @@ class AppDetailsScreen extends StatelessWidget {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     const SizedBox(height: 8),
-                    Text(
-                      'QUICK SELECT',
-                      style: GoogleFonts.plusJakartaSans(
-                        fontSize: 10.5,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: 0.8,
-                        color: textMuted,
+                    Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: Text(
+                        'QUICK SELECT',
+                        style: GoogleFonts.plusJakartaSans(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: 0.8,
+                          color: textMuted,
+                        ),
                       ),
                     ),
                     const SizedBox(height: 8),
@@ -1246,47 +1229,41 @@ class AppDetailsScreen extends StatelessWidget {
               ),
               actionsPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
               actions: [
-                TextButton(
-                  onPressed: () => Navigator.of(dialogContext).pop(),
-                  child: Text(
-                    'Cancel',
-                    style: GoogleFonts.plusJakartaSans(
-                      fontWeight: FontWeight.w600,
-                      color: textMuted,
+                Row(
+                  children: [
+                    OutlinedButton(
+                      onPressed: () => Navigator.of(dialogContext).pop(),
+                      style: appDialogSecondaryStyle(context).copyWith(
+                        padding: const WidgetStatePropertyAll(
+                          EdgeInsets.symmetric(horizontal: 8, vertical: 14),
+                        ),
+                      ),
+                      child: const Text('Cancel'),
                     ),
-                  ),
-                ),
-                ElevatedButton.icon(
-                  onPressed: () async {
-                    Navigator.of(dialogContext).pop();
-                    await repository.setTemporaryMute(
-                      appId: app.id,
-                      duration: Duration(hours: selectedHours),
-                    );
-                    if (!context.mounted) return;
-                    AppToast.show(context, message: 'Muted "${app.displayName}" for $selectedHours hours');
-                  },
-                  icon: const Icon(Icons.do_not_disturb_on_rounded, size: 16),
-                  label: Text(
-                    'Mute for $selectedHours hrs',
-                    style: GoogleFonts.plusJakartaSans(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w700,
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: FilledButton(
+                        onPressed: () async {
+                          Navigator.of(dialogContext).pop();
+                          await repository.setTemporaryMute(
+                            appId: app.id,
+                            duration: Duration(hours: selectedHours),
+                          );
+                          if (!context.mounted) return;
+                          AppToast.show(context, message: 'Muted "${app.displayName}" for $selectedHours hours');
+                        },
+                        child: Text(
+                          'Mute for $selectedHours hrs',
+                          textAlign: TextAlign.center,
+                        ),
+                        style: appDialogPrimaryStyle(context).copyWith(
+                          padding: const WidgetStatePropertyAll(
+                            EdgeInsets.symmetric(horizontal: 8, vertical: 14),
+                          ),
+                        ),
+                      ),
                     ),
-                  ),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: primaryCol,
-                    foregroundColor: isDark
-                        ? AppTheme.darkBackground
-                        : Colors.white,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 12,
-                    ),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                  ),
+                  ],
                 ),
               ],
             );

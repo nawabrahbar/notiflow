@@ -4,6 +4,8 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:notification_handler/data/repositories/schedule_repository.dart';
+import 'package:notification_handler/data/services/backup_codec.dart';
+import 'package:notification_handler/data/services/backup_inspection.dart';
 import 'package:notification_handler/domain/models/bulk_apply.dart';
 import 'package:notification_handler/domain/models/managed_app.dart';
 import 'package:notification_handler/domain/models/rule_template.dart';
@@ -14,6 +16,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 class MockPlatformService implements NotificationPlatformInterface {
   bool syncCalled = false;
+  bool failBackupRestore = false;
   List<ManagedApp> lastSyncedApps = [];
   List<ScheduleRule> lastSyncedRules = [];
 
@@ -43,10 +46,13 @@ class MockPlatformService implements NotificationPlatformInterface {
   Future<List<DiscoveredAppInfo>> getInstalledAppsLite() async => [];
 
   @override
-  Future<Map<String, Uint8List>> getAppIcons(List<String> packageNames) async => {};
+  Future<Map<String, Uint8List>> getAppIcons(List<String> packageNames) async =>
+      {};
 
   @override
-  Future<Map<String, bool>> getInstalledStatus(List<String> packageNames) async => {};
+  Future<Map<String, bool>> getInstalledStatus(
+    List<String> packageNames,
+  ) async => {};
 
   @override
   Future<PackageChanges?> getChangedPackages(int sequenceNumber) async => null;
@@ -85,6 +91,34 @@ class MockPlatformService implements NotificationPlatformInterface {
 
   @override
   Future<String?> pickBackupFile() async => mockPickedFileContent;
+
+  @override
+  Future<Map<String, dynamic>> readBackupSnapshot({
+    required Set<String> categories,
+    required bool includeInsights,
+  }) async => {
+    if (categories.isNotEmpty)
+      'activity': {
+        'categories': categories.toList(),
+        'ranges': [],
+        'events': [],
+        'windows': [],
+      },
+    if (includeInsights) 'insights': {'buckets': [], 'coverage': []},
+  };
+
+  @override
+  Future<Map<String, dynamic>> applyBackupSnapshot({
+    required Map<String, dynamic> snapshot,
+    required Set<String> activityPackages,
+    required Set<String> categories,
+    required bool activityReplace,
+    required Set<String> insightsPackages,
+    required bool insightsReplace,
+  }) async {
+    if (failBackupRestore) throw StateError('restore failed');
+    return {'events': 0, 'buckets': 0};
+  }
 }
 
 void main() {
@@ -117,36 +151,42 @@ void main() {
     expect(mockPlatform.lastSyncedApps.length, 1);
   });
 
-  test('startup initialization does not wait for dormant-app discovery', () async {
-    final dormantApp = ManagedApp(
-      id: 'app_dormant',
-      packageName: 'com.example.dormant',
-      displayName: 'Dormant app',
-      isDormantVault: true,
-      createdAt: DateTime.now(),
-      updatedAt: DateTime.now(),
-    );
-    SharedPreferences.setMockInitialValues({
-      'pref_managed_apps': jsonEncode([dormantApp.toJson()]),
-    });
+  test(
+    'startup initialization does not wait for dormant-app discovery',
+    () async {
+      final dormantApp = ManagedApp(
+        id: 'app_dormant',
+        packageName: 'com.example.dormant',
+        displayName: 'Dormant app',
+        isDormantVault: true,
+        createdAt: DateTime.now(),
+        updatedAt: DateTime.now(),
+      );
+      SharedPreferences.setMockInitialValues({
+        'pref_managed_apps': jsonEncode([dormantApp.toJson()]),
+      });
 
-    final startupPlatform = MockPlatformService()
-      ..installedAppsGate = Completer<List<DiscoveredAppInfo>>()
-      ..installedAppsRequested = Completer<void>();
-    final startupRepository =
-        ScheduleRepository(platformService: startupPlatform);
+      final startupPlatform = MockPlatformService()
+        ..installedAppsGate = Completer<List<DiscoveredAppInfo>>()
+        ..installedAppsRequested = Completer<void>();
+      final startupRepository = ScheduleRepository(
+        platformService: startupPlatform,
+      );
 
-    await startupRepository.initialize(deferStartupMaintenance: true);
+      await startupRepository.initialize(deferStartupMaintenance: true);
 
-    expect(startupRepository.isInitialized, isTrue);
-    await startupPlatform.installedAppsRequested!.future;
-    expect(startupRepository.dormantVaultApps.single.packageName,
-        'com.example.dormant');
+      expect(startupRepository.isInitialized, isTrue);
+      await startupPlatform.installedAppsRequested!.future;
+      expect(
+        startupRepository.dormantVaultApps.single.packageName,
+        'com.example.dormant',
+      );
 
-    startupPlatform.installedAppsGate!.complete([]);
-    await Future<void>.delayed(Duration.zero);
-    expect(startupPlatform.syncCalled, isTrue);
-  });
+      startupPlatform.installedAppsGate!.complete([]);
+      await Future<void>.delayed(Duration.zero);
+      expect(startupPlatform.syncCalled, isTrue);
+    },
+  );
 
   test('Save and delete schedule rules', () async {
     final rule = ScheduleRule(
@@ -196,14 +236,16 @@ void main() {
     expect(repository.evaluateApp(app, dt).isBlocked, true);
 
     // Add allow override
-    await repository.setOverride(TemporaryOverride(
-      id: 'ov_1',
-      appId: app.id,
-      mode: OverrideMode.allow,
-      startDateTime: DateTime(2026, 10, 5, 13, 0),
-      endDateTime: DateTime(2026, 10, 5, 15, 0),
-      createdAt: DateTime(2026, 10, 5, 13, 0),
-    ));
+    await repository.setOverride(
+      TemporaryOverride(
+        id: 'ov_1',
+        appId: app.id,
+        mode: OverrideMode.allow,
+        startDateTime: DateTime(2026, 10, 5, 13, 0),
+        endDateTime: DateTime(2026, 10, 5, 15, 0),
+        createdAt: DateTime(2026, 10, 5, 13, 0),
+      ),
+    );
 
     expect(repository.evaluateApp(app, dt).isAllowed, true);
   });
@@ -232,16 +274,18 @@ void main() {
       updatedAt: DateTime.now(),
     );
     await repository.addApp(app);
-    await repository.saveRule(ScheduleRule(
-      id: 'rule_1',
-      appId: app.id,
-      mode: ScheduleMode.allowDuring,
-      startTime: const TimeOfDayValue(hour: 9, minute: 0),
-      endTime: const TimeOfDayValue(hour: 17, minute: 0),
-      daysOfWeek: {1, 2, 3, 4, 5},
-      createdAt: DateTime.now(),
-      updatedAt: DateTime.now(),
-    ));
+    await repository.saveRule(
+      ScheduleRule(
+        id: 'rule_1',
+        appId: app.id,
+        mode: ScheduleMode.allowDuring,
+        startTime: const TimeOfDayValue(hour: 9, minute: 0),
+        endTime: const TimeOfDayValue(hour: 17, minute: 0),
+        daysOfWeek: {1, 2, 3, 4, 5},
+        createdAt: DateTime.now(),
+        updatedAt: DateTime.now(),
+      ),
+    );
 
     expect(repository.managedApps.length, 1);
     expect(repository.schedules.length, 1);
@@ -255,32 +299,76 @@ void main() {
     expect(mockPlatform.lastSyncedApps.isEmpty, true);
   });
 
-  test('Global overrides (global_mute and global_allow) apply to all managed apps', () async {
-    final app = ManagedApp(
-      id: 'app_1',
-      packageName: 'com.example.app',
-      displayName: 'Example App',
-      createdAt: DateTime.now(),
-      updatedAt: DateTime.now(),
-    );
-    await repository.addApp(app);
+  test(
+    'Reset all data clears preferences and stays empty after restart',
+    () async {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool('pref_onboarding_completed', true);
+      await prefs.setString('pref_future_data', 'stored data');
+      await prefs.setString('pref_theme_mode', 'dark');
+      await repository.addApp(
+        ManagedApp(
+          id: 'app_1',
+          packageName: 'com.example.app',
+          displayName: 'Example App',
+          createdAt: DateTime.now(),
+          updatedAt: DateTime.now(),
+        ),
+      );
+      await repository.setUnmanagedAppsUntouched(false);
+      await repository.setVipEmergencyBypass(false);
+      await repository.setDefaultScheduleMode('block');
+      await repository.setUse24HourFormat(true);
 
-    await repository.setTemporaryMute(
-      appId: 'global_mute',
-      duration: const Duration(minutes: 15),
-    );
-    expect(repository.evaluateApp(app).isBlocked, true);
+      await repository.resetAllData();
 
-    await repository.setTemporaryAllow(
-      appId: 'global_allow',
-      duration: const Duration(minutes: 15),
-    );
-    expect(repository.evaluateApp(app).isAllowed, true);
-    expect(repository.overrides.length, 1);
+      expect(repository.allManagedApps, isEmpty);
+      expect(repository.ruleTemplates, isEmpty);
+      expect(prefs.getBool('pref_onboarding_completed'), isTrue);
+      expect(prefs.containsKey('pref_future_data'), isFalse);
+      expect(prefs.containsKey('pref_theme_mode'), isFalse);
+      final restarted = ScheduleRepository(platformService: mockPlatform);
+      await restarted.initialize();
+      expect(restarted.allManagedApps, isEmpty);
+      expect(restarted.schedules, isEmpty);
+      expect(restarted.overrides, isEmpty);
+      expect(restarted.savedTemplates, isEmpty);
+      expect(restarted.unmanagedAppsUntouched, isTrue);
+      expect(restarted.vipEmergencyBypass, isTrue);
+      expect(restarted.defaultScheduleMode, 'allow');
+      expect(restarted.use24HourFormat, isFalse);
+    },
+  );
 
-    await repository.clearOverride('global_allow');
-    expect(repository.overrides.isEmpty, true);
-  });
+  test(
+    'Global overrides (global_mute and global_allow) apply to all managed apps',
+    () async {
+      final app = ManagedApp(
+        id: 'app_1',
+        packageName: 'com.example.app',
+        displayName: 'Example App',
+        createdAt: DateTime.now(),
+        updatedAt: DateTime.now(),
+      );
+      await repository.addApp(app);
+
+      await repository.setTemporaryMute(
+        appId: 'global_mute',
+        duration: const Duration(minutes: 15),
+      );
+      expect(repository.evaluateApp(app).isBlocked, true);
+
+      await repository.setTemporaryAllow(
+        appId: 'global_allow',
+        duration: const Duration(minutes: 15),
+      );
+      expect(repository.evaluateApp(app).isAllowed, true);
+      expect(repository.overrides.length, 1);
+
+      await repository.clearOverride('global_allow');
+      expect(repository.overrides.isEmpty, true);
+    },
+  );
 
   test('Exported .notiflow backup file is accepted and restored by pickRulesFromFile', () async {
     final app = ManagedApp(
@@ -291,17 +379,19 @@ void main() {
       updatedAt: DateTime(2026, 10, 5, 10, 0),
     );
     await repository.addApp(app);
-    await repository.saveRule(ScheduleRule(
-      id: 'rule_export_1',
-      appId: app.id,
-      name: 'Work Focus',
-      mode: ScheduleMode.blockDuring,
-      startTime: const TimeOfDayValue(hour: 9, minute: 0),
-      endTime: const TimeOfDayValue(hour: 17, minute: 0),
-      daysOfWeek: {1, 2, 3, 4, 5},
-      createdAt: DateTime(2026, 10, 5, 10, 0),
-      updatedAt: DateTime(2026, 10, 5, 10, 0),
-    ));
+    await repository.saveRule(
+      ScheduleRule(
+        id: 'rule_export_1',
+        appId: app.id,
+        name: 'Work Focus',
+        mode: ScheduleMode.blockDuring,
+        startTime: const TimeOfDayValue(hour: 9, minute: 0),
+        endTime: const TimeOfDayValue(hour: 17, minute: 0),
+        daysOfWeek: {1, 2, 3, 4, 5},
+        createdAt: DateTime(2026, 10, 5, 10, 0),
+        updatedAt: DateTime(2026, 10, 5, 10, 0),
+      ),
+    );
     await repository.setDefaultScheduleMode('block');
 
     final exportedFileName = await repository.exportRulesToFile();
@@ -376,23 +466,23 @@ void main() {
   group('importRulesWithReport', () {
     String backup() {
       ManagedApp app(String id) => ManagedApp(
-            id: id,
-            packageName: 'com.$id',
-            displayName: id.toUpperCase(),
-            enabled: true,
-            createdAt: DateTime(2026),
-            updatedAt: DateTime(2026),
-          );
+        id: id,
+        packageName: 'com.$id',
+        displayName: id.toUpperCase(),
+        enabled: true,
+        createdAt: DateTime(2026),
+        updatedAt: DateTime(2026),
+      );
       Map<String, dynamic> rule(String id, String appId) => {
-            'id': id,
-            'appId': appId,
-            'mode': 'blockDuring',
-            'startTime': {'hour': 9, 'minute': 0},
-            'endTime': {'hour': 17, 'minute': 0},
-            'daysOfWeek': [1, 2, 3],
-            'createdAt': '2026-10-05T10:00:00.000',
-            'updatedAt': '2026-10-05T10:00:00.000',
-          };
+        'id': id,
+        'appId': appId,
+        'mode': 'blockDuring',
+        'startTime': {'hour': 9, 'minute': 0},
+        'endTime': {'hour': 17, 'minute': 0},
+        'daysOfWeek': [1, 2, 3],
+        'createdAt': '2026-10-05T10:00:00.000',
+        'updatedAt': '2026-10-05T10:00:00.000',
+      };
       return jsonEncode({
         'managedApps': [app('a').toJson(), app('b').toJson()],
         'schedules': [rule('r1', 'a'), rule('r2', 'a'), rule('r3', 'b')],
@@ -406,15 +496,18 @@ void main() {
       ];
     });
 
-    test('lists installed apps as imported and vaulted apps as waiting', () async {
-      final report = await repository.importRulesWithReport(backup());
-      expect(report!.imported.map((a) => a.app.id), ['a']);
-      expect(report.imported.single.ruleCount, 2);
-      expect(report.waiting.map((a) => a.app.id), ['b']);
-      expect(report.waiting.single.ruleCount, 1);
-      expect(report.skipped, isEmpty);
-      expect(report.savedRules, [RuleTemplate.defaultWorkFocus.name]);
-    });
+    test(
+      'lists installed apps as imported and vaulted apps as waiting',
+      () async {
+        final report = await repository.importRulesWithReport(backup());
+        expect(report!.imported.map((a) => a.app.id), ['a']);
+        expect(report.imported.single.ruleCount, 2);
+        expect(report.waiting.map((a) => a.app.id), ['b']);
+        expect(report.waiting.single.ruleCount, 1);
+        expect(report.skipped, isEmpty);
+        expect(report.savedRules, [RuleTemplate.defaultWorkFocus.name]);
+      },
+    );
 
     test('lists excluded apps as skipped', () async {
       final report = await repository.importRulesWithReport(
@@ -434,7 +527,9 @@ void main() {
   });
 
   test('Legacy "Work Focus Hours" default is renamed; a custom default name is kept', () async {
-    final legacy = RuleTemplate.defaultWorkFocus.copyWith(name: 'Work Focus Hours');
+    final legacy = RuleTemplate.defaultWorkFocus.copyWith(
+      name: 'Work Focus Hours',
+    );
     SharedPreferences.setMockInitialValues({
       'pref_rule_templates': jsonEncode([legacy.toJson()]),
     });
@@ -472,7 +567,9 @@ void main() {
       allowVipContacts: false,
     );
     expect(await repository.updateRuleTemplate(edited), isTrue);
-    final saved = repository.ruleTemplates.firstWhere((t) => t.id == template.id);
+    final saved = repository.ruleTemplates.firstWhere(
+      (t) => t.id == template.id,
+    );
     expect(saved.name, 'Late Night');
     expect(saved.mode, ScheduleMode.allowDuring);
     expect(saved.startTime.hour, 23);
@@ -480,7 +577,10 @@ void main() {
     expect(saved.daysOfWeek, {6, 7});
     expect(saved.allowVipContacts, isFalse);
 
-    expect(await repository.updateRuleTemplate(edited.copyWith(name: '  ')), isFalse);
+    expect(
+      await repository.updateRuleTemplate(edited.copyWith(name: '  ')),
+      isFalse,
+    );
     expect(
       await repository.updateRuleTemplate(
         RuleTemplate.defaultWorkFocus.copyWith(daysOfWeek: const {7}),
@@ -495,7 +595,10 @@ void main() {
       endTime: RuleTemplate.defaultWorkFocus.endTime,
       daysOfWeek: RuleTemplate.defaultWorkFocus.daysOfWeek,
     );
-    expect(repository.findDuplicateTemplate(asDefault)?.id, RuleTemplate.defaultWorkFocus.id);
+    expect(
+      repository.findDuplicateTemplate(asDefault)?.id,
+      RuleTemplate.defaultWorkFocus.id,
+    );
     expect(repository.findDuplicateTemplate(saved), isNull);
   });
 
@@ -535,23 +638,214 @@ void main() {
       'ruleTemplates': [template.toJson()],
       'vipEmergencyBypass': false,
     });
-
     expect(await repository.importRulesJson(backup), isTrue);
-    final exported = jsonDecode(repository.exportRulesJson()) as Map<String, dynamic>;
+    final exported =
+        jsonDecode(repository.exportRulesJson()) as Map<String, dynamic>;
     expect(exported['vipEmergencyBypass'], isFalse);
     expect((exported['schedules'] as List).single['allowVipContacts'], isFalse);
     expect(
-      (exported['ruleTemplates'] as List)
-          .singleWhere((item) => item['id'] == template.id)['allowVipContacts'],
+      (exported['ruleTemplates'] as List).singleWhere(
+        (item) => item['id'] == template.id,
+      )['allowVipContacts'],
       isFalse,
     );
   });
+
+  test(
+    'selective export includes only explicitly selected optional sections',
+    () async {
+      final path = await repository.exportSelectiveBackupToFile(
+        const BackupExportSelection(),
+      );
+      expect(path, isNotNull);
+      final rulesOnly = await BackupCodec.decode(
+        mockPlatform.lastExportedContent!,
+      );
+      expect(rulesOnly['format'], 'notiflow-backup-v2');
+      expect(
+        rulesOnly.keys,
+        containsAll(['managedApps', 'schedules', 'ruleTemplates']),
+      );
+      expect(rulesOnly.containsKey('settings'), isFalse);
+      expect(rulesOnly.containsKey('activity'), isFalse);
+      expect(rulesOnly.containsKey('insights'), isFalse);
+
+      await repository.exportSelectiveBackupToFile(
+        const BackupExportSelection(
+          includeSettings: true,
+          includeInsights: true,
+          activityCategories: {'history'},
+        ),
+      );
+      final selected = await BackupCodec.decode(
+        mockPlatform.lastExportedContent!,
+      );
+      expect(selected['settings'], isA<Map>());
+      expect((selected['activity'] as Map)['categories'], ['history']);
+      expect(selected['insights'], isA<Map>());
+    },
+  );
+
+  test('selective replace changes selected app rules and imports settings only when selected', () async {
+    final now = DateTime.utc(2026);
+    ManagedApp app(String id, String package) => ManagedApp(
+      id: id,
+      packageName: package,
+      displayName: package,
+      createdAt: now,
+      updatedAt: now,
+    );
+    ScheduleRule rule(String id, String appId, int start) => ScheduleRule(
+      id: id,
+      appId: appId,
+      startTime: TimeOfDayValue(hour: start, minute: 0),
+      endTime: TimeOfDayValue(hour: start + 1, minute: 0),
+      daysOfWeek: const {1},
+      createdAt: now,
+      updatedAt: now,
+    );
+    final local = app('local-a', 'com.a');
+    final other = app('local-b', 'com.b');
+    await repository.addApp(local);
+    await repository.addApp(other);
+    await repository.saveRule(rule('local-rule-a', local.id, 9));
+    await repository.saveRule(rule('local-rule-b', other.id, 9));
+    final imported = app('backup-a', 'com.a');
+    final payload = {
+      'app': 'Notiflow',
+      'format': 'notiflow-backup-v2',
+      'managedApps': [imported.toJson()],
+      'schedules': [rule('backup-rule-a', imported.id, 11).toJson()],
+      'ruleTemplates': <Map<String, dynamic>>[],
+      'settings': {
+        'unmanagedAppsUntouched': false,
+        'vipEmergencyBypass': false,
+        'defaultScheduleMode': 'block',
+        'use24HourFormat': true,
+      },
+    };
+
+    await repository.importSelectiveBackup(
+      BackupCodec.encode(payload),
+      const BackupImportSelection(
+        rulePackages: {'com.a'},
+        ruleMode: BackupDataMode.replace,
+      ),
+    );
+    expect(repository.schedules.map((rule) => rule.id), [
+      'local-rule-b',
+      'backup-rule-a',
+    ]);
+    expect(repository.unmanagedAppsUntouched, isTrue);
+    expect(repository.use24HourFormat, isFalse);
+
+    final backupWithoutSchedules = {
+      'app': 'Notiflow',
+      'format': 'notiflow-backup-v1',
+      'managedApps': [imported.toJson()],
+    };
+    await repository.importSelectiveBackup(
+      jsonEncode(backupWithoutSchedules),
+      const BackupImportSelection(
+        rulePackages: {'com.a'},
+        ruleMode: BackupDataMode.replace,
+      ),
+    );
+    expect(repository.schedules.map((rule) => rule.id), [
+      'local-rule-b',
+      'backup-rule-a',
+    ]);
+
+    final secondPayload = Map<String, dynamic>.from(payload)
+      ..['managedApps'] = <Map<String, dynamic>>[]
+      ..['schedules'] = <Map<String, dynamic>>[]
+      ..['settings'] = {
+        'unmanagedAppsUntouched': false,
+        'vipEmergencyBypass': false,
+        'defaultScheduleMode': 'block',
+        'use24HourFormat': true,
+      };
+    await repository.importSelectiveBackup(
+      BackupCodec.encode(secondPayload),
+      const BackupImportSelection(rulePackages: {}, importSettings: true),
+    );
+    expect(repository.unmanagedAppsUntouched, isFalse);
+    expect(repository.vipEmergencyBypass, isFalse);
+    expect(repository.defaultScheduleMode, 'block');
+    expect(repository.use24HourFormat, isTrue);
+  });
+
+  test('does not restore Activity when no categories were selected', () async {
+    mockPlatform.failBackupRestore = true;
+    final payload = {
+      'app': 'Notiflow',
+      'format': 'notiflow-backup-v2',
+      'managedApps': [],
+      'schedules': [],
+      'ruleTemplates': [],
+      'activity': {
+        'categories': ['history'],
+        'ranges': [],
+        'events': [],
+        'windows': [],
+      },
+    };
+    final result = await repository.importSelectiveBackup(
+      BackupCodec.encode(payload),
+      const BackupImportSelection(activityPackages: {'com.example'}),
+    );
+    expect(result.optionalResult, isEmpty);
+  });
+
+  test(
+    'failed native optional restore leaves selected rules unchanged',
+    () async {
+      final now = DateTime.utc(2026);
+      final app = ManagedApp(
+        id: 'existing',
+        packageName: 'com.example',
+        displayName: 'Example',
+        createdAt: now,
+        updatedAt: now,
+      );
+      await repository.addApp(app);
+      final before = repository.allManagedApps;
+      final payload = {
+        'app': 'Notiflow',
+        'format': 'notiflow-backup-v2',
+        'managedApps': <Map<String, dynamic>>[],
+        'schedules': <Map<String, dynamic>>[],
+        'ruleTemplates': <Map<String, dynamic>>[],
+        'activity': {
+          'categories': ['history'],
+          'ranges': [],
+          'events': [],
+          'windows': [],
+        },
+      };
+      mockPlatform.failBackupRestore = true;
+      await expectLater(
+        repository.importSelectiveBackup(
+          BackupCodec.encode(payload),
+          const BackupImportSelection(
+            activityPackages: {'com.example'},
+            activityCategories: {'history'},
+          ),
+        ),
+        throwsStateError,
+      );
+      expect(repository.allManagedApps, before);
+    },
+  );
 
   group('History-only recording', () {
     const pkg = 'com.example.history';
 
     Future<ManagedApp> start() async {
-      await repository.startHistoryOnly(packageName: pkg, displayName: 'History App');
+      await repository.startHistoryOnly(
+        packageName: pkg,
+        displayName: 'History App',
+      );
       return repository.historyApps.single;
     }
 
@@ -568,7 +862,10 @@ void main() {
 
     test('persists and syncs capture without adding an app to Rules', () async {
       final app = await start();
-      await repository.startHistoryOnly(packageName: pkg, displayName: 'History App');
+      await repository.startHistoryOnly(
+        packageName: pkg,
+        displayName: 'History App',
+      );
       expect(repository.managedApps, isEmpty);
       expect(repository.allManagedApps.single.id, app.id);
       expect(repository.schedules, isEmpty);
@@ -587,64 +884,92 @@ void main() {
       expect(mockPlatform.lastSyncedApps, isEmpty);
     });
 
-    test('saving rules promotes the existing app and protects its schedules', () async {
-      final app = await start();
-      await repository.saveRule(ruleFor(app.id));
-      expect(repository.historyApps, isEmpty);
-      expect(repository.managedApps.single.id, app.id);
-      expect(mockPlatform.lastSyncedApps.single.isHistoryOnly, isFalse);
-      await expectLater(repository.stopHistoryOnly(app.id), throwsStateError);
-      await expectLater(
-        repository.startHistoryOnly(packageName: pkg, displayName: 'History App'),
-        throwsStateError,
-      );
-      expect(repository.schedules.single.appId, app.id);
-    });
+    test(
+      'saving rules promotes the existing app and protects its schedules',
+      () async {
+        final app = await start();
+        await repository.saveRule(ruleFor(app.id));
+        expect(repository.historyApps, isEmpty);
+        expect(repository.managedApps.single.id, app.id);
+        expect(mockPlatform.lastSyncedApps.single.isHistoryOnly, isFalse);
+        await expectLater(repository.stopHistoryOnly(app.id), throwsStateError);
+        await expectLater(
+          repository.startHistoryOnly(
+            packageName: pkg,
+            displayName: 'History App',
+          ),
+          throwsStateError,
+        );
+        expect(repository.schedules.single.appId, app.id);
+      },
+    );
 
-    test('bulk apply and undo preserve the previous capture mode and identity', () async {
-      final app = await start();
-      final result = await repository.applyTemplatesToApps(
-        templates: [RuleTemplate.defaultWorkFocus],
-        targets: [const BulkApplyTarget(packageName: pkg, displayName: 'History App')],
-      );
-      expect(result.apps.single.wasHistoryOnly, isTrue);
-      expect(result.apps.single.appAdded, isFalse);
-      expect(repository.managedApps.single.id, app.id);
-      await repository.removeBulkAppliedRules(
-        result.apps.single.addedRules.map((r) => r.id),
-        historyAppIds: {app.id},
-      );
-      expect(repository.historyApps.single.id, app.id);
-      expect(repository.managedApps, isEmpty);
-      expect(repository.schedules, isEmpty);
-    });
+    test(
+      'bulk apply and undo preserve the previous capture mode and identity',
+      () async {
+        final app = await start();
+        final result = await repository.applyTemplatesToApps(
+          templates: [RuleTemplate.defaultWorkFocus],
+          targets: [
+            const BulkApplyTarget(packageName: pkg, displayName: 'History App'),
+          ],
+        );
+        expect(result.apps.single.wasHistoryOnly, isTrue);
+        expect(result.apps.single.appAdded, isFalse);
+        expect(repository.managedApps.single.id, app.id);
+        await repository.removeBulkAppliedRules(
+          result.apps.single.addedRules.map((r) => r.id),
+          historyAppIds: {app.id},
+        );
+        expect(repository.historyApps.single.id, app.id);
+        expect(repository.managedApps, isEmpty);
+        expect(repository.schedules, isEmpty);
+      },
+    );
 
-    test('merging scheduled backup promotes History using the existing app ID', () async {
-      final app = await start();
-      final incoming = app.copyWith(id: 'different-id', isHistoryOnly: false);
-      expect(await repository.importRulesJson(jsonEncode({
-        'managedApps': [incoming.toJson()],
-        'schedules': [ruleFor(incoming.id).toJson()],
-      }), replaceAll: false), isTrue);
-      expect(repository.allManagedApps.single.id, app.id);
-      expect(repository.schedules.single.appId, app.id);
-      expect(repository.historyApps, isEmpty);
-    });
+    test(
+      'merging scheduled backup promotes History using the existing app ID',
+      () async {
+        final app = await start();
+        final incoming = app.copyWith(id: 'different-id', isHistoryOnly: false);
+        expect(
+          await repository.importRulesJson(
+            jsonEncode({
+              'managedApps': [incoming.toJson()],
+              'schedules': [ruleFor(incoming.id).toJson()],
+            }),
+            replaceAll: false,
+          ),
+          isTrue,
+        );
+        expect(repository.allManagedApps.single.id, app.id);
+        expect(repository.schedules.single.appId, app.id);
+        expect(repository.historyApps, isEmpty);
+      },
+    );
 
-    test('inconsistent backup retains rules and does not activate a missing app', () async {
-      final app = await start();
-      mockPlatform.installedApps = const [
-        DiscoveredAppInfo(packageName: 'com.other', displayName: 'Other'),
-      ];
-      expect(await repository.importRulesJson(jsonEncode({
-        'managedApps': [app.toJson()],
-        'schedules': [ruleFor(app.id).toJson()],
-      })), isTrue);
-      expect(repository.allManagedApps.single.isHistoryOnly, isFalse);
-      expect(repository.allManagedApps.single.isDormantVault, isTrue);
-      expect(repository.schedules.single.appId, app.id);
-      expect(mockPlatform.lastSyncedApps, isEmpty);
-    });
+    test(
+      'inconsistent backup retains rules and does not activate a missing app',
+      () async {
+        final app = await start();
+        mockPlatform.installedApps = const [
+          DiscoveredAppInfo(packageName: 'com.other', displayName: 'Other'),
+        ];
+        expect(
+          await repository.importRulesJson(
+            jsonEncode({
+              'managedApps': [app.toJson()],
+              'schedules': [ruleFor(app.id).toJson()],
+            }),
+          ),
+          isTrue,
+        );
+        expect(repository.allManagedApps.single.isHistoryOnly, isFalse);
+        expect(repository.allManagedApps.single.isDormantVault, isTrue);
+        expect(repository.schedules.single.appId, app.id);
+        expect(mockPlatform.lastSyncedApps, isEmpty);
+      },
+    );
   });
 
   group('bulk apply', () {
@@ -659,17 +984,22 @@ void main() {
       createdAt: DateTime(2026),
     );
     final focus = RuleTemplate.defaultWorkFocus;
-    const slack = BulkApplyTarget(packageName: 'com.slack', displayName: 'Slack');
+    const slack = BulkApplyTarget(
+      packageName: 'com.slack',
+      displayName: 'Slack',
+    );
     const mail = BulkApplyTarget(packageName: 'com.mail', displayName: 'Mail');
 
     setUp(() async {
-      await repository.addApp(ManagedApp(
-        id: 'app_slack',
-        packageName: 'com.slack',
-        displayName: 'Slack',
-        createdAt: DateTime(2026),
-        updatedAt: DateTime(2026),
-      ));
+      await repository.addApp(
+        ManagedApp(
+          id: 'app_slack',
+          packageName: 'com.slack',
+          displayName: 'Slack',
+          createdAt: DateTime(2026),
+          updatedAt: DateTime(2026),
+        ),
+      );
       await repository.saveRule(
         ScheduleRule(
           id: 'existing',
@@ -686,8 +1016,10 @@ void main() {
     });
 
     test('preview and apply skip duplicates and add unmanaged apps', () async {
-      final preview =
-          repository.previewBulkApply([focus, night], ['com.slack', 'com.mail']);
+      final preview = repository.previewBulkApply(
+        [focus, night],
+        ['com.slack', 'com.mail'],
+      );
       expect(preview.toAdd, 3);
       expect(preview.skipped, 1);
 
@@ -698,13 +1030,17 @@ void main() {
       expect(result.addedCount, 3);
       expect(result.skippedCount, 1);
 
-      final slackResult = result.apps.firstWhere((a) => a.app.id == 'app_slack');
+      final slackResult = result.apps.firstWhere(
+        (a) => a.app.id == 'app_slack',
+      );
       expect(slackResult.appAdded, isFalse);
       expect(slackResult.skipped.single.id, focus.id);
       expect(slackResult.addedRules.single.name, 'Night');
       expect(slackResult.addedRules.single.allowVipContacts, isFalse);
 
-      final mailApp = repository.managedApps.firstWhere((a) => a.packageName == 'com.mail');
+      final mailApp = repository.managedApps.firstWhere(
+        (a) => a.packageName == 'com.mail',
+      );
       expect(repository.getRulesForApp(mailApp.id).length, 2);
       expect(repository.getRulesForApp('app_slack').length, 2);
 
@@ -716,29 +1052,39 @@ void main() {
       expect(again.skippedCount, 4);
     });
 
-    test('undo removes only batch rules and only apps the batch added', () async {
-      final result = await repository.applyTemplatesToApps(
-        templates: [night],
-        targets: [slack, mail],
-      );
-      final added = {for (final a in result.apps) if (a.appAdded) a.app.id};
-      final ids = [for (final a in result.apps) ...a.addedRules.map((r) => r.id)];
+    test(
+      'undo removes only batch rules and only apps the batch added',
+      () async {
+        final result = await repository.applyTemplatesToApps(
+          templates: [night],
+          targets: [slack, mail],
+        );
+        final added = {
+          for (final a in result.apps)
+            if (a.appAdded) a.app.id,
+        };
+        final ids = [
+          for (final a in result.apps) ...a.addedRules.map((r) => r.id),
+        ];
 
-      await repository.removeBulkAppliedRules(ids, addedAppIds: added);
+        await repository.removeBulkAppliedRules(ids, addedAppIds: added);
 
-      expect(repository.schedules.map((r) => r.id), ['existing']);
-      expect(repository.managedApps.map((a) => a.packageName), ['com.slack']);
-    });
+        expect(repository.schedules.map((r) => r.id), ['existing']);
+        expect(repository.managedApps.map((a) => a.packageName), ['com.slack']);
+      },
+    );
 
     test('pre-existing app stays when its last rule is undone', () async {
       await repository.deleteRule('existing');
-      await repository.addApp(ManagedApp(
-        id: 'app_slack',
-        packageName: 'com.slack',
-        displayName: 'Slack',
-        createdAt: DateTime(2026),
-        updatedAt: DateTime(2026),
-      ));
+      await repository.addApp(
+        ManagedApp(
+          id: 'app_slack',
+          packageName: 'com.slack',
+          displayName: 'Slack',
+          createdAt: DateTime(2026),
+          updatedAt: DateTime(2026),
+        ),
+      );
       final result = await repository.applyTemplatesToApps(
         templates: [night],
         targets: [slack],

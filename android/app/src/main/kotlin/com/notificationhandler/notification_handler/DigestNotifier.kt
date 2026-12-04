@@ -41,6 +41,16 @@ object DigestNotifier {
         if (!enabled) NotificationManagerCompat.from(context).cancel(NOTIFICATION_ID)
     }
 
+    fun reset(context: Context) {
+        synchronized(lock) {
+            check(context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                .remove(KEY_ENABLED).commit()) { "Could not reset digest settings" }
+            NotificationManagerCompat.from(context).cancel(NOTIFICATION_ID)
+            val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+            alarmManager.cancel(alarmIntent(context))
+        }
+    }
+
     fun canPostNotifications(context: Context): Boolean {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED

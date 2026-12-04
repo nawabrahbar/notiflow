@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:google_fonts/google_fonts.dart';
+
 import '../../data/repositories/schedule_repository.dart';
 import '../../data/services/installed_apps_cache.dart';
 import '../../domain/models/bulk_apply.dart';
 import '../../domain/models/managed_app.dart';
+import '../../domain/models/insights.dart';
 import '../../domain/models/schedule_rule.dart';
 import '../../platform/android_notification_platform.dart';
 import '../../platform/notification_platform_interface.dart';
@@ -12,6 +14,7 @@ import '../../platform/platform_factory.dart';
 import '../theme/app_theme.dart';
 import '../widgets/stitch_switch.dart';
 import '../widgets/app_toast.dart';
+import '../widgets/app_dialog.dart';
 import '../widgets/bulk_apply_result_sheet.dart';
 import '../widgets/quick_mute_card.dart';
 import '../widgets/animated_fab_label.dart';
@@ -20,6 +23,7 @@ import 'add_apps_screen.dart';
 import 'app_details_screen.dart';
 import 'bulk_apply_screen.dart';
 import 'permission_screen.dart';
+import 'insights_screen.dart';
 
 /// Which part of the home experience a [DashboardScreen] renders.
 enum DashboardView {
@@ -62,6 +66,7 @@ class DashboardScreenState extends State<DashboardScreen>
   late bool _showRestorationBanner;
   final Set<String> _selectedAppIds = <String>{};
   int _unreviewedDigestCount = 0;
+  Insights? _insights;
   bool _fabExtended = true;
 
   bool get _isHome => widget.view == DashboardView.home;
@@ -75,8 +80,12 @@ class DashboardScreenState extends State<DashboardScreen>
     _checkPermission();
     InstalledAppsCache.instance.addListener(_onInstalledAppsChanged);
     if (_isHome) {
-      AndroidNotificationPlatform.addActivityUpdatedListener(_loadDigestSummary);
+      AndroidNotificationPlatform.addActivityUpdatedListener(
+        _loadDigestSummary,
+      );
+      AndroidNotificationPlatform.addActivityUpdatedListener(_loadInsights);
       _loadDigestSummary();
+      _loadInsights();
     }
   }
 
@@ -84,7 +93,10 @@ class DashboardScreenState extends State<DashboardScreen>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     InstalledAppsCache.instance.removeListener(_onInstalledAppsChanged);
-    AndroidNotificationPlatform.removeActivityUpdatedListener(_loadDigestSummary);
+    AndroidNotificationPlatform.removeActivityUpdatedListener(
+      _loadDigestSummary,
+    );
+    AndroidNotificationPlatform.removeActivityUpdatedListener(_loadInsights);
     super.dispose();
   }
 
@@ -97,11 +109,128 @@ class DashboardScreenState extends State<DashboardScreen>
     if (state == AppLifecycleState.resumed) {
       _checkPermission();
       if (_isHome) _loadDigestSummary();
+      if (_isHome) _loadInsights();
     }
   }
 
   /// Reloads the digest overview, e.g. when the Dashboard tab is reselected.
-  Future<void> refreshDigest() => _loadDigestSummary();
+  Future<void> refreshDigest() async {
+    await Future.wait([_loadDigestSummary(), _loadInsights()]);
+  }
+
+  Future<void> _loadInsights() async {
+    try {
+      final data = await AndroidNotificationPlatform.fetchInsights();
+      if (mounted) setState(() => _insights = data);
+    } catch (error) {
+      debugPrint('Could not load Dashboard Insights: $error');
+      if (mounted) setState(() => _insights = null);
+    }
+  }
+
+  Widget _buildInsightsCard() {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final textMain = isDark ? AppTheme.darkOnSurface : AppTheme.lightOnSurface;
+    final textMuted = isDark
+        ? AppTheme.darkOnSurfaceVariant
+        : AppTheme.lightOnSurfaceVariant;
+    final primary = isDark ? AppTheme.darkPrimary : AppTheme.lightPrimary;
+    final now = DateTime.now();
+    final start = DateTime(now.year, now.month, now.day - 6);
+    final data = _insights;
+    final silenced = data?.buckets
+        .where((b) => !b.hour.isBefore(start) && !b.hour.isAfter(now))
+        .fold<int>(0, (total, b) => total + b.silenced);
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        key: const ValueKey('dashboard-insights'),
+        borderRadius: BorderRadius.circular(16),
+        onTap: () => Navigator.of(
+          context,
+        ).push(MaterialPageRoute<void>(builder: (_) => const InsightsScreen())),
+        child: Ink(
+          padding: const EdgeInsets.all(18),
+          decoration: BoxDecoration(
+            color: isDark
+                ? AppTheme.darkSurfaceContainerLow
+                : AppTheme.lightSurfaceContainerLow,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(
+              color:
+                  (isDark
+                          ? AppTheme.darkOutlineVariant
+                          : AppTheme.lightOutlineVariant)
+                      .withValues(alpha: isDark ? 0.3 : 0.35),
+            ),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'WEEKLY INSIGHTS',
+                style: GoogleFonts.plusJakartaSans(
+                  fontSize: 10.5,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 1,
+                  color: textMuted,
+                ),
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Container(
+                    width: 40,
+                    height: 40,
+                    decoration: BoxDecoration(
+                      color: primary.withValues(alpha: isDark ? 0.2 : 0.12),
+                      shape: BoxShape.circle,
+                    ),
+                    child: Icon(
+                      Icons.insights_rounded,
+                      size: 20,
+                      color: primary,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Your week at a glance',
+                          style: GoogleFonts.plusJakartaSans(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w700,
+                            color: textMain,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          data == null
+                              ? 'View your local activity trends'
+                              : !data.enabled
+                              ? 'Collection paused'
+                              : '$silenced recorded notifications silenced · last 7 days',
+                          style: GoogleFonts.plusJakartaSans(
+                            fontSize: 12,
+                            height: 1.4,
+                            color: textMuted,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Icon(Icons.chevron_right_rounded, color: textMuted, size: 22),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 
   Future<void> _loadDigestSummary() async {
     final windows = await AndroidNotificationPlatform.fetchDigest();
@@ -189,13 +318,12 @@ class DashboardScreenState extends State<DashboardScreen>
                         ),
                         const SizedBox(height: 2),
                         Text(
-                          hasNew
-                              ? 'Review now'
-                              : 'When a rule ends, what it silenced is grouped here by app.',
+                          hasNew ? 'Review now' : 'When a rule ends, what it silenced is grouped here by app.',
                           style: GoogleFonts.plusJakartaSans(
                             fontSize: 13,
-                            fontWeight:
-                                hasNew ? FontWeight.w600 : FontWeight.w400,
+                            fontWeight: hasNew
+                                ? FontWeight.w600
+                                : FontWeight.w400,
                             color: hasNew ? primary : textMuted,
                             height: 1.4,
                           ),
@@ -267,7 +395,9 @@ class DashboardScreenState extends State<DashboardScreen>
             foregroundColor: onPrimary,
             extendedIconLabelSpacing: 0,
             extendedPadding: const EdgeInsets.symmetric(horizontal: 18),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
+            ),
             icon: const Icon(Icons.add_rounded),
             label: AnimatedFabLabel(extended: _fabExtended, label: 'Add app'),
           ),
@@ -309,7 +439,7 @@ class DashboardScreenState extends State<DashboardScreen>
     if (hour >= 5 && hour < 12) {
       const morningQuotes = [
         'Guard your attention — clarity lives in the quiet.',
-        'Begin your day with purpose; let silence shape your thoughts.',
+        'Begin your day with purpose. Let silence shape your thoughts.',
         'A calm morning sets the tone for a deliberate day.',
       ];
       return morningQuotes[(minute ~/ 10) % morningQuotes.length];
@@ -338,25 +468,13 @@ class DashboardScreenState extends State<DashboardScreen>
   ({String text, IconData icon}) _getGreetingData() {
     final hour = DateTime.now().hour;
     if (hour >= 5 && hour < 12) {
-      return (
-        text: 'Good morning',
-        icon: Icons.light_mode_rounded,
-      );
+      return (text: 'Good morning', icon: Icons.light_mode_rounded);
     } else if (hour >= 12 && hour < 17) {
-      return (
-        text: 'Good afternoon',
-        icon: Icons.wb_sunny_rounded,
-      );
+      return (text: 'Good afternoon', icon: Icons.wb_sunny_rounded);
     } else if (hour >= 17 && hour < 21) {
-      return (
-        text: 'Good evening',
-        icon: Icons.bedtime_rounded,
-      );
+      return (text: 'Good evening', icon: Icons.bedtime_rounded);
     } else {
-      return (
-        text: 'Good night',
-        icon: Icons.nights_stay_rounded,
-      );
+      return (text: 'Good night', icon: Icons.nights_stay_rounded);
     }
   }
 
@@ -395,48 +513,17 @@ class DashboardScreenState extends State<DashboardScreen>
     final count = _selectedAppIds.length;
     if (count == 0) return;
 
-    final isDark = Theme.of(context).brightness == Brightness.dark;
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (ctx) {
-        return AlertDialog(
-          backgroundColor: isDark
-              ? AppTheme.darkSurfaceContainerLow
-              : AppTheme.lightSurfaceContainerLow,
-          shape:
-              RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-          title: Text(
-            'Delete $count ${count == 1 ? 'Rule' : 'Rules'}?',
-            style: GoogleFonts.plusJakartaSans(
-              fontWeight: FontWeight.w700,
-              color: isDark ? AppTheme.darkOnSurface : AppTheme.lightOnSurface,
-            ),
-          ),
-          content: Text(
+      builder: (ctx) => AppConfirmationDialog(
+        title: 'Delete $count ${count == 1 ? 'Rule' : 'Rules'}?',
+        message:
             'This will stop monitoring the selected ${count == 1 ? 'app' : 'apps'} and remove associated schedule rules from the Rules Page.',
-            style: GoogleFonts.plusJakartaSans(
-              fontSize: 13,
-              color: isDark
-                  ? AppTheme.darkOnSurfaceVariant
-                  : AppTheme.lightOnSurfaceVariant,
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(false),
-              child: const Text('Cancel'),
-            ),
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: isDark ? AppTheme.darkError : AppTheme.lightError,
-                foregroundColor: Colors.white,
-              ),
-              onPressed: () => Navigator.of(ctx).pop(true),
-              child: const Text('Delete'),
-            ),
-          ],
-        );
-      },
+        confirmLabel: 'Delete',
+        destructive: true,
+        onCancel: () => Navigator.of(ctx).pop(false),
+        onConfirm: () => Navigator.of(ctx).pop(true),
+      ),
     );
 
     if (confirmed == true) {
@@ -456,26 +543,30 @@ class DashboardScreenState extends State<DashboardScreen>
     required int allowed,
   }) {
     final textMain = isDark ? AppTheme.darkOnSurface : AppTheme.lightOnSurface;
-    final textMuted =
-        isDark ? const Color(0xFF9AA79B) : AppTheme.lightOnSurfaceVariant;
+    final textMuted = isDark
+        ? const Color(0xFF9AA79B)
+        : AppTheme.lightOnSurfaceVariant;
     final mutedChipBg = isDark
         ? AppTheme.darkPrimaryContainer.withOpacity(0.2)
         : const Color(0xFFFFDCBD);
-    final mutedChipFg =
-        isDark ? AppTheme.darkPrimary : const Color(0xFF623F18);
+    final mutedChipFg = isDark ? AppTheme.darkPrimary : const Color(0xFF623F18);
     final mutedChipBorder = isDark
         ? AppTheme.darkPrimaryContainer.withOpacity(0.3)
         : Colors.transparent;
-    final alertChipBg =
-        isDark ? const Color(0xFF2E3B32) : AppTheme.lightSecondaryContainer;
-    final alertChipFg =
-        isDark ? const Color(0xFFA7D4A3) : AppTheme.lightOnSecondaryContainer;
-    final alertChipBorder =
-        isDark ? const Color(0xFF3A4B3F) : Colors.transparent;
+    final alertChipBg = isDark
+        ? const Color(0xFF2E3B32)
+        : AppTheme.lightSecondaryContainer;
+    final alertChipFg = isDark
+        ? const Color(0xFFA7D4A3)
+        : AppTheme.lightOnSecondaryContainer;
+    final alertChipBorder = isDark
+        ? const Color(0xFF3A4B3F)
+        : Colors.transparent;
 
     if (!isTablet) {
-      final cardBg =
-          isDark ? const Color(0xFF1A211D) : AppTheme.lightSurfaceContainer;
+      final cardBg = isDark
+          ? const Color(0xFF1A211D)
+          : AppTheme.lightSurfaceContainer;
       final cardBorder = isDark ? const Color(0xFF2A362F) : Colors.transparent;
 
       Widget phoneCard({
@@ -540,8 +631,10 @@ class DashboardScreenState extends State<DashboardScreen>
                   ),
                   const Spacer(),
                   Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 6,
+                      vertical: 2,
+                    ),
                     decoration: BoxDecoration(
                       color: chipBg,
                       borderRadius: BorderRadius.circular(999),
@@ -601,8 +694,9 @@ class DashboardScreenState extends State<DashboardScreen>
     final iconMutedBg = isDark
         ? AppTheme.darkSurfaceContainerHigh
         : AppTheme.lightSurfaceContainerHigh;
-    final iconMutedFg =
-        isDark ? AppTheme.darkOnSurfaceVariant : AppTheme.lightOnSurfaceVariant;
+    final iconMutedFg = isDark
+        ? AppTheme.darkOnSurfaceVariant
+        : AppTheme.lightOnSurfaceVariant;
     final secContainer = isDark
         ? AppTheme.darkSecondaryContainer
         : AppTheme.lightSecondaryContainer;
@@ -652,8 +746,10 @@ class DashboardScreenState extends State<DashboardScreen>
                       Container(
                         width: 40,
                         height: 40,
-                        decoration:
-                            BoxDecoration(color: iconBg, shape: BoxShape.circle),
+                        decoration: BoxDecoration(
+                          color: iconBg,
+                          shape: BoxShape.circle,
+                        ),
                         child: Icon(icon, size: 20, color: iconFg),
                       ),
                       const SizedBox(width: 8),
@@ -661,23 +757,25 @@ class DashboardScreenState extends State<DashboardScreen>
                         child: FittedBox(
                           fit: BoxFit.scaleDown,
                           child: Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 10, vertical: 2),
-                        decoration: BoxDecoration(
-                          color: chipBg,
-                          borderRadius: BorderRadius.circular(999),
-                          border: Border.all(color: chipBorder),
-                        ),
-                        child: Text(
-                          chip,
-                          style: GoogleFonts.plusJakartaSans(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w800,
-                            color: chipFg,
-                            letterSpacing: 0.8,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: chipBg,
+                              borderRadius: BorderRadius.circular(999),
+                              border: Border.all(color: chipBorder),
+                            ),
+                            child: Text(
+                              chip,
+                              style: GoogleFonts.plusJakartaSans(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w800,
+                                color: chipFg,
+                                letterSpacing: 0.8,
+                              ),
+                            ),
                           ),
-                        ),
-                      ),
                         ),
                       ),
                     ],
@@ -723,8 +821,9 @@ class DashboardScreenState extends State<DashboardScreen>
                 ? AppTheme.darkPrimaryContainer.withOpacity(0.3)
                 : const Color(0xFFFFDCBD),
             chipFg: isDark ? AppTheme.darkPrimary : const Color(0xFF623F18),
-            chipBorder:
-                isDark ? AppTheme.darkPrimary.withOpacity(0.2) : Colors.transparent,
+            chipBorder: isDark
+                ? AppTheme.darkPrimary.withOpacity(0.2)
+                : Colors.transparent,
             count: blocked,
             label: 'Intercepted',
             accent: primary.withOpacity(isDark ? 0.3 : 0.2),
@@ -739,8 +838,9 @@ class DashboardScreenState extends State<DashboardScreen>
             chip: 'ALERTS',
             chipBg: secContainer,
             chipFg: isDark ? onSecContainer : const Color(0xFF171E06),
-            chipBorder:
-                isDark ? secondary.withOpacity(0.2) : Colors.transparent,
+            chipBorder: isDark
+                ? secondary.withOpacity(0.2)
+                : Colors.transparent,
             count: allowed,
             label: 'Permitted',
             accent: secondary.withOpacity(0.3),
@@ -794,425 +894,462 @@ class DashboardScreenState extends State<DashboardScreen>
           body: SafeArea(
             child: HeaderScrollTransition(
               child: LayoutBuilder(
-              builder: (context, constraints) {
-                final isTablet = constraints.maxWidth >= 600;
+                builder: (context, constraints) {
+                  final isTablet = constraints.maxWidth >= 600;
 
-                // Permission Recovery Banner (if access lost)
-                final Widget? permissionBanner = _isPermissionGranted
-                    ? null
-                    : Container(
-                        margin: const EdgeInsets.only(bottom: 16),
-                        padding: const EdgeInsets.all(16),
-                        decoration: BoxDecoration(
-                          color: isDark
-                              ? const Color(0xFF2E1A11)
-                              : const Color(0xFFFFF1EB),
-                          borderRadius: BorderRadius.circular(16),
-                          border: Border.all(color: primary.withOpacity(0.5)),
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              children: [
-                                Icon(Icons.warning_amber_rounded,
-                                    color: primary, size: 20),
-                                const SizedBox(width: 8),
-                                Text(
-                                  'Notification Access Required',
-                                  style: GoogleFonts.plusJakartaSans(
-                                    fontSize: 14,
-                                    fontWeight: FontWeight.w700,
-                                    color: textMain,
-                                  ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              'Schedules are paused until Android Notification Access is reconnected.',
-                              style: GoogleFonts.plusJakartaSans(
-                                  fontSize: 12, color: textMuted),
-                            ),
-                            const SizedBox(height: 12),
-                            SizedBox(
-                              width: double.infinity,
-                              child: ElevatedButton(
-                                style: ElevatedButton.styleFrom(
-                                  backgroundColor: primary,
-                                  foregroundColor: isDark
-                                      ? AppTheme.darkOnPrimary
-                                      : AppTheme.lightOnPrimary,
-                                ),
-                                onPressed: () {
-                                  Navigator.of(context).push(
-                                    MaterialPageRoute(
-                                      builder: (_) => PermissionScreen(
-                                        repository: widget.repository,
-                                        isInitialSetup: false,
-                                      ),
-                                    ),
-                                  );
-                                },
-                                child: const Text('Reconnect Access'),
-                              ),
-                            ),
-                          ],
-                        ),
-                      );
-
-                // LEFT PANEL WIDGET (Greeting + Metrics + Overrides)
-                final leftColumnContent = Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    // Restoration Banner (if access restored)
-                    if (_showRestorationBanner) ...[
-                      Container(
-                        margin: const EdgeInsets.only(bottom: 16),
-                        padding: const EdgeInsets.all(16),
-                        decoration: BoxDecoration(
-                          color: secContainer.withOpacity(0.5),
-                          borderRadius: BorderRadius.circular(16),
-                          border: Border.all(color: secondary.withOpacity(0.4)),
-                        ),
-                        child: Row(
-                          children: [
-                            Icon(Icons.check_circle_rounded,
-                                color: secondary, size: 24),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
+                  // Permission Recovery Banner (if access lost)
+                  final Widget? permissionBanner = _isPermissionGranted
+                      ? null
+                      : Container(
+                          margin: const EdgeInsets.only(bottom: 16),
+                          padding: const EdgeInsets.all(16),
+                          decoration: BoxDecoration(
+                            color: isDark
+                                ? const Color(0xFF2E1A11)
+                                : const Color(0xFFFFF1EB),
+                            borderRadius: BorderRadius.circular(16),
+                            border: Border.all(color: primary.withOpacity(0.5)),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
                                 children: [
+                                  Icon(
+                                    Icons.warning_amber_rounded,
+                                    color: primary,
+                                    size: 20,
+                                  ),
+                                  const SizedBox(width: 8),
                                   Text(
-                                    'Focus Shield Online',
+                                    'Notification Access Required',
                                     style: GoogleFonts.plusJakartaSans(
                                       fontSize: 14,
                                       fontWeight: FontWeight.w700,
                                       color: textMain,
                                     ),
                                   ),
-                                  Text(
-                                    'ACCESS RESTORED',
-                                    style: GoogleFonts.plusJakartaSans(
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.w600,
-                                      color: secondary,
-                                    ),
-                                  ),
                                 ],
                               ),
-                            ),
-                            TextButton(
-                              onPressed: () => setState(
-                                  () => _showRestorationBanner = false),
-                              child: const Text('Audit Health'),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-
-                    ?permissionBanner,
-
-                    // Sanctuary Editorial Greeting Card
-                    Container(
-                      padding: const EdgeInsets.all(20),
-                      decoration: BoxDecoration(
-                        color: containerLow,
-                        borderRadius: BorderRadius.circular(16),
-                        border: Border.all(color: borderCol, width: 1.0),
-                        boxShadow: [
-                          BoxShadow(
-                            color: Colors.black.withOpacity(isDark ? 0.2 : 0.03),
-                            blurRadius: 10,
-                            offset: const Offset(0, 3),
-                          ),
-                        ],
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              Flexible(
-                                child: Text(
-                                  greeting.text,
-                                  style: GoogleFonts.newsreader(
-                                    fontSize: isTablet ? 32 : 28,
-                                    fontWeight: FontWeight.w600,
-                                    color: textMain,
-                                    letterSpacing: -0.4,
-                                  ),
+                              const SizedBox(height: 4),
+                              Text(
+                                'Schedules are paused until Android Notification Access is reconnected.',
+                                style: GoogleFonts.plusJakartaSans(
+                                  fontSize: 12,
+                                  color: textMuted,
                                 ),
                               ),
-                              const SizedBox(width: 10),
-                              Icon(greeting.icon,
-                                  size: isTablet ? 28 : 24, color: primary),
+                              const SizedBox(height: 12),
+                              SizedBox(
+                                width: double.infinity,
+                                child: ElevatedButton(
+                                  style: ElevatedButton.styleFrom(
+                                    backgroundColor: primary,
+                                    foregroundColor: isDark
+                                        ? AppTheme.darkOnPrimary
+                                        : AppTheme.lightOnPrimary,
+                                  ),
+                                  onPressed: () {
+                                    Navigator.of(context).push(
+                                      MaterialPageRoute(
+                                        builder: (_) => PermissionScreen(
+                                          repository: widget.repository,
+                                          isInitialSetup: false,
+                                        ),
+                                      ),
+                                    );
+                                  },
+                                  child: const Text('Reconnect Access'),
+                                ),
+                              ),
                             ],
                           ),
-                          const SizedBox(height: 6),
-                          Text(
-                            _getTimeBasedQuote(),
-                            style: GoogleFonts.plusJakartaSans(
-                              fontSize: 13.5,
-                              color: textMuted,
-                              height: 1.45,
+                        );
+
+                  // LEFT PANEL WIDGET (Greeting + Metrics + Overrides)
+                  final leftColumnContent = Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      // Restoration Banner (if access restored)
+                      if (_showRestorationBanner) ...[
+                        Container(
+                          margin: const EdgeInsets.only(bottom: 16),
+                          padding: const EdgeInsets.all(16),
+                          decoration: BoxDecoration(
+                            color: secContainer.withOpacity(0.5),
+                            borderRadius: BorderRadius.circular(16),
+                            border: Border.all(
+                              color: secondary.withOpacity(0.4),
                             ),
                           ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-
-                    // Key Metrics (Stacked Bento Split)
-                    _buildMetricCards(
-                      isDark: isDark,
-                      isTablet: isTablet,
-                      blocked: summary.blocked,
-                      allowed: summary.allowed,
-                    ),
-                    const SizedBox(height: 16),
-
-                    QuickMuteAllCard(repository: widget.repository),
-                  ],
-                );
-
-                // RIGHT PANEL WIDGET (Managed Apps List)
-                final rightColumnContent = Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    // Selection Action Bar (when multiselect active)
-                    if (_selectedAppIds.isNotEmpty) ...[
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 14, vertical: 10),
-                        decoration: BoxDecoration(
-                          color: primary.withOpacity(0.12),
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(color: primary.withOpacity(0.5)),
-                        ),
-                        child: Row(
-                          children: [
-                            Checkbox(
-                              key: const Key('select_all_checkbox'),
-                              value: _selectedAppIds.length == widget.repository.managedApps.length,
-                              onChanged: (val) {
-                                setState(() {
-                                  if (val == true) {
-                                    _selectedAppIds.addAll(widget.repository.managedApps.map((a) => a.id));
-                                  } else {
-                                    _selectedAppIds.clear();
-                                  }
-                                });
-                              },
-                            ),
-                            const SizedBox(width: 8),
-                            Text(
-                              '${_selectedAppIds.length} Selected',
-                              style: GoogleFonts.plusJakartaSans(
-                                fontWeight: FontWeight.w700,
-                                fontSize: 13,
-                                color: textMain,
-                              ),
-                            ),
-                            const Spacer(),
-                            IconButton(
-                              key: const ValueKey('rules-delete-selected'),
-                              onPressed: _deleteSelectedApps,
-                              tooltip: 'Delete selected',
-                              icon: Icon(
-                                Icons.delete_outline_rounded,
+                          child: Row(
+                            children: [
+                              Icon(
+                                Icons.check_circle_rounded,
+                                color: secondary,
                                 size: 24,
-                                color: isDark
-                                    ? AppTheme.darkError
-                                    : AppTheme.lightError,
                               ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                    ],
-
-                    // Managed Apps Header
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Row(
-                          children: [
-                            Text(
-                              'MANAGED APPS',
-                              style: GoogleFonts.plusJakartaSans(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w700,
-                                letterSpacing: 1.0,
-                                color: textMuted,
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 8, vertical: 2),
-                              decoration: BoxDecoration(
-                                color: secContainer,
-                                borderRadius: BorderRadius.circular(12),
-                              ),
-                              child: Text(
-                                '${apps.length}',
-                                style: GoogleFonts.plusJakartaSans(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w700,
-                                  color: onSecContainer,
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      'Focus Shield Online',
+                                      style: GoogleFonts.plusJakartaSans(
+                                        fontSize: 14,
+                                        fontWeight: FontWeight.w700,
+                                        color: textMain,
+                                      ),
+                                    ),
+                                    Text(
+                                      'ACCESS RESTORED',
+                                      style: GoogleFonts.plusJakartaSans(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w600,
+                                        color: secondary,
+                                      ),
+                                    ),
+                                  ],
                                 ),
                               ),
-                            ),
-                          ],
+                              TextButton(
+                                onPressed: () => setState(
+                                  () => _showRestorationBanner = false,
+                                ),
+                                child: const Text('Audit Health'),
+                              ),
+                            ],
+                          ),
                         ),
                       ],
-                    ),
-                    const SizedBox(height: 12),
 
-                    // Managed Apps Cards
-                    if (apps.isEmpty) ...[
+                      ?permissionBanner,
+
+                      // Sanctuary Editorial Greeting Card
                       Container(
-                        padding: const EdgeInsets.symmetric(
-                            vertical: 36, horizontal: 20),
+                        padding: const EdgeInsets.all(20),
                         decoration: BoxDecoration(
                           color: containerLow,
                           borderRadius: BorderRadius.circular(16),
-                          border: Border.all(color: borderCol),
+                          border: Border.all(color: borderCol, width: 1.0),
+                          boxShadow: [
+                            BoxShadow(
+                              color: Colors.black.withOpacity(
+                                isDark ? 0.2 : 0.03,
+                              ),
+                              blurRadius: 10,
+                              offset: const Offset(0, 3),
+                            ),
+                          ],
                         ),
                         child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Icon(Icons.schedule_rounded,
-                                size: 40, color: textMuted),
-                            const SizedBox(height: 12),
-                            Text(
-                              'No apps managed yet',
-                              style: GoogleFonts.plusJakartaSans(
-                                fontSize: 16,
-                                fontWeight: FontWeight.w700,
-                                color: textMain,
-                              ),
+                            Row(
+                              children: [
+                                Flexible(
+                                  child: Text(
+                                    greeting.text,
+                                    style: GoogleFonts.newsreader(
+                                      fontSize: isTablet ? 32 : 28,
+                                      fontWeight: FontWeight.w600,
+                                      color: textMain,
+                                      letterSpacing: -0.4,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 10),
+                                Icon(
+                                  greeting.icon,
+                                  size: isTablet ? 28 : 24,
+                                  color: primary,
+                                ),
+                              ],
                             ),
-                            const SizedBox(height: 4),
+                            const SizedBox(height: 6),
                             Text(
-                              'Select installed apps to apply quiet schedules and silence distractions.',
-                              textAlign: TextAlign.center,
+                              _getTimeBasedQuote(),
                               style: GoogleFonts.plusJakartaSans(
-                                  fontSize: 13, color: textMuted),
-                            ),
-                            const SizedBox(height: 16),
-                            ElevatedButton.icon(
-                              icon: const Icon(Icons.add_rounded, size: 18),
-                              label: const Text('Add Apps'),
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: primary,
-                                foregroundColor: isDark
-                                    ? AppTheme.darkOnPrimary
-                                    : AppTheme.lightOnPrimary,
+                                fontSize: 13.5,
+                                color: textMuted,
+                                height: 1.45,
                               ),
-                              onPressed: _openAddApps,
                             ),
                           ],
                         ),
                       ),
-                    ] else ...[
-                      ...apps.map((app) {
-                        return _buildManagedAppCard(
-                          context,
-                          app: app,
-                          isDark: isDark,
-                          container: container,
-                          containerHigh: containerHigh,
-                          borderCol: borderCol,
-                          textMain: textMain,
-                          textMuted: textMuted,
-                          primary: primary,
-                          secondary: secondary,
-                          secContainer: secContainer,
-                          onSecContainer: onSecContainer,
-                        );
-                      }),
-                    ],
-                  ],
-                );
+                      const SizedBox(height: 16),
 
-                if (!_isHome) {
-                  // Bottom space keeps the last card clear of the floating buttons.
-                  final Widget list = isTablet
-                      ? SingleChildScrollView(
-                          padding: const EdgeInsets.fromLTRB(24, 16, 24, 160),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                      // Key Metrics (Stacked Bento Split)
+                      _buildMetricCards(
+                        isDark: isDark,
+                        isTablet: isTablet,
+                        blocked: summary.blocked,
+                        allowed: summary.allowed,
+                      ),
+                      const SizedBox(height: 16),
+
+                      QuickMuteAllCard(repository: widget.repository),
+                    ],
+                  );
+
+                  // RIGHT PANEL WIDGET (Managed Apps List)
+                  final rightColumnContent = Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      // Selection Action Bar (when multiselect active)
+                      if (_selectedAppIds.isNotEmpty) ...[
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 10,
+                          ),
+                          decoration: BoxDecoration(
+                            color: primary.withOpacity(0.12),
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(color: primary.withOpacity(0.5)),
+                          ),
+                          child: Row(
                             children: [
-                              ?permissionBanner,
-                              rightColumnContent,
+                              Checkbox(
+                                key: const Key('select_all_checkbox'),
+                                value:
+                                    _selectedAppIds.length ==
+                                    widget.repository.managedApps.length,
+                                onChanged: (val) {
+                                  setState(() {
+                                    if (val == true) {
+                                      _selectedAppIds.addAll(
+                                        widget.repository.managedApps.map(
+                                          (a) => a.id,
+                                        ),
+                                      );
+                                    } else {
+                                      _selectedAppIds.clear();
+                                    }
+                                  });
+                                },
+                              ),
+                              const SizedBox(width: 8),
+                              Text(
+                                '${_selectedAppIds.length} Selected',
+                                style: GoogleFonts.plusJakartaSans(
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 13,
+                                  color: textMain,
+                                ),
+                              ),
+                              const Spacer(),
+                              IconButton(
+                                key: const ValueKey('rules-delete-selected'),
+                                onPressed: _deleteSelectedApps,
+                                tooltip: 'Delete selected',
+                                icon: Icon(
+                                  Icons.delete_outline_rounded,
+                                  size: 24,
+                                  color: isDark
+                                      ? AppTheme.darkError
+                                      : AppTheme.lightError,
+                                ),
+                              ),
                             ],
                           ),
-                        )
-                      : ListView(
-                          padding: const EdgeInsets.fromLTRB(16, 12, 16, 152),
-                          children: [
-                            ?permissionBanner,
-                            rightColumnContent,
-                          ],
-                        );
-                  return NotificationListener<UserScrollNotification>(
-                    onNotification: _onRulesScroll,
-                    child: list,
-                  );
-                }
-
-                final digestCard = _buildDigestOverviewCard(
-                  isDark: isDark,
-                  containerLow: containerLow,
-                  borderCol: borderCol,
-                  textMain: textMain,
-                  textMuted: textMuted,
-                  primary: primary,
-                  secContainer: secContainer,
-                  onSecContainer: onSecContainer,
-                );
-
-                if (isTablet) {
-                  // Tablet Mode: 2-Column Bento Split Grid (5 : 7)
-                  return SingleChildScrollView(
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 24, vertical: 16),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        // Left Column (5 cols / ~42%)
-                        Expanded(
-                          flex: 5,
-                          child: leftColumnContent,
                         ),
-                        const SizedBox(width: 24),
-                        // Right Column (7 cols / ~58%)
-                        Expanded(
-                          flex: 7,
-                          child: digestCard,
-                        ),
+                        const SizedBox(height: 12),
                       ],
-                    ),
-                  );
-                }
 
-                // Phone Mode (< 600dp): Single column linear stack
-                return ListView(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                  children: [
-                    leftColumnContent,
-                    const SizedBox(height: 16),
-                    digestCard,
-                    const SizedBox(height: 32),
-                  ],
-                );
-              },
-            ),
+                      // Managed Apps Header
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Row(
+                            children: [
+                              Text(
+                                'MANAGED APPS',
+                                style: GoogleFonts.plusJakartaSans(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                  letterSpacing: 1.0,
+                                  color: textMuted,
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 2,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: secContainer,
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                                child: Text(
+                                  '${apps.length}',
+                                  style: GoogleFonts.plusJakartaSans(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w700,
+                                    color: onSecContainer,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+
+                      // Managed Apps Cards
+                      if (apps.isEmpty) ...[
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            vertical: 36,
+                            horizontal: 20,
+                          ),
+                          decoration: BoxDecoration(
+                            color: containerLow,
+                            borderRadius: BorderRadius.circular(16),
+                            border: Border.all(color: borderCol),
+                          ),
+                          child: Column(
+                            children: [
+                              Icon(
+                                Icons.schedule_rounded,
+                                size: 40,
+                                color: textMuted,
+                              ),
+                              const SizedBox(height: 12),
+                              Text(
+                                'No apps managed yet',
+                                style: GoogleFonts.plusJakartaSans(
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w700,
+                                  color: textMain,
+                                ),
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                'Select installed apps to apply quiet schedules and silence distractions.',
+                                textAlign: TextAlign.center,
+                                style: GoogleFonts.plusJakartaSans(
+                                  fontSize: 13,
+                                  color: textMuted,
+                                ),
+                              ),
+                              const SizedBox(height: 16),
+                              ElevatedButton.icon(
+                                icon: const Icon(Icons.add_rounded, size: 18),
+                                label: const Text('Add Apps'),
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: primary,
+                                  foregroundColor: isDark
+                                      ? AppTheme.darkOnPrimary
+                                      : AppTheme.lightOnPrimary,
+                                ),
+                                onPressed: _openAddApps,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ] else ...[
+                        ...apps.map((app) {
+                          return _buildManagedAppCard(
+                            context,
+                            app: app,
+                            isDark: isDark,
+                            container: container,
+                            containerHigh: containerHigh,
+                            borderCol: borderCol,
+                            textMain: textMain,
+                            textMuted: textMuted,
+                            primary: primary,
+                            secondary: secondary,
+                            secContainer: secContainer,
+                            onSecContainer: onSecContainer,
+                          );
+                        }),
+                      ],
+                    ],
+                  );
+
+                  if (!_isHome) {
+                    // Bottom space keeps the last card clear of the floating buttons.
+                    final Widget list = isTablet
+                        ? SingleChildScrollView(
+                            padding: const EdgeInsets.fromLTRB(24, 16, 24, 160),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [?permissionBanner, rightColumnContent],
+                            ),
+                          )
+                        : ListView(
+                            padding: const EdgeInsets.fromLTRB(16, 12, 16, 152),
+                            children: [?permissionBanner, rightColumnContent],
+                          );
+                    return NotificationListener<UserScrollNotification>(
+                      onNotification: _onRulesScroll,
+                      child: list,
+                    );
+                  }
+
+                  final digestCard = _buildDigestOverviewCard(
+                    isDark: isDark,
+                    containerLow: containerLow,
+                    borderCol: borderCol,
+                    textMain: textMain,
+                    textMuted: textMuted,
+                    primary: primary,
+                    secContainer: secContainer,
+                    onSecContainer: onSecContainer,
+                  );
+
+                  if (isTablet) {
+                    // Tablet Mode: 2-Column Bento Split Grid (5 : 7)
+                    return SingleChildScrollView(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 24,
+                        vertical: 16,
+                      ),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          // Left Column (5 cols / ~42%)
+                          Expanded(flex: 5, child: leftColumnContent),
+                          const SizedBox(width: 24),
+                          // Right Column (7 cols / ~58%)
+                          Expanded(
+                            flex: 7,
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                digestCard,
+                                const SizedBox(height: 16),
+                                _buildInsightsCard(),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
+                  }
+
+                  // Phone Mode (< 600dp): Single column linear stack
+                  return ListView(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 12,
+                    ),
+                    children: [
+                      leftColumnContent,
+                      const SizedBox(height: 16),
+                      digestCard,
+                      const SizedBox(height: 16),
+                      _buildInsightsCard(),
+                      const SizedBox(height: 32),
+                    ],
+                  );
+                },
+              ),
             ),
           ),
         );
@@ -1241,8 +1378,9 @@ class DashboardScreenState extends State<DashboardScreen>
     final isSelected = _selectedAppIds.contains(app.id);
     final isSelectionMode = _selectedAppIds.isNotEmpty;
     // Rules stay so the user can delete them; reinstalling restores the card.
-    final isUninstalled =
-        InstalledAppsCache.instance.isUninstalled(app.packageName);
+    final isUninstalled = InstalledAppsCache.instance.isUninstalled(
+      app.packageName,
+    );
 
     String statusText;
     Color statusBg;
@@ -1271,15 +1409,19 @@ class DashboardScreenState extends State<DashboardScreen>
     } else if (!app.enabled) {
       detailText = 'Monitoring paused';
     } else if (rule != null) {
-      final isBlockRule = rule.mode == ScheduleMode.blockDuring ||
+      final isBlockRule =
+          rule.mode == ScheduleMode.blockDuring ||
           rule.mode == ScheduleMode.allDayBlock;
       final mode = isBlockRule ? 'Block' : 'Allow';
-      final isAllDay = rule.mode == ScheduleMode.allDayBlock ||
+      final isAllDay =
+          rule.mode == ScheduleMode.allDayBlock ||
           rule.mode == ScheduleMode.allDayAllow;
       final windowStr = isAllDay
           ? 'All Day'
           : '${widget.repository.formatTime(rule.startTime)} - ${widget.repository.formatTime(rule.endTime)}';
-      final extraCount = allRules.length > 1 ? ' (+${allRules.length - 1} more)' : '';
+      final extraCount = allRules.length > 1
+          ? ' (+${allRules.length - 1} more)'
+          : '';
       detailText = '$mode · $windowStr$extraCount';
     } else {
       detailText = 'No active schedule rule';
@@ -1307,10 +1449,8 @@ class DashboardScreenState extends State<DashboardScreen>
         } else {
           Navigator.of(context).push(
             MaterialPageRoute(
-              builder: (_) => AppDetailsScreen(
-                repository: widget.repository,
-                app: app,
-              ),
+              builder: (_) =>
+                  AppDetailsScreen(repository: widget.repository, app: app),
             ),
           );
         }
@@ -1338,113 +1478,118 @@ class DashboardScreenState extends State<DashboardScreen>
         child: Opacity(
           opacity: isUninstalled ? 0.55 : 1,
           child: Row(
-          children: [
-            // Native App Icon from PackageManager
-            Container(
-              width: 46,
-              height: 46,
-              decoration: BoxDecoration(
-                color: containerHigh,
-                borderRadius: BorderRadius.circular(12),
+            children: [
+              // Native App Icon from PackageManager
+              Container(
+                width: 46,
+                height: 46,
+                decoration: BoxDecoration(
+                  color: containerHigh,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: app.iconBytes != null
+                    ? Image.memory(
+                        app.iconBytes!,
+                        width: 46,
+                        height: 46,
+                        fit: BoxFit.cover,
+                      )
+                    : Icon(
+                        _getDefaultIconForApp(app.displayName),
+                        color: textMain,
+                        size: 24,
+                      ),
               ),
-              clipBehavior: Clip.antiAlias,
-              child: app.iconBytes != null
-                  ? Image.memory(
-                      app.iconBytes!,
-                      width: 46,
-                      height: 46,
-                      fit: BoxFit.cover,
-                    )
-                  : Icon(
-                      _getDefaultIconForApp(app.displayName),
-                      color: textMain,
-                      size: 24,
+              const SizedBox(width: 14),
+
+              // App Name & Detail Text
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        // Expanded keeps the status badge aligned at the right edge.
+                        Expanded(
+                          child: Text(
+                            app.displayName,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: GoogleFonts.plusJakartaSans(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w700,
+                              color: textMain,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 7,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: statusBg,
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Text(
+                            statusText,
+                            style: GoogleFonts.plusJakartaSans(
+                              fontSize: 10,
+                              fontWeight: FontWeight.w800,
+                              color: statusFg,
+                              letterSpacing: 0.3,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
-            ),
-            const SizedBox(width: 14),
-
-            // App Name & Detail Text
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      // Expanded keeps the status badge aligned at the right edge.
-                      Expanded(
-                        child: Text(
-                          app.displayName,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: GoogleFonts.plusJakartaSans(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w700,
-                            color: textMain,
+                    const SizedBox(height: 3),
+                    Row(
+                      children: [
+                        Icon(
+                          Icons.schedule_rounded,
+                          size: 13,
+                          color: textMuted,
+                        ),
+                        const SizedBox(width: 4),
+                        Expanded(
+                          child: Text(
+                            detailText,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: GoogleFonts.plusJakartaSans(
+                              fontSize: 12,
+                              color: textMuted,
+                            ),
                           ),
                         ),
-                      ),
-                      const SizedBox(width: 8),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 7, vertical: 2),
-                        decoration: BoxDecoration(
-                          color: statusBg,
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: Text(
-                          statusText,
-                          style: GoogleFonts.plusJakartaSans(
-                            fontSize: 10,
-                            fontWeight: FontWeight.w800,
-                            color: statusFg,
-                            letterSpacing: 0.3,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 3),
-                  Row(
-                    children: [
-                      Icon(Icons.schedule_rounded,
-                          size: 13, color: textMuted),
-                      const SizedBox(width: 4),
-                      Expanded(
-                        child: Text(
-                          detailText,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: GoogleFonts.plusJakartaSans(
-                            fontSize: 12,
-                            color: textMuted,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
+                      ],
+                    ),
+                  ],
+                ),
               ),
-            ),
-            const SizedBox(width: 10),
+              const SizedBox(width: 10),
 
-            // Toggle Master Monitoring Switch
-            IgnorePointer(
-              ignoring: isUninstalled,
-              child: StitchSwitch(
-                value: app.enabled,
-                onChanged: (val) {
-                  widget.repository.toggleApp(app.id, val);
-                },
+              // Toggle Master Monitoring Switch
+              IgnorePointer(
+                ignoring: isUninstalled,
+                child: StitchSwitch(
+                  value: app.enabled,
+                  onChanged: (val) {
+                    widget.repository.toggleApp(app.id, val);
+                  },
+                ),
               ),
-            ),
-            const SizedBox(width: 4),
+              const SizedBox(width: 4),
 
-            Icon(
-              Icons.chevron_right_rounded,
-              size: 20,
-              color: textMuted.withOpacity(0.6),
-            ),
-          ],
+              Icon(
+                Icons.chevron_right_rounded,
+                size: 20,
+                color: textMuted.withOpacity(0.6),
+              ),
+            ],
           ),
         ),
       ),

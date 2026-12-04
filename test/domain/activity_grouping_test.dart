@@ -36,6 +36,16 @@ void main() {
     expect(cards.single['groupCount'], 2);
   });
 
+  test('uses a rolling 30 minute gap and splits above the limit', () {
+    final cards = groupActivityEvents([
+      e(100, 'Sunil'),
+      e(70, 'Sunil'),
+      e(40, 'Sunil'),
+      e(9, 'Sunil'),
+    ]);
+    expect(cards.map((c) => c['groupCount']), [3, 1]);
+  });
+
   test('capture source changes start a new card without relabelling old events', () {
     final cards = groupActivityEvents([
       {...e(10, 'Sunil'), 'isHistoryOnly': false},
