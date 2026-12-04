@@ -8,6 +8,7 @@ import '../../domain/models/schedule_rule.dart';
 import '../theme/app_theme.dart';
 import '../widgets/stitch_header.dart';
 import '../widgets/app_toast.dart';
+import '../widgets/app_dialog.dart';
 
 /// Schedule Rule Editor matching Botanical Sanctuary & Nocturne specifications:
 /// - Seamless header (no bottom border, integrated canvas)
@@ -326,64 +327,15 @@ class _ScheduleEditorScreenState extends State<ScheduleEditorScreen> {
     String? message,
     String confirmLabel = 'Save anyway',
   }) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final textMain = isDark ? AppTheme.darkOnSurface : AppTheme.lightOnSurface;
-    final textMuted = isDark
-        ? AppTheme.darkOnSurfaceVariant
-        : AppTheme.lightOnSurfaceVariant;
-    final primary = isDark ? AppTheme.darkPrimary : AppTheme.lightPrimary;
     return showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: isDark
-            ? AppTheme.darkSurfaceContainerLow
-            : AppTheme.lightSurfaceContainerLow,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-        title: Text(
-          'Same as another rule',
-          style: GoogleFonts.newsreader(
-            fontWeight: FontWeight.w600,
-            fontSize: 20,
-            color: textMain,
-          ),
-        ),
-        content: Text(
-          message ??
+      builder: (ctx) => AppConfirmationDialog(
+        title: 'Same as another rule',
+        message: message ??
               '"$otherName" already has the same behaviour, times and days. Save anyway?',
-          style: GoogleFonts.plusJakartaSans(
-            fontSize: 13,
-            height: 1.45,
-            color: textMuted,
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: Text(
-              'Cancel',
-              style: GoogleFonts.plusJakartaSans(
-                color: textMuted,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: primary,
-              foregroundColor: isDark
-                  ? AppTheme.darkOnPrimary
-                  : AppTheme.lightOnPrimary,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(10),
-              ),
-            ),
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: Text(
-              confirmLabel,
-              style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w700),
-            ),
-          ),
-        ],
+        confirmLabel: confirmLabel,
+        onCancel: () => Navigator.of(ctx).pop(false),
+        onConfirm: () => Navigator.of(ctx).pop(true),
       ),
     );
   }

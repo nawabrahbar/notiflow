@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.ActivityNotFoundException
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
@@ -11,6 +12,7 @@ import android.graphics.Canvas
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.os.Build
+import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.provider.OpenableColumns
@@ -439,6 +441,27 @@ class AndroidNotificationBridge(
                 }
                 result.success(null)
             }
+            "resetAllData" -> {
+                dbExecutor.execute {
+                    try {
+                        scheduleStore.resetAllData(NotificationHandlerListenerService.controller)
+                        mainHandler.post {
+                            try {
+                                AppThemePrefs.setMode(context, activity, AppThemePrefs.SYSTEM, synchronous = true)
+                                result.success(null)
+                            } catch (e: Exception) {
+                                result.error("RESET_ERROR", "Could not reset theme settings", e.message)
+                            }
+                        }
+                    } catch (e: Exception) {
+                        mainHandler.post {
+                            result.error("RESET_ERROR", "Could not reset local data", e.message)
+                        }
+                    } finally {
+                        NativeScheduleStore.onActivityUpdatedListener?.invoke()
+                    }
+                }
+            }
             "getDigestSettings" -> {
                 result.success(
                     mapOf(
@@ -524,6 +547,85 @@ class AndroidNotificationBridge(
                     mainHandler.post { result.success(json) }
                 }
             }
+            "getBackupSnapshot" -> {
+                val categories = call.argument<List<String>>("categories")
+                val includeInsights = call.argument<Boolean>("includeInsights")
+                if (categories == null || includeInsights == null) {
+                    result.error("INVALID_ARGUMENT", "Backup selections are required", null)
+                    return
+                }
+                dbExecutor.execute {
+                    try {
+                        val snapshot = NotiflowDatabase.getInstance(context)
+                            .getBackupSnapshot(categories.toSet(), includeInsights, System.currentTimeMillis())
+                        mainHandler.post { result.success(snapshot) }
+                    } catch (e: Exception) {
+                        mainHandler.post { result.error("BACKUP_SNAPSHOT_ERROR", "Could not read selected backup data", e.message) }
+                    }
+                }
+            }
+            "restoreBackupSnapshot" -> {
+                val snapshot = call.argument<String>("snapshot")
+                val activityPackages = call.argument<List<String>>("activityPackages")
+                val categories = call.argument<List<String>>("categories")
+                val activityReplace = call.argument<Boolean>("activityReplace")
+                val insightsPackages = call.argument<List<String>>("insightsPackages")
+                val insightsReplace = call.argument<Boolean>("insightsReplace")
+                if (snapshot == null || activityPackages == null || categories == null ||
+                    activityReplace == null || insightsPackages == null || insightsReplace == null
+                ) {
+                    result.error("INVALID_ARGUMENT", "Restore selections are required", null)
+                    return
+                }
+                dbExecutor.execute {
+                    try {
+                        val output = NotiflowDatabase.getInstance(context).restoreBackupSnapshot(
+                            snapshot, activityPackages.toSet(), categories.toSet(), activityReplace,
+                            insightsPackages.toSet(), insightsReplace, System.currentTimeMillis()
+                        )
+                        NativeScheduleStore.onActivityUpdatedListener?.invoke()
+                        mainHandler.post { result.success(output.toString()) }
+                    } catch (e: Exception) {
+                        mainHandler.post { result.error("BACKUP_RESTORE_ERROR", "Could not restore selected local data", e.message) }
+                    }
+                }
+            }
+            "getInsights", "setInsightsEnabled", "clearInsights", "deleteActivityForApps", "deleteAllActivityDetails" -> {
+                val enabled = call.argument<Boolean>("enabled")
+                val packages = call.argument<List<String>>("packages")
+                if (call.method == "setInsightsEnabled" && enabled == null) {
+                    result.error("INVALID_ARGUMENT", "An Insights collection state is required", null)
+                    return
+                }
+                if (call.method == "deleteActivityForApps" && (packages.isNullOrEmpty() || packages.any { it.isBlank() })) {
+                    result.error("INVALID_ARGUMENT", "Select at least one app", null)
+                    return
+                }
+                dbExecutor.execute {
+                    try {
+                        val db = NotiflowDatabase.getInstance(context)
+                        val output = when (call.method) {
+                            "getInsights" -> db.getInsightsJson()
+                            "setInsightsEnabled" -> { db.setInsightsEnabled(enabled!!); null }
+                            "clearInsights" -> { db.clearInsights(); null }
+                            "deleteAllActivityDetails" -> {
+                                db.deleteAllActivityDetails()
+                                DigestNotifier.onReviewed(context)
+                                null
+                            }
+                            else -> {
+                                db.deleteActivityForApps(packages!!)
+                                DigestNotifier.onReviewed(context)
+                                null
+                            }
+                        }
+                        if (call.method != "getInsights") NativeScheduleStore.onActivityUpdatedListener?.invoke()
+                        mainHandler.post { result.success(output) }
+                    } catch (e: Exception) {
+                        mainHandler.post { result.error("INSIGHTS_ERROR", "Could not complete local activity operation", e.message) }
+                    }
+                }
+            }
             "getDigest" -> {
                 dbExecutor.execute {
                     val json = scheduleStore.getDigestJson()
@@ -568,6 +670,23 @@ class AndroidNotificationBridge(
             "clearActivityLog" -> {
                 scheduleStore.clearActivityLog()
                 result.success(null)
+            }
+            "openPlayStore" -> {
+                try {
+                    val intent = Intent(
+                        Intent.ACTION_VIEW,
+                        Uri.parse("market://details?id=${context.packageName}")
+                    ).apply {
+                        setPackage("com.android.vending")
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    context.startActivity(intent)
+                    result.success(null)
+                } catch (error: ActivityNotFoundException) {
+                    result.error("PLAY_STORE_UNAVAILABLE", "Google Play is not available.", null)
+                } catch (error: SecurityException) {
+                    result.error("PLAY_STORE_UNAVAILABLE", "Google Play could not be opened.", null)
+                }
             }
             "openApp" -> {
                 val pkg = call.argument<String>("packageName")

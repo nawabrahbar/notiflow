@@ -1,4 +1,5 @@
 import 'dart:typed_data';
+
 import '../domain/models/managed_app.dart';
 import '../domain/models/schedule_rule.dart';
 import '../domain/models/temporary_override.dart';
@@ -53,6 +54,23 @@ abstract class NotificationPlatformInterface {
 
   /// Prompts user to pick a .notiflow backup file and returns its content.
   Future<String?> pickBackupFile() async => null;
+
+  /// Reads selected Activity and Insights data for a portable backup.
+  Future<Map<String, dynamic>> readBackupSnapshot({
+    required Set<String> categories,
+    required bool includeInsights,
+  }) async => {};
+
+  /// Restores selected local Activity and Insights data without re-recording
+  /// events through the live notification path.
+  Future<Map<String, dynamic>> applyBackupSnapshot({
+    required Map<String, dynamic> snapshot,
+    required Set<String> activityPackages,
+    required Set<String> categories,
+    required bool activityReplace,
+    required Set<String> insightsPackages,
+    required bool insightsReplace,
+  }) async => {};
 }
 
 /// Represents an application discovered on the device.

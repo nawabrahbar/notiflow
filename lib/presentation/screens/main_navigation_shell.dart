@@ -1,12 +1,16 @@
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import '../../data/repositories/schedule_repository.dart';
 import '../../data/services/installed_apps_cache.dart';
+import '../../data/services/app_update_controller.dart';
 import '../theme/app_theme.dart';
 import '../widgets/app_toast.dart';
 import '../widgets/stitch_header.dart';
+import '../widgets/whats_new_sheet.dart';
+import '../widgets/app_update_notice.dart';
 import 'activity_screen.dart';
 import 'add_apps_screen.dart';
 import 'dashboard_screen.dart';
@@ -27,12 +31,14 @@ class MainNavigationShell extends StatefulWidget {
   final ScheduleRepository repository;
   final int initialIndex;
   final bool showRestorationBanner;
+  final WhatsNewDestination? initialWhatsNewDestination;
 
   const MainNavigationShell({
     super.key,
     required this.repository,
     this.initialIndex = dashboardTab,
     this.showRestorationBanner = false,
+    this.initialWhatsNewDestination,
   });
 
   static MainNavigationShellState? of(BuildContext context) =>
@@ -45,6 +51,10 @@ class MainNavigationShell extends StatefulWidget {
 class MainNavigationShellState extends State<MainNavigationShell>
     with WidgetsBindingObserver {
   late int _currentIndex;
+  static bool _showingWhatsNew = false;
+  bool _startupReady = false;
+  bool _updatesReady = false;
+  final AppUpdateController _updates = AppUpdateController();
   final GlobalKey<ActivityScreenState> _activityKey =
       GlobalKey<ActivityScreenState>();
   final GlobalKey<DashboardScreenState> _dashboardKey =
@@ -61,6 +71,9 @@ class MainNavigationShellState extends State<MainNavigationShell>
       // Load the shared app list in the background once the dashboard is visible.
       _warmInstalledApps();
       _startupChecks();
+      if (widget.initialWhatsNewDestination case final destination?) {
+        openWhatsNewDestination(destination);
+      }
     });
   }
 
@@ -69,6 +82,7 @@ class MainNavigationShellState extends State<MainNavigationShell>
     AndroidNotificationPlatform.removeOpenDigestListener(_onOpenDigest);
     WidgetsBinding.instance.removeObserver(this);
     widget.repository.removeListener(_checkManagedAppsInstalled);
+    _updates.dispose();
     super.dispose();
   }
 
@@ -78,6 +92,7 @@ class MainNavigationShellState extends State<MainNavigationShell>
       InstalledAppsCache.instance.refreshChanges().then(
         (_) => _checkManagedAppsInstalled(force: true),
       );
+      if (_startupReady) _resumeUpdates();
     }
   }
 
@@ -96,6 +111,64 @@ class MainNavigationShellState extends State<MainNavigationShell>
     await _onOpenDigest();
     if (!mounted) return;
     await AndroidNotificationPlatform.requestNotificationPermissionOnStartup();
+    if (!mounted) return;
+    _startupReady = true;
+    await _maybeShowWhatsNew();
+    if (!mounted) return;
+    setState(() => _updatesReady = true);
+    await _checkUpdates();
+  }
+
+  Future<void> _resumeUpdates() async {
+    await _maybeShowWhatsNew();
+    if (mounted && _updatesReady) await _checkUpdates();
+  }
+
+  Future<void> _checkUpdates() async {
+    await _updates.check();
+    if (!mounted ||
+        !_updatesReady ||
+        _showingWhatsNew ||
+        ModalRoute.of(context)?.isCurrent != true) {
+      return;
+    }
+    final lifecycle = WidgetsBinding.instance.lifecycleState;
+    if (lifecycle != null && lifecycle != AppLifecycleState.resumed) return;
+    if (_updates.shouldResumeImmediate) await _updates.act();
+  }
+
+  Future<void> _maybeShowWhatsNew() async {
+    if (!_startupReady ||
+        !mounted ||
+        _showingWhatsNew ||
+        _currentIndex != MainNavigationShell.dashboardTab ||
+        ModalRoute.of(context)?.isCurrent != true) {
+      return;
+    }
+    final lifecycle = WidgetsBinding.instance.lifecycleState;
+    if (lifecycle != null && lifecycle != AppLifecycleState.resumed) return;
+    _showingWhatsNew = true;
+    try {
+      final version =
+          (await AndroidNotificationPlatform.fetchAppVersion()).version;
+      final prefs = await SharedPreferences.getInstance();
+      if (prefs.getString(whatsNewSeenVersionKey) == version ||
+          !mounted ||
+          _currentIndex != MainNavigationShell.dashboardTab ||
+          ModalRoute.of(context)?.isCurrent != true) {
+        return;
+      }
+      final currentLifecycle = WidgetsBinding.instance.lifecycleState;
+      if (currentLifecycle != null &&
+          currentLifecycle != AppLifecycleState.resumed)
+        return;
+      final destination = await showWhatsNewSheet(context, version: version);
+      if (mounted && destination != null) openWhatsNewDestination(destination);
+    } on Exception catch (error) {
+      debugPrint("Could not show What's New: $error");
+    } finally {
+      _showingWhatsNew = false;
+    }
   }
 
   Future<void> _onOpenDigest() async {
@@ -115,6 +188,11 @@ class MainNavigationShellState extends State<MainNavigationShell>
         _activityKey.currentState?.refreshLogs();
       } else if (index == MainNavigationShell.dashboardTab) {
         _dashboardKey.currentState?.refreshDigest();
+        if (_startupReady) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) _maybeShowWhatsNew();
+          });
+        }
       }
     }
   }
@@ -131,6 +209,20 @@ class MainNavigationShellState extends State<MainNavigationShell>
   void openDigest() {
     switchTab(MainNavigationShell.activityTab);
     _activityKey.currentState?.showDigest();
+  }
+
+  void openWhatsNewDestination(WhatsNewDestination destination) {
+    switch (destination) {
+      case WhatsNewDestination.history:
+        switchTab(MainNavigationShell.activityTab);
+        _activityKey.currentState?.showHistory();
+      case WhatsNewDestination.digest:
+        openDigest();
+      case WhatsNewDestination.rules:
+        switchTab(MainNavigationShell.rulesTab);
+      case WhatsNewDestination.dashboard:
+        switchTab(MainNavigationShell.dashboardTab);
+    }
   }
 
   String _getTitle() {
@@ -181,7 +273,11 @@ class MainNavigationShellState extends State<MainNavigationShell>
             repository: widget.repository,
             isEmbedded: true,
           ),
-          SettingsScreen(repository: widget.repository),
+          SettingsScreen(
+            repository: widget.repository,
+            onWhatsNewDestination: openWhatsNewDestination,
+            updateController: _updates,
+          ),
         ];
 
         if (isTablet) {
@@ -277,6 +373,7 @@ class MainNavigationShellState extends State<MainNavigationShell>
                   child: Column(
                     children: [
                       StitchHeader(title: _getTitle(), showEmblem: false),
+                      if (_updatesReady) AppUpdateNotice(controller: _updates),
                       Expanded(
                         child: IndexedStack(
                           index: _currentIndex,
@@ -300,7 +397,14 @@ class MainNavigationShellState extends State<MainNavigationShell>
           child: Scaffold(
             backgroundColor: bg,
             appBar: StitchHeader(title: _getTitle(), showEmblem: false),
-            body: IndexedStack(index: _currentIndex, children: screens),
+            body: Column(
+              children: [
+                if (_updatesReady) AppUpdateNotice(controller: _updates),
+                Expanded(
+                  child: IndexedStack(index: _currentIndex, children: screens),
+                ),
+              ],
+            ),
             bottomNavigationBar: AppToastBottomBar(
               child: Container(
                 decoration: BoxDecoration(

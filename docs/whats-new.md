@@ -1,0 +1,158 @@
+# Interactive What's New
+
+**Status:** Implemented.
+The current app version is **1.6.3+13** (version name 1.6.3, build 13).
+
+## Goal
+
+Help people discover meaningful changes without making release notes an
+interruption every time they open the app. A What's New bottom sheet should
+explain changes briefly and, where useful, take users to the relevant feature.
+
+## Agreed behavior
+
+- Show the sheet automatically once on a fresh install and once after an app
+  version update. Do not show it on every app launch.
+- Also provide **Settings → What's new**, where it can be opened at any time.
+- On a fresh install, wait until onboarding and startup permission prompts are
+  finished before presenting it.
+- Show the current release first. For the current 1.6.3 release, retain useful
+  1.6.2 features under an expandable **Previous highlights** section.
+- Make suitable items interactive: tapping an action opens the relevant page or
+  feature. Informational changes do not need a navigation action.
+- Keep the existing phone version-footer tap and tablet **Check Updates** action
+  for checking updates; What's New is a separate, clearly labeled entry.
+
+## Sheet
+
+Use the existing bottom-sheet visual language: Newsreader heading, Plus Jakarta
+Sans body text, light/dark colors, rounded surface and a scrollable layout.
+Follow the existing 560 dp maximum-width pattern for tablet sheets and respect
+safe areas, larger text sizes and reduced motion.
+
+- Heading: **What's new** with the installed version, for example **1.6.3**.
+- Concise items with an icon, title and explanation of the change.
+- Actionable cards include a visible, specific action such as **Explore
+  History**. Make the action accessible by screen reader and keyboard.
+- An expandable **Previous highlights** section contains older feature cards
+  without presenting them as new in 1.6.3.
+- Provide a clear **Done** or close control; tapping outside or system Back
+  should also dismiss the sheet consistently with the app's other sheets.
+- Avoid decorative animations or interactive elements that do not help users
+  understand or reach a feature. Opening a destination must never silently
+  enable a setting, create a rule or delete data.
+
+## Initial content and destinations
+
+Bundled content:
+
+### Version 1.6.3
+
+| Change | Suggested explanation | Action |
+| --- | --- | --- |
+| Call-control options removed | The unreliable call-control and repeat-caller options have been removed. Notiflow does not control call ringing. | Informational; no action required. |
+| Clearer History status | History-only entries now show a History status pill in Activity. | **Explore History** → Activity → History. |
+| App Details polish | The Done button now matches the Rules page's Add app styling. | Informational; no action required. |
+
+Recognized call-like notifications are left untouched, but call metadata is
+not reliable for every calling app. Do not promise universal call detection or
+claim that calls can be silenced or that repeat callers are handled.
+
+### Previous highlights: 1.6.2 and earlier
+
+Use a small, curated selection instead of copying the entire Play Store
+description. Examples:
+
+| Feature | Suggested explanation | Action |
+| --- | --- | --- |
+| History-only recording | Record notifications from selected apps without adding schedules. Quick Mute still applies. | **Explore History** → Activity → History. |
+| Catch-up Digest | Review notifications silenced during completed rule windows. | **Open Digest** → Activity → Digest. |
+| Apply rules to multiple apps | Reuse saved rules across several apps. | **Apply rules** → existing Apply rules flow, or Rules if it cannot be opened safely. |
+| Quick Mute | Temporarily mute notifications without changing recurring rules. | **Open Dashboard** → Dashboard. |
+| Backup and restore | Export or import a `.notiflow` configuration backup. Notification content is not included. | Informational or navigate to the Settings backup section. |
+
+If History or Digest is empty, the normal empty state should appear; navigation
+must work without existing data. The sheet should not open a picker or trigger
+an import, export, mute, permission request or other action merely because a
+card was tapped.
+
+## Show-once lifecycle
+
+Implementation:
+
+1. Determine the installed **version name**, rather than assuming a hardcoded
+   version. The current version source used by Settings is
+   `AndroidNotificationPlatform.fetchAppVersion()`. Using the version name
+   means rebuilding the same 1.6.3 version with another build number does not
+   repeatedly show the sheet.
+2. Keep the last successfully presented version in local preferences, separate
+   from rules and backups. For a fresh install there is no recorded version.
+   For an existing installation upgrading to this feature, there is also no
+   recorded version, so show the current supported release once.
+3. Present after the main shell's startup notification-permission request has
+   finished, while the app is resumed, the shell route is current, and the
+   Dashboard is selected. A pending Digest navigation takes priority. If the
+   user is on another tab, presentation is deferred until they return to the
+   Dashboard or the app resumes there.
+4. Record the version only after the sheet has actually been presented. A
+   failed version lookup or interrupted presentation must not permanently mark
+   an unseen release as shown. Log or surface failures according to existing
+   conventions; avoid an endless retry or a guessed version.
+5. Once presented, dismissing it by any supported route or choosing an action
+   should not trigger another automatic presentation for that version. Opening
+   it manually from Settings remains available regardless of seen state.
+
+Clearing app data or uninstalling resets the local seen state. Failed
+preference writes are logged and may allow another presentation. Missing
+version information prevents automatic presentation; the Settings entry
+remains available with an unavailable-version message. Unknown releases use
+fallback text rather than incorrectly presenting 1.6.3 notes as current.
+
+## Existing code and integration points
+
+- `lib/main.dart`: chooses onboarding, permission recovery, or the main shell.
+- `lib/presentation/screens/import_rules_screen.dart`: completes onboarding
+  and enters the main shell.
+- `lib/presentation/screens/main_navigation_shell.dart`: owns tab navigation,
+  startup permission checks and the existing `openDigest()` action.
+- `lib/presentation/screens/activity_screen.dart`: owns the selected filter
+  and exposes History and Digest entry points.
+- `lib/presentation/screens/dashboard_screen.dart`: opens Add Apps and the
+  bulk Apply rules flow; the shell already exposes Dashboard and Rules tabs.
+- `lib/presentation/screens/settings_screen.dart`: version details, update
+  checks, and the permanent What's New entry.
+- `lib/presentation/widgets/whats_new_sheet.dart`: release content, sheet
+  presentation and seen-version persistence.
+- `lib/presentation/widgets/import_summary_sheet.dart`: existing root-navigator,
+  scroll-controlled, width-constrained bottom-sheet patterns.
+- `pubspec.yaml`: current version declaration; Android build overrides can
+  change the installed version name and build number.
+
+After an action, the sheet closes and the existing shell selects the
+destination. Standalone Settings opens a shell at the selected destination.
+
+## Content maintenance
+
+Bundle release notes with the app so the feature remains offline and requires
+no network permission or remote service. Associate content with release
+versions, keep historical items clearly labeled, and update it when preparing a
+new release. When a release has no curated notes, use an honest fallback rather
+than displaying 1.6.3 notes as if they were new for a later version.
+
+## Verification checklist
+
+- Fresh install: show once after onboarding and startup prompts; reopening the
+  app does not show it again.
+- Update from an older installation: show the new version once; restarting and
+  rebuilding with the same version name do not show it again.
+- Settings opens the sheet repeatedly on phone and tablet, in light and dark
+  themes, without changing update-check behavior.
+- Dismissal, Back, outside tap and each feature action do not cause duplicate
+  presentation. An interrupted or failed presentation remains eligible.
+- Check direct destinations, empty states, Back navigation, standalone Settings,
+  pending Digest opening, denied permissions and app background/resume.
+- Check larger fonts, screen readers, keyboard access, reduced motion and
+  scrolling on small phones and tablets.
+- Check unavailable version information, absent release notes, skipped
+  versions and the installed build-name override. Confirm all text describes
+  supported behavior and that no action changes user data without consent.

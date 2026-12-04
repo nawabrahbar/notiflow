@@ -1,51 +1,75 @@
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:in_app_update/in_app_update.dart';
 
+import '../../platform/android_notification_platform.dart';
+
 /// Service managing Google Play In-App Updates via Play Core IPC.
-/// Operates on-device without declaring android.permission.INTERNET in AndroidManifest.xml.
+/// Google Play handles network access without adding Internet permission here.
 class InAppUpdateService {
   const InAppUpdateService();
 
-  /// Checks Google Play for an available app update.
-  /// Returns [AppUpdateInfo] if check succeeds, or null if running outside Play Store or error occurs.
-  Future<AppUpdateInfo?> checkForUpdate() async {
+  static const _methods = MethodChannel('com.notificationhandler/app_updates');
+  static const _events = EventChannel(
+    'com.notificationhandler/app_update_states',
+  );
+
+  bool get isSupported =>
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+
+  Future<AppUpdateInfo> checkForUpdate() async {
+    final raw = await _methods.invokeMapMethod<String, dynamic>(
+      'checkForUpdate',
+    );
+    if (raw == null) {
+      throw PlatformException(code: 'UPDATE_CHECK_EMPTY');
+    }
+    return AppUpdateInfo(
+      updateAvailability: UpdateAvailability.values.firstWhere(
+        (value) => value.value == raw['updateAvailability'],
+      ),
+      immediateUpdateAllowed: raw['immediateAllowed'] as bool,
+      immediateAllowedPreconditions: null,
+      flexibleUpdateAllowed: raw['flexibleAllowed'] as bool,
+      flexibleAllowedPreconditions: null,
+      availableVersionCode: raw['availableVersionCode'] as int?,
+      installStatus: InstallStatus.values.firstWhere(
+        (value) => value.value == raw['installStatus'],
+      ),
+      packageName: raw['packageName'] as String,
+      clientVersionStalenessDays: raw['clientVersionStalenessDays'] as int?,
+      updatePriority: raw['updatePriority'] as int,
+    );
+  }
+
+  Stream<InstallStatus> get installUpdates =>
+      _events.receiveBroadcastStream().map(
+        (raw) => InstallStatus.values.firstWhere((value) => value.value == raw),
+      );
+
+  Future<AppUpdateResult> performImmediateUpdate() =>
+      _start('performImmediateUpdate');
+
+  Future<AppUpdateResult> startFlexibleUpdate() =>
+      _start('startFlexibleUpdate');
+
+  Future<AppUpdateResult> _start(String method) async {
     try {
-      final info = await InAppUpdate.checkForUpdate();
-      return info;
-    } catch (e) {
-      debugPrint('InAppUpdateService: Check for update skipped or unavailable ($e)');
-      return null;
+      await _methods.invokeMethod<void>(method);
+      return AppUpdateResult.success;
+    } on PlatformException catch (error) {
+      if (error.code == 'USER_DENIED_UPDATE') {
+        return AppUpdateResult.userDeniedUpdate;
+      }
+      if (error.code == 'IN_APP_UPDATE_FAILED') {
+        return AppUpdateResult.inAppUpdateFailed;
+      }
+      rethrow;
     }
   }
 
-  /// Triggers a Google Play immediate update dialog (full screen flow).
-  Future<AppUpdateResult?> performImmediateUpdate() async {
-    try {
-      final result = await InAppUpdate.performImmediateUpdate();
-      return result;
-    } catch (e) {
-      debugPrint('InAppUpdateService: Immediate update failed ($e)');
-      return null;
-    }
-  }
+  Future<void> completeFlexibleUpdate() =>
+      _methods.invokeMethod<void>('completeFlexibleUpdate');
 
-  /// Starts a Google Play flexible update (background download flow).
-  Future<AppUpdateResult?> startFlexibleUpdate() async {
-    try {
-      final result = await InAppUpdate.startFlexibleUpdate();
-      return result;
-    } catch (e) {
-      debugPrint('InAppUpdateService: Flexible update failed ($e)');
-      return null;
-    }
-  }
-
-  /// Completes a downloaded flexible update, prompting app restart.
-  Future<void> completeFlexibleUpdate() async {
-    try {
-      await InAppUpdate.completeFlexibleUpdate();
-    } catch (e) {
-      debugPrint('InAppUpdateService: Complete flexible update failed ($e)');
-    }
-  }
+  Future<void> openPlayStore() => AndroidNotificationPlatform.openPlayStore();
 }

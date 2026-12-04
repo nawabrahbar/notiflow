@@ -1,10 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'package:in_app_update/in_app_update.dart';
+
 import '../../data/repositories/schedule_repository.dart';
-import '../../data/services/in_app_update_service.dart';
+import '../../data/services/app_update_controller.dart';
 import '../../domain/models/rule_template.dart';
 import '../../domain/models/schedule_rule.dart';
+import '../../main.dart' show themeModeNotifier;
 import '../../platform/android_notification_platform.dart';
 import '../../platform/notification_platform_interface.dart';
 import '../../platform/platform_factory.dart';
@@ -12,8 +13,14 @@ import '../theme/app_theme.dart';
 import '../widgets/stitch_header.dart';
 import '../widgets/stitch_switch.dart';
 import '../widgets/app_toast.dart';
+import '../widgets/app_dialog.dart';
+import '../widgets/app_update_notice.dart';
+import '../widgets/bottom_sheet_constraints.dart';
 import '../widgets/import_summary_sheet.dart';
+import '../widgets/selective_backup_dialogs.dart';
+import '../widgets/whats_new_sheet.dart';
 import 'import_rules_screen.dart';
+import 'main_navigation_shell.dart';
 import 'schedule_editor_screen.dart';
 
 /// Settings screen matching Botanical Sanctuary & Botanical Nocturne specifications.
@@ -30,11 +37,15 @@ import 'schedule_editor_screen.dart';
 class SettingsScreen extends StatefulWidget {
   final ScheduleRepository repository;
   final bool showBackButton;
+  final ValueChanged<WhatsNewDestination>? onWhatsNewDestination;
+  final AppUpdateController? updateController;
 
   const SettingsScreen({
     super.key,
     required this.repository,
     this.showBackButton = false,
+    this.onWhatsNewDestination,
+    this.updateController,
   });
 
   @override
@@ -45,30 +56,52 @@ class _SettingsScreenState extends State<SettingsScreen>
     with WidgetsBindingObserver {
   late final NotificationPlatformInterface _platform;
   bool _isAccessGranted = false;
-  bool _isCheckingUpdate = false;
+  late final AppUpdateController _updates;
+  bool get _isCheckingUpdate =>
+      _updates.busy ||
+      (_updates.error == null &&
+          (_updates.status == AppUpdateStatus.downloading ||
+              _updates.status == AppUpdateStatus.installing));
+  bool _isWhatsNewOpen = false;
+  bool _isResetting = false;
+  late final Future<void> _versionLoading;
   DigestNotificationSettings? _digestSettings;
+  bool? _insightsEnabled;
+  bool _insightsBusy = false;
+  bool _insightsLoadFailed = false;
+  int _insightsRevision = 0;
   ({String version, String buildNumber})? _installedVersion;
   String? _versionError;
 
   @override
   void initState() {
     super.initState();
+    _updates = widget.updateController ?? AppUpdateController();
+    _updates.addListener(_onUpdateChanged);
     WidgetsBinding.instance.addObserver(this);
     _platform = PlatformFactory.createPlatformService();
     _checkStatus();
-    _loadAppVersion();
+    _loadInsightsSettings();
+    _versionLoading = _loadAppVersion();
   }
 
   @override
   void dispose() {
+    _updates.removeListener(_onUpdateChanged);
+    if (widget.updateController == null) _updates.dispose();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
+  }
+
+  void _onUpdateChanged() {
+    if (mounted) setState(() {});
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       _checkStatus();
+      _loadInsightsSettings();
     }
   }
 
@@ -104,6 +137,43 @@ class _SettingsScreenState extends State<SettingsScreen>
         : 'v${installed.version}';
   }
 
+  Future<void> _openWhatsNew() async {
+    if (_isWhatsNewOpen) return;
+    _isWhatsNewOpen = true;
+    WhatsNewDestination? destination;
+    try {
+      await _versionLoading;
+      if (!mounted) return;
+      destination = await showWhatsNewSheet(
+        context,
+        version: _installedVersion?.version,
+      );
+    } finally {
+      _isWhatsNewOpen = false;
+    }
+    if (!mounted || destination == null) return;
+    final navigate = widget.onWhatsNewDestination;
+    if (navigate != null) {
+      navigate(destination);
+      return;
+    }
+    final tab = switch (destination) {
+      WhatsNewDestination.history ||
+      WhatsNewDestination.digest => MainNavigationShell.activityTab,
+      WhatsNewDestination.rules => MainNavigationShell.rulesTab,
+      WhatsNewDestination.dashboard => MainNavigationShell.dashboardTab,
+    };
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => MainNavigationShell(
+          repository: widget.repository,
+          initialIndex: tab,
+          initialWhatsNewDestination: destination,
+        ),
+      ),
+    );
+  }
+
   Future<void> _setDigestEnabled(bool enabled) async {
     final current = _digestSettings;
     if (current == null) return;
@@ -125,13 +195,89 @@ class _SettingsScreenState extends State<SettingsScreen>
     await _checkStatus();
   }
 
+  Future<void> _loadInsightsSettings() async {
+    if (_insightsBusy) return;
+    final revision = ++_insightsRevision;
+    try {
+      final insights = await AndroidNotificationPlatform.fetchInsights();
+      if (!mounted || revision != _insightsRevision) return;
+      setState(() {
+        _insightsEnabled = insights.enabled;
+        _insightsLoadFailed = false;
+      });
+    } catch (error) {
+      debugPrint('Could not load Insights settings: $error');
+      if (mounted && revision == _insightsRevision) {
+        setState(() {
+          _insightsEnabled = null;
+          _insightsLoadFailed = true;
+        });
+      }
+    }
+  }
+
+  Future<void> _setInsightsEnabled(bool enabled) async {
+    if (_insightsBusy) return;
+    _insightsRevision++;
+    setState(() => _insightsBusy = true);
+    try {
+      await AndroidNotificationPlatform.setInsightsEnabled(enabled);
+      if (mounted) setState(() => _insightsEnabled = enabled);
+    } catch (error) {
+      debugPrint('Could not change Insights collection: $error');
+      if (mounted) {
+        AppToast.show(
+          context,
+          message: 'Could not change Insights collection.',
+          type: AppToastType.warning,
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _insightsBusy = false);
+    }
+  }
+
+  Future<void> _clearInsights() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AppConfirmationDialog(
+        title: 'Clear Insights data?',
+        message: 'This removes saved Insights counts. Activity details and settings will remain.',
+        confirmLabel: 'Clear counts',
+        destructive: true,
+        onCancel: () => Navigator.pop(context, false),
+        onConfirm: () => Navigator.pop(context, true),
+      ),
+    );
+    if (confirmed != true || !mounted || _insightsBusy) return;
+    setState(() => _insightsBusy = true);
+    try {
+      await AndroidNotificationPlatform.clearInsights();
+    } catch (error) {
+      debugPrint('Could not clear Insights: $error');
+      if (mounted) {
+        AppToast.show(
+          context,
+          message: 'Could not clear Insights data.',
+          type: AppToastType.warning,
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _insightsBusy = false);
+    }
+  }
+
   Future<void> _openSettings() async {
     await _platform.openNotificationAccessSettings();
   }
 
   Future<void> _exportBackup() async {
     try {
-      final savedFile = await widget.repository.exportRulesToFile();
+      final selection = await showBackupExportDialog(context);
+      if (!mounted || selection == null) return;
+      final savedFile = await widget.repository.exportSelectiveBackupToFile(
+        selection,
+      );
       if (!mounted || savedFile == null || savedFile.isEmpty) return;
       AppToast.show(context, message: 'Backup saved to: $savedFile');
     } catch (e) {
@@ -160,165 +306,81 @@ class _SettingsScreenState extends State<SettingsScreen>
 
   Future<void> _handleCheckForUpdate() async {
     if (_isCheckingUpdate) return;
-    setState(() => _isCheckingUpdate = true);
-
-    try {
-      const service = InAppUpdateService();
-      final info = await service.checkForUpdate();
-      if (!mounted) return;
-      setState(() => _isCheckingUpdate = false);
-
-      if (info != null &&
-          info.updateAvailability == UpdateAvailability.updateAvailable) {
-        final shouldUpdate = await showDialog<bool>(
-          context: context,
-          builder: (ctx) {
-            final isDark = Theme.of(ctx).brightness == Brightness.dark;
-            final bg = isDark
-                ? AppTheme.darkSurfaceContainerLow
-                : AppTheme.lightSurfaceContainerLow;
-            final text =
-                isDark ? AppTheme.darkOnSurface : AppTheme.lightOnSurface;
-            final muted = isDark
-                ? AppTheme.darkOnSurfaceVariant
-                : AppTheme.lightOnSurfaceVariant;
-            final primary =
-                isDark ? AppTheme.darkPrimary : AppTheme.lightPrimary;
-            final onPrimary =
-                isDark ? AppTheme.darkOnPrimary : AppTheme.lightOnPrimary;
-
-            return AlertDialog(
-              backgroundColor: bg,
-              shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(20)),
-              title: Text(
-                'Update Available',
-                style: GoogleFonts.newsreader(
-                    fontSize: 22,
-                    fontWeight: FontWeight.w600,
-                    color: text),
-              ),
-              content: Text(
-                'A new version of Notiflow is ready on Google Play. Would you like to update now via official Google Play IPC?',
-                style: GoogleFonts.plusJakartaSans(
-                    fontSize: 13.5, color: muted, height: 1.45),
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.pop(ctx, false),
-                  child: Text(
-                    'Later',
-                    style: GoogleFonts.plusJakartaSans(
-                        color: muted, fontWeight: FontWeight.w600),
-                  ),
-                ),
-                ElevatedButton(
-                  onPressed: () => Navigator.pop(ctx, true),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: primary,
-                    foregroundColor: onPrimary,
-                    shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(10)),
-                  ),
-                  child: Text(
-                    'Update Now',
-                    style: GoogleFonts.plusJakartaSans(
-                        fontWeight: FontWeight.w700),
-                  ),
-                ),
-              ],
-            );
-          },
-        );
-
-        if (shouldUpdate == true) {
-          await service.performImmediateUpdate();
-        }
-      } else {
-        AppToast.show(context, message: 'Notiflow is up to date (v1.6.1).');
-      }
-    } catch (_) {
-      if (!mounted) return;
-      setState(() => _isCheckingUpdate = false);
+    if (_updates.status == AppUpdateStatus.available ||
+        _updates.status == AppUpdateStatus.downloaded) {
+      await _updates.act();
+      return;
+    }
+    await _updates.check(force: true);
+    if (!mounted) return;
+    if (_updates.status == AppUpdateStatus.upToDate) {
+      final installed = _installedVersion;
       AppToast.show(
         context,
-        message:
-            'Update check unavailable offline or when not installed via Google Play.',
+        message: installed == null
+            ? 'Notiflow is up to date.'
+            : 'Notiflow is up to date (v${installed.version}).',
+      );
+    } else if (_updates.status == AppUpdateStatus.unavailable) {
+      AppToast.show(
+        context,
+        message: 'Unable to check for updates. Please try again later.',
         type: AppToastType.warning,
       );
     }
   }
 
-  void _showResetDialog(BuildContext context, bool isDark) {
-    final bg = isDark
-        ? AppTheme.darkSurfaceContainerLow
-        : AppTheme.lightSurfaceContainerLow;
-    final textMain =
-        isDark ? AppTheme.darkOnSurface : AppTheme.lightOnSurface;
-    final textMuted =
-        isDark ? AppTheme.darkOnSurfaceVariant : AppTheme.lightOnSurfaceVariant;
-    final errCol = isDark ? AppTheme.darkError : AppTheme.lightError;
-
+  void _showResetDialog(BuildContext context) {
     showDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: bg,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        title: Row(
-          crossAxisAlignment: CrossAxisAlignment.center,
-          children: [
-            Transform.translate(
-              offset: const Offset(0, -2),
-              child: Icon(Icons.warning_amber_rounded, color: errCol, size: 24),
-            ),
-            const SizedBox(width: 10),
-            Flexible(
-              child: Text(
-                'Reset All Rules & Logs?',
-                style: GoogleFonts.newsreader(
-                  fontWeight: FontWeight.w600,
-                  fontSize: 20,
-                  height: 1.2,
-                  color: textMain,
-                ).copyWith(leadingDistribution: TextLeadingDistribution.even),
-              ),
-            ),
-          ],
-        ),
-        content: Text(
-          'This will permanently delete all configured schedule rules, managed applications, dormant vault rules, and temporary overrides from local device storage.',
-          style: GoogleFonts.plusJakartaSans(
-              fontSize: 13, height: 1.45, color: textMuted),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: Text('Cancel',
-                style: GoogleFonts.plusJakartaSans(
-                    color: textMuted, fontWeight: FontWeight.w600)),
-          ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: errCol,
-              foregroundColor: Colors.white,
-              shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(10)),
-            ),
-            onPressed: () async {
-              Navigator.of(ctx).pop();
-              await widget.repository.resetAllRules();
-              if (!context.mounted) return;
-              AppToast.show(
-                context,
-                message: 'All rules and schedules have been reset.',
-                type: AppToastType.warning,
-              );
-            },
-            child: Text('Reset All',
-                style: GoogleFonts.plusJakartaSans(
-                    fontWeight: FontWeight.w700)),
-          ),
-        ],
+      builder: (ctx) => AppConfirmationDialog(
+        title: 'Reset All?',
+        message:
+            'This permanently deletes:\n\n'
+            '\u2022 APPS\n'
+            '\u2022 SCHEDULES\n'
+            '\u2022 SAVED RULES\n'
+            '\u2022 OVERRIDES\n'
+            '\u2022 ACTIVITY\n'
+            '\u2022 DIGEST\n'
+            '\u2022 INSIGHTS\n\n'
+            'Settings return to their defaults. Android permissions and exported backups are not affected.',
+        icon: Icons.warning_amber_rounded,
+        destructive: true,
+        confirmLabel: 'Reset All',
+        onCancel: () => Navigator.of(ctx).pop(),
+        onConfirm: () async {
+          Navigator.of(ctx).pop();
+          setState(() => _isResetting = true);
+          _insightsRevision++;
+          try {
+            await AndroidNotificationPlatform.resetAllData();
+            themeModeNotifier.value = ThemeMode.system;
+            await widget.repository.resetAllData();
+            _updates.resetReminder();
+          } catch (error, stackTrace) {
+            debugPrint('Could not reset all data: $error\n$stackTrace');
+            if (!context.mounted) return;
+            AppToast.show(
+              context,
+              message: 'Reset could not finish. Some data may already be cleared. Please try again.',
+              type: AppToastType.warning,
+            );
+            return;
+          } finally {
+            if (mounted) {
+              await _checkStatus();
+              await _loadInsightsSettings();
+              if (mounted) setState(() => _isResetting = false);
+            }
+          }
+          if (!context.mounted) return;
+          AppToast.show(
+            context,
+            message: 'App data cleared and settings reset.',
+            type: AppToastType.warning,
+          );
+        },
       ),
     );
   }
@@ -327,69 +389,83 @@ class _SettingsScreenState extends State<SettingsScreen>
     final bg = isDark
         ? AppTheme.darkSurfaceContainerLow
         : AppTheme.lightSurfaceContainerLow;
-    final textMain =
-        isDark ? AppTheme.darkOnSurface : AppTheme.lightOnSurface;
-    final textMuted =
-        isDark ? AppTheme.darkOnSurfaceVariant : AppTheme.lightOnSurfaceVariant;
-    final primary =
-        isDark ? AppTheme.darkPrimary : AppTheme.lightPrimary;
-    final onPrimary =
-        isDark ? AppTheme.darkOnPrimary : AppTheme.lightOnPrimary;
+    final textMain = isDark ? AppTheme.darkOnSurface : AppTheme.lightOnSurface;
+    final textMuted = isDark
+        ? AppTheme.darkOnSurfaceVariant
+        : AppTheme.lightOnSurfaceVariant;
+    final primary = isDark ? AppTheme.darkPrimary : AppTheme.lightPrimary;
+    final onPrimary = isDark ? AppTheme.darkOnPrimary : AppTheme.lightOnPrimary;
 
     showModalBottomSheet(
       context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      constraints: bottomSheetConstraints(context),
       backgroundColor: bg,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
-      builder: (ctx) => Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Icon(Icons.verified_user_rounded, color: primary, size: 24),
-                const SizedBox(width: 10),
-                Text(
-                  'Local Privacy & Security Audit',
-                  style: GoogleFonts.newsreader(
-                      fontSize: 20,
-                      fontWeight: FontWeight.w600,
-                      color: textMain),
-                ),
-              ],
-            ),
-            const SizedBox(height: 14),
-            Text(
-              '• 0 external network packets transmitted (ZERO INTERNET permission).\n'
-              '• 0 notification title or body bytes inspected or cached.\n'
-              '• 100% on-device SQLite database stored locally in private storage.\n'
-              '• Deterministic evaluation of package keys and timestamps in < 0.1ms.\n'
-              '• Zero tracking SDKs, zero telemetry, zero analytics beacons.\n'
-              '• In-App updates handled strictly via official Google Play Core IPC.',
-              style: GoogleFonts.plusJakartaSans(
-                  fontSize: 13, height: 1.6, color: textMuted),
-            ),
-            const SizedBox(height: 20),
-            SizedBox(
-              width: double.infinity,
-              child: ElevatedButton(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: primary,
-                  foregroundColor: onPrimary,
-                  shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12)),
-                  padding: const EdgeInsets.symmetric(vertical: 14),
-                ),
-                onPressed: () => Navigator.of(ctx).pop(),
-                child: Text('Close Audit',
-                    style: GoogleFonts.plusJakartaSans(
-                        fontWeight: FontWeight.w700)),
+      builder: (ctx) => SafeArea(
+        top: false,
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Icon(Icons.verified_user_rounded, color: primary, size: 24),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      'Local Privacy & Security Audit',
+                      style: GoogleFonts.newsreader(
+                        fontSize: 20,
+                        fontWeight: FontWeight.w600,
+                        color: textMain,
+                      ),
+                    ),
+                  ),
+                ],
               ),
-            ),
-          ],
+              const SizedBox(height: 14),
+              Text(
+                '• 0 external network packets transmitted (ZERO INTERNET permission).\n'
+                '• 0 notification title or body bytes inspected or cached.\n'
+                '• 100% on-device SQLite database stored locally in private storage.\n'
+                '• Deterministic evaluation of package keys and timestamps in < 0.1ms.\n'
+                '• Zero tracking SDKs, zero telemetry, zero analytics beacons.\n'
+                '• In-App updates handled strictly via official Google Play Core IPC.',
+                style: GoogleFonts.plusJakartaSans(
+                  fontSize: 13,
+                  height: 1.6,
+                  color: textMuted,
+                ),
+              ),
+              const SizedBox(height: 20),
+              SizedBox(
+                width: double.infinity,
+                child: ElevatedButton(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: primary,
+                    foregroundColor: onPrimary,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                  ),
+                  onPressed: () => Navigator.of(ctx).pop(),
+                  child: Text(
+                    'Close Audit',
+                    style: GoogleFonts.plusJakartaSans(
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -410,90 +486,105 @@ class _SettingsScreenState extends State<SettingsScreen>
               : null,
           body: HeaderScrollTransition(
             child: LayoutBuilder(
-            builder: (context, constraints) {
-              final isTablet = constraints.maxWidth >= 600;
-              final twoColumns = constraints.maxWidth >= 900;
-              final p = _SettingsPalette.of(isDark: isDark, isTablet: isTablet);
+              builder: (context, constraints) {
+                final isTablet = constraints.maxWidth >= 600;
+                final twoColumns = constraints.maxWidth >= 900;
+                final p = _SettingsPalette.of(
+                  isDark: isDark,
+                  isTablet: isTablet,
+                );
 
-              if (!isTablet) {
-                return ListView(
-                  padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
-                  children: [
-                    _buildEngineSection(p),
-                    const SizedBox(height: 24),
-                    _buildBackupSection(p),
-                    const SizedBox(height: 24),
-                    _buildSavedRulesSection(p),
-                    const SizedBox(height: 24),
-                    _buildTriageSection(p),
-                    if (_digestSettings != null) ...[
+                if (!isTablet) {
+                  return ListView(
+                    padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
+                    children: [
+                      if (widget.updateController == null)
+                        AppUpdateNotice(controller: _updates),
+                      _buildWhatsNewEntry(p),
                       const SizedBox(height: 24),
-                      _buildDigestSection(p, _digestSettings!),
+                      _buildEngineSection(p),
+                      const SizedBox(height: 24),
+                      _buildBackupSection(p),
+                      const SizedBox(height: 24),
+                      _buildSavedRulesSection(p),
+                      const SizedBox(height: 24),
+                      _buildTriageSection(p),
+                      if (_digestSettings != null) ...[
+                        const SizedBox(height: 24),
+                        _buildDigestSection(p, _digestSettings!),
+                      ],
+                      const SizedBox(height: 24),
+                      _buildInsightsSection(p),
+                      const SizedBox(height: 24),
+                      _buildIntegritySection(p),
+                      const SizedBox(height: 24),
+                      _buildDangerZoneSection(p),
+                      const SizedBox(height: 24),
+                      _buildPhoneFooter(p),
                     ],
-                    const SizedBox(height: 24),
-                    _buildIntegritySection(p),
-                    const SizedBox(height: 24),
-                    _buildDangerZoneSection(p),
-                    const SizedBox(height: 24),
-                    _buildPhoneFooter(p),
+                  );
+                }
+
+                final left = <Widget>[
+                  _buildEngineSection(p),
+                  const SizedBox(height: 32),
+                  _buildTriageSection(p),
+                  if (_digestSettings != null) ...[
+                    const SizedBox(height: 32),
+                    _buildDigestSection(p, _digestSettings!),
+                  ],
+                  const SizedBox(height: 32),
+                  _buildInsightsSection(p),
+                  const SizedBox(height: 32),
+                  _buildDangerZoneSection(p),
+                ];
+                final right = <Widget>[
+                  _buildBackupSection(p),
+                  const SizedBox(height: 32),
+                  _buildSavedRulesSection(p),
+                  const SizedBox(height: 32),
+                  _buildIntegritySection(p),
+                  const SizedBox(height: 32),
+                  _buildDiagnosticsSection(p),
+                ];
+
+                return ListView(
+                  padding: const EdgeInsets.fromLTRB(32, 16, 32, 40),
+                  children: [
+                    if (widget.updateController == null)
+                      AppUpdateNotice(controller: _updates),
+                    _buildWhatsNewEntry(p),
+                    const SizedBox(height: 32),
+                    if (twoColumns)
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: left,
+                            ),
+                          ),
+                          const SizedBox(width: 24),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: right,
+                            ),
+                          ),
+                        ],
+                      )
+                    else ...[
+                      ...left,
+                      const SizedBox(height: 32),
+                      ...right,
+                    ],
+                    const SizedBox(height: 32),
+                    _buildVersionCard(p),
                   ],
                 );
-              }
-
-              final left = <Widget>[
-                _buildEngineSection(p),
-                const SizedBox(height: 32),
-                _buildTriageSection(p),
-                if (_digestSettings != null) ...[
-                  const SizedBox(height: 32),
-                  _buildDigestSection(p, _digestSettings!),
-                ],
-                const SizedBox(height: 32),
-                _buildDangerZoneSection(p),
-              ];
-              final right = <Widget>[
-                _buildBackupSection(p),
-                const SizedBox(height: 32),
-                _buildSavedRulesSection(p),
-                const SizedBox(height: 32),
-                _buildIntegritySection(p),
-                const SizedBox(height: 32),
-                _buildDiagnosticsSection(p),
-              ];
-
-              return ListView(
-                padding: const EdgeInsets.fromLTRB(32, 16, 32, 40),
-                children: [
-                  if (twoColumns)
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: left,
-                          ),
-                        ),
-                        const SizedBox(width: 24),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: right,
-                          ),
-                        ),
-                      ],
-                    )
-                  else ...[
-                    ...left,
-                    const SizedBox(height: 32),
-                    ...right,
-                  ],
-                  const SizedBox(height: 32),
-                  _buildVersionCard(p),
-                ],
-              );
-            },
-          ),
+              },
+            ),
           ),
         );
       },
@@ -503,6 +594,43 @@ class _SettingsScreenState extends State<SettingsScreen>
   // ---------------------------------------------------------------------------
   // Shared building blocks
   // ---------------------------------------------------------------------------
+  Widget _buildWhatsNewEntry(_SettingsPalette p) {
+    return Material(
+      color: p.card,
+      borderRadius: BorderRadius.circular(16),
+      child: InkWell(
+        key: const ValueKey('settings-whats-new'),
+        borderRadius: BorderRadius.circular(16),
+        onTap: _openWhatsNew,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+          child: Row(
+            children: [
+              _iconBox(
+                Icons.auto_awesome_outlined,
+                bg: p.secContainer,
+                fg: p.onSecContainer,
+                size: 40,
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text("What's new", style: _titleStyle(p)),
+                    const SizedBox(height: 2),
+                    Text(_versionLabel, style: _bodyStyle(p)),
+                  ],
+                ),
+              ),
+              Icon(Icons.chevron_right_rounded, color: p.textMuted),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   TextStyle _titleStyle(_SettingsPalette p, {Color? color, double? size}) =>
       GoogleFonts.plusJakartaSans(
         fontSize: size ?? (p.isTablet ? 15 : 15),
@@ -547,7 +675,11 @@ class _SettingsScreenState extends State<SettingsScreen>
     );
   }
 
-  BoxDecoration _cardDecoration(_SettingsPalette p, {Color? color, Color? border}) {
+  BoxDecoration _cardDecoration(
+    _SettingsPalette p, {
+    Color? color,
+    Color? border,
+  }) {
     final borderColor = border ?? p.cardBorder;
     return BoxDecoration(
       color: color ?? p.card,
@@ -580,14 +712,22 @@ class _SettingsScreenState extends State<SettingsScreen>
       decoration: BoxDecoration(
         color: bg,
         shape: circle ? BoxShape.circle : BoxShape.rectangle,
-        borderRadius: circle ? null : BorderRadius.circular(size >= 56 ? 16 : 12),
+        borderRadius: circle
+            ? null
+            : BorderRadius.circular(size >= 56 ? 16 : 12),
         border: border != null ? Border.all(color: border) : null,
       ),
       child: Icon(icon, size: iconSize, color: fg),
     );
   }
 
-  Widget _pill(String text, {required Color bg, required Color fg, Color? border, Color? dot}) {
+  Widget _pill(
+    String text, {
+    required Color bg,
+    required Color fg,
+    Color? border,
+    Color? dot,
+  }) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
       decoration: BoxDecoration(
@@ -620,8 +760,7 @@ class _SettingsScreenState extends State<SettingsScreen>
     );
   }
 
-  Widget _divider(_SettingsPalette p) =>
-      Container(height: 1, color: p.divider);
+  Widget _divider(_SettingsPalette p) => Container(height: 1, color: p.divider);
 
   // ---------------------------------------------------------------------------
   // Section: Engine & Background Services
@@ -649,7 +788,9 @@ class _SettingsScreenState extends State<SettingsScreen>
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 _iconBox(
-                  granted ? Icons.verified_user_outlined : Icons.gpp_maybe_outlined,
+                  granted
+                      ? Icons.verified_user_outlined
+                      : Icons.gpp_maybe_outlined,
                   bg: granted ? p.secContainer : p.errorContainer,
                   fg: granted ? p.secondary : p.error,
                   iconSize: 22,
@@ -662,10 +803,12 @@ class _SettingsScreenState extends State<SettingsScreen>
                       Row(
                         children: [
                           Expanded(
-                            child: Text(title,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: _titleStyle(p, size: 16)),
+                            child: Text(
+                              title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: _titleStyle(p, size: 16),
+                            ),
                           ),
                           const SizedBox(width: 8),
                           statusPill,
@@ -687,24 +830,37 @@ class _SettingsScreenState extends State<SettingsScreen>
                 borderRadius: BorderRadius.circular(12),
                 onTap: _openSettings,
                 child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 11,
+                  ),
                   decoration: BoxDecoration(
                     borderRadius: BorderRadius.circular(12),
-                    border: p.isDark ? Border.all(color: p.outlineVariant) : null,
+                    border: p.isDark
+                        ? Border.all(color: p.outlineVariant)
+                        : null,
                   ),
                   child: Row(
                     children: [
-                      Icon(Icons.settings_suggest_outlined,
-                          size: 19,
-                          color: p.isDark ? p.primaryContainer : p.primary),
+                      Icon(
+                        Icons.settings_suggest_outlined,
+                        size: 19,
+                        color: p.isDark ? p.primaryContainer : p.primary,
+                      ),
                       const SizedBox(width: 8),
                       Expanded(
-                        child: Text('Manage Notification Access',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: _titleStyle(p)),
+                        child: Text(
+                          'Manage Notification Access',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: _titleStyle(p),
+                        ),
                       ),
-                      Icon(Icons.chevron_right_rounded, size: 20, color: p.outline),
+                      Icon(
+                        Icons.chevron_right_rounded,
+                        size: 20,
+                        color: p.outline,
+                      ),
                     ],
                   ),
                 ),
@@ -791,14 +947,23 @@ class _SettingsScreenState extends State<SettingsScreen>
                       borderRadius: BorderRadius.circular(10),
                       onTap: _openSettings,
                       child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 9,
+                        ),
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Text('Manage Notification Access',
-                                style: _titleStyle(p, size: 13)),
+                            Text(
+                              'Manage Notification Access',
+                              style: _titleStyle(p, size: 13),
+                            ),
                             const SizedBox(width: 6),
-                            Icon(Icons.arrow_forward_rounded, size: 16, color: p.textMain),
+                            Icon(
+                              Icons.arrow_forward_rounded,
+                              size: 16,
+                              color: p.textMain,
+                            ),
                           ],
                         ),
                       ),
@@ -825,11 +990,7 @@ class _SettingsScreenState extends State<SettingsScreen>
         _sectionLabel(
           p,
           'Saved Rules',
-          trailing: _pill(
-            '${templates.length}',
-            bg: p.high,
-            fg: p.textMuted,
-          ),
+          trailing: _pill('${templates.length}', bg: p.high, fg: p.textMuted),
         ),
         Container(
           decoration: _cardDecoration(p),
@@ -901,7 +1062,11 @@ class _SettingsScreenState extends State<SettingsScreen>
                     ),
                     if (isDefault) ...[
                       const SizedBox(width: 6),
-                      _pill('DEFAULT', bg: p.secContainer, fg: p.onSecContainer),
+                      _pill(
+                        'DEFAULT',
+                        bg: p.secContainer,
+                        fg: p.onSecContainer,
+                      ),
                     ],
                   ],
                 ),
@@ -932,8 +1097,12 @@ class _SettingsScreenState extends State<SettingsScreen>
             IconButton(
               tooltip: 'Delete',
               style: iconButtonStyle,
-              icon: Icon(Icons.delete_outline_rounded, size: 20, color: p.error),
-              onPressed: () => _showDeleteTemplateDialog(template, p.isDark),
+              icon: Icon(
+                Icons.delete_outline_rounded,
+                size: 20,
+                color: p.error,
+              ),
+              onPressed: () => _showDeleteTemplateDialog(template),
             ),
           ],
         ],
@@ -952,52 +1121,20 @@ class _SettingsScreenState extends State<SettingsScreen>
     return '${days.length} days/wk';
   }
 
-  void _showDeleteTemplateDialog(RuleTemplate template, bool isDark) {
-    final bg = isDark
-        ? AppTheme.darkSurfaceContainerLow
-        : AppTheme.lightSurfaceContainerLow;
-    final textMain = isDark ? AppTheme.darkOnSurface : AppTheme.lightOnSurface;
-    final textMuted = isDark
-        ? AppTheme.darkOnSurfaceVariant
-        : AppTheme.lightOnSurfaceVariant;
-
+  void _showDeleteTemplateDialog(RuleTemplate template) {
     showDialog<void>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: bg,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-        title: Text(
-          'Delete Saved Rule?',
-          style: GoogleFonts.newsreader(
-              fontWeight: FontWeight.w600, fontSize: 20, color: textMain),
-        ),
-        content: Text(
-          '"${template.name}" will be removed from the Quick Load list. Schedules already applied to apps are not affected.',
-          style: GoogleFonts.plusJakartaSans(
-              fontSize: 13, height: 1.45, color: textMuted),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: Text('Cancel',
-                style: GoogleFonts.plusJakartaSans(
-                    color: textMuted, fontWeight: FontWeight.w600)),
-          ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppTheme.signalError,
-              foregroundColor: Colors.white,
-              shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(10)),
-            ),
-            onPressed: () async {
-              Navigator.of(ctx).pop();
-              await widget.repository.deleteRuleTemplate(template.id);
-            },
-            child: Text('Delete',
-                style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w700)),
-          ),
-        ],
+      builder: (ctx) => AppConfirmationDialog(
+        title: 'Delete Saved Rule?',
+        message:
+            '"${template.name}" will be removed from the Quick Load list. Schedules already applied to apps are not affected.',
+        confirmLabel: 'Delete',
+        destructive: true,
+        onCancel: () => Navigator.of(ctx).pop(),
+        onConfirm: () async {
+          Navigator.of(ctx).pop();
+          await widget.repository.deleteRuleTemplate(template.id);
+        },
       ),
     );
   }
@@ -1034,11 +1171,13 @@ class _SettingsScreenState extends State<SettingsScreen>
                 : p.primary.withValues(alpha: 0.2),
             iconFg: p.isDark ? p.primaryContainer : p.primary,
             title: 'Export Rules',
-            chip: _pill('Save JSON',
-                bg: p.high,
-                fg: p.textMuted,
-                border: p.outlineVariant.withValues(alpha: 0.5),
-                dot: p.isDark ? p.primaryContainer : p.primary),
+            chip: _pill(
+              'Save JSON',
+              bg: p.high,
+              fg: p.textMuted,
+              border: p.outlineVariant.withValues(alpha: 0.5),
+              dot: p.isDark ? p.primaryContainer : p.primary,
+            ),
             onTap: _exportBackup,
           );
     final importCard = p.isTablet
@@ -1064,11 +1203,13 @@ class _SettingsScreenState extends State<SettingsScreen>
             iconBorder: p.secondary.withValues(alpha: 0.2),
             iconFg: p.secondary,
             title: 'Import Rules',
-            chip: _pill('Restore',
-                bg: p.secContainer,
-                fg: p.onSecContainer,
-                border: p.secondary.withValues(alpha: 0.2),
-                dot: p.secondary),
+            chip: _pill(
+              'Restore',
+              bg: p.secContainer,
+              fg: p.onSecContainer,
+              border: p.secondary.withValues(alpha: 0.2),
+              dot: p.secondary,
+            ),
             onTap: _importBackupFile,
           );
 
@@ -1091,20 +1232,20 @@ class _SettingsScreenState extends State<SettingsScreen>
           color: Colors.transparent,
           child: InkWell(
             key: const ValueKey('settings-dormant-vault'),
-            onTap: () => showDormantVaultSheet(
-              context,
-              repository: widget.repository,
-            ),
+            onTap: () =>
+                showDormantVaultSheet(context, repository: widget.repository),
             borderRadius: BorderRadius.circular(16),
             child: Ink(
               padding: EdgeInsets.all(p.isTablet ? 20 : 14),
               decoration: _cardDecoration(p),
               child: Row(
                 children: [
-                  _iconBox(Icons.inventory_2_outlined,
-                      bg: p.isTablet ? p.inner : p.lowest,
-                      fg: p.isDark ? p.primaryContainer : p.primary,
-                      circle: p.isTablet),
+                  _iconBox(
+                    Icons.inventory_2_outlined,
+                    bg: p.isTablet ? p.inner : p.lowest,
+                    fg: p.isDark ? p.primaryContainer : p.primary,
+                    circle: p.isTablet,
+                  ),
                   const SizedBox(width: 12),
                   Expanded(
                     child: Column(
@@ -1113,12 +1254,17 @@ class _SettingsScreenState extends State<SettingsScreen>
                         Row(
                           children: [
                             Flexible(
-                              child: Text('Dormant Vault',
-                                  style: _titleStyle(p, size: 14)),
+                              child: Text(
+                                'Dormant Vault',
+                                style: _titleStyle(p, size: 14),
+                              ),
                             ),
                             const SizedBox(width: 6),
-                            _pill('$dormantCount ${dormantCount == 1 ? 'APP' : 'APPS'}',
-                                bg: p.high, fg: p.textMuted),
+                            _pill(
+                              '$dormantCount ${dormantCount == 1 ? 'APP' : 'APPS'}',
+                              bg: p.high,
+                              fg: p.textMuted,
+                            ),
                           ],
                         ),
                         const SizedBox(height: 2),
@@ -1169,16 +1315,20 @@ class _SettingsScreenState extends State<SettingsScreen>
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              _iconBox(icon,
-                  bg: iconBg,
-                  fg: iconFg,
-                  size: 64,
-                  iconSize: 30,
-                  border: iconBorder),
+              _iconBox(
+                icon,
+                bg: iconBg,
+                fg: iconFg,
+                size: 64,
+                iconSize: 30,
+                border: iconBorder,
+              ),
               const SizedBox(height: 12),
-              Text(title,
-                  textAlign: TextAlign.center,
-                  style: _titleStyle(p, size: 15.5)),
+              Text(
+                title,
+                textAlign: TextAlign.center,
+                style: _titleStyle(p, size: 15.5),
+              ),
               const SizedBox(height: 6),
               chip,
             ],
@@ -1220,8 +1370,14 @@ class _SettingsScreenState extends State<SettingsScreen>
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    _iconBox(icon,
-                        bg: iconBg, fg: iconFg, size: 48, iconSize: 28, circle: true),
+                    _iconBox(
+                      icon,
+                      bg: iconBg,
+                      fg: iconFg,
+                      size: 48,
+                      iconSize: 28,
+                      circle: true,
+                    ),
                     const Spacer(),
                     chip,
                   ],
@@ -1267,7 +1423,9 @@ class _SettingsScreenState extends State<SettingsScreen>
         key: const ValueKey('toggle-unmanaged'),
         icon: p.isTablet ? Icons.layers_outlined : Icons.tune_rounded,
         iconBg: p.isTablet ? p.inner : p.lowest,
-        iconFg: p.isTablet ? p.textMain : (p.isDark ? p.primaryContainer : p.primary),
+        iconFg: p.isTablet
+            ? p.textMain
+            : (p.isDark ? p.primaryContainer : p.primary),
         title: 'Keep Unmanaged Apps Untouched',
         description: p.isTablet
             ? 'Incoming notifications from applications without an explicit filter pass through directly to Android system trays with pristine original timestamps and sounds.'
@@ -1280,7 +1438,9 @@ class _SettingsScreenState extends State<SettingsScreen>
         key: const ValueKey('toggle-24h'),
         icon: Icons.schedule_rounded,
         iconBg: p.isTablet ? p.inner : p.lowest,
-        iconFg: p.isTablet ? p.textMain : (p.isDark ? p.primaryContainer : p.primary),
+        iconFg: p.isTablet
+            ? p.textMain
+            : (p.isDark ? p.primaryContainer : p.primary),
         title: '24-Hour Time Format',
         description: repo.use24HourFormat
             ? 'Displaying rules in 24h format (e.g. 14:30).'
@@ -1331,7 +1491,9 @@ class _SettingsScreenState extends State<SettingsScreen>
   // Section: Catch-up Digest
   // ---------------------------------------------------------------------------
   Widget _buildDigestSection(
-      _SettingsPalette p, DigestNotificationSettings digest) {
+    _SettingsPalette p,
+    DigestNotificationSettings digest,
+  ) {
     final needsPermission = digest.enabled && !digest.permissionGranted;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1355,10 +1517,12 @@ class _SettingsScreenState extends State<SettingsScreen>
                 badge: !digest.enabled
                     ? null
                     : digest.permissionGranted
-                        ? _pill('ALLOWED',
-                            bg: p.secContainer, fg: p.onSecContainer)
-                        : _pill('NEEDS PERMISSION',
-                            bg: p.errorContainer, fg: p.error),
+                    ? _pill('ALLOWED', bg: p.secContainer, fg: p.onSecContainer)
+                    : _pill(
+                        'NEEDS PERMISSION',
+                        bg: p.errorContainer,
+                        fg: p.error,
+                      ),
                 description:
                     'Silenced notifications return after a schedule ends, '
                     'with one Notiflow summary instead of a burst of alerts.',
@@ -1379,22 +1543,90 @@ class _SettingsScreenState extends State<SettingsScreen>
                       padding: const EdgeInsets.symmetric(vertical: 4),
                       child: Row(
                         children: [
-                          Icon(Icons.notifications_none_rounded,
-                              size: 19, color: p.primary),
+                          Icon(
+                            Icons.notifications_none_rounded,
+                            size: 19,
+                            color: p.primary,
+                          ),
                           const SizedBox(width: 8),
                           Expanded(
-                            child: Text('Allow Notiflow Notifications',
-                                style: _titleStyle(p,
-                                    size: 14, color: p.primary)),
+                            child: Text(
+                              'Allow Notiflow Notifications',
+                              style: _titleStyle(p, size: 14, color: p.primary),
+                            ),
                           ),
-                          Icon(Icons.chevron_right_rounded,
-                              size: 18, color: p.primary),
+                          Icon(
+                            Icons.chevron_right_rounded,
+                            size: 18,
+                            color: p.primary,
+                          ),
                         ],
                       ),
                     ),
                   ),
                 ),
               ],
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildInsightsSection(_SettingsPalette p) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _sectionLabel(p, 'Weekly Insights'),
+        Container(
+          padding: EdgeInsets.all(p.isTablet ? 20 : 16),
+          decoration: _cardDecoration(p),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (_insightsEnabled != null)
+                AbsorbPointer(
+                  absorbing: _insightsBusy,
+                  child: Opacity(
+                    opacity: _insightsBusy ? 0.6 : 1,
+                    child: _buildToggleRow(
+                      p,
+                      key: const ValueKey('insights-collection'),
+                      icon: Icons.insights_rounded,
+                      iconBg: p.isTablet ? p.inner : p.lowest,
+                      iconFg: p.isTablet ? p.textMain : p.primary,
+                      title: 'Collect Insights',
+                      description: 'Keep on-device app counts. Paused periods are incomplete.',
+                      value: _insightsEnabled!,
+                      onChanged: _setInsightsEnabled,
+                    ),
+                  ),
+                )
+              else if (_insightsLoadFailed)
+                TextButton(
+                  onPressed: _loadInsightsSettings,
+                  child: const Text(
+                    'Unable to load Insights settings. Try again',
+                  ),
+                )
+              else
+                Text('Loading Insights settings…', style: _bodyStyle(p)),
+              const SizedBox(height: 16),
+              _divider(p),
+              const SizedBox(height: 8),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  key: const ValueKey('clear-insights'),
+                  onPressed: _insightsBusy ? null : _clearInsights,
+                  icon: const Icon(Icons.delete_outline),
+                  label: const Text('Clear Insights data'),
+                ),
+              ),
+              Text(
+                'Counts stay on this device for 30 days and are included in backups only if selected. Clearing Activity does not remove them.',
+                style: _bodyStyle(p),
+              ),
             ],
           ),
         ),
@@ -1416,8 +1648,9 @@ class _SettingsScreenState extends State<SettingsScreen>
   }) {
     return Row(
       key: key,
-      crossAxisAlignment:
-          p.isTablet ? CrossAxisAlignment.start : CrossAxisAlignment.center,
+      crossAxisAlignment: p.isTablet
+          ? CrossAxisAlignment.start
+          : CrossAxisAlignment.center,
       children: [
         _iconBox(icon, bg: iconBg, fg: iconFg, circle: p.isTablet),
         const SizedBox(width: 14),
@@ -1432,7 +1665,10 @@ class _SettingsScreenState extends State<SettingsScreen>
                   spacing: 8,
                   runSpacing: 4,
                   crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [Text(title, style: _titleStyle(p)), badge],
+                  children: [
+                    Text(title, style: _titleStyle(p)),
+                    badge,
+                  ],
                 ),
               const SizedBox(height: 3),
               Text(description, style: _bodyStyle(p)),
@@ -1467,8 +1703,10 @@ class _SettingsScreenState extends State<SettingsScreen>
               Icon(Icons.shield_outlined, size: 19, color: p.primary),
               const SizedBox(width: 8),
               Expanded(
-                child: Text('View Security & Privacy Audit Report',
-                    style: _titleStyle(p, size: 14, color: p.primary)),
+                child: Text(
+                  'View Security & Privacy Audit Report',
+                  style: _titleStyle(p, size: 14, color: p.primary),
+                ),
               ),
               Icon(Icons.chevron_right_rounded, size: 18, color: p.primary),
             ],
@@ -1486,8 +1724,9 @@ class _SettingsScreenState extends State<SettingsScreen>
       required String body,
     }) {
       return Row(
-        crossAxisAlignment:
-            p.isTablet ? CrossAxisAlignment.center : CrossAxisAlignment.start,
+        crossAxisAlignment: p.isTablet
+            ? CrossAxisAlignment.center
+            : CrossAxisAlignment.start,
         children: [
           _iconBox(icon, bg: iconBg, fg: iconFg, circle: p.isTablet),
           const SizedBox(width: 14),
@@ -1498,15 +1737,14 @@ class _SettingsScreenState extends State<SettingsScreen>
                 Row(
                   children: [
                     Expanded(
-                      child: Text(title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: _titleStyle(p)),
+                      child: Text(
+                        title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: _titleStyle(p),
+                      ),
                     ),
-                    if (pill != null) ...[
-                      const SizedBox(width: 8),
-                      pill,
-                    ],
+                    if (pill != null) ...[const SizedBox(width: 8), pill],
                   ],
                 ),
                 const SizedBox(height: 3),
@@ -1516,22 +1754,34 @@ class _SettingsScreenState extends State<SettingsScreen>
           ),
           if (p.isTablet) ...[
             const SizedBox(width: 12),
-            Icon(Icons.check_circle_outline_rounded, size: 22, color: p.secondary),
+            Icon(
+              Icons.check_circle_outline_rounded,
+              size: 22,
+              color: p.secondary,
+            ),
           ],
         ],
       );
     }
 
     final storage = item(
-      icon: p.isTablet ? Icons.enhanced_encryption_outlined : Icons.lock_outline_rounded,
+      icon: p.isTablet
+          ? Icons.enhanced_encryption_outlined
+          : Icons.lock_outline_rounded,
       iconBg: p.isTablet ? p.tertiaryFixed : p.primaryFixed,
       iconFg: p.isTablet ? p.tertiary : p.primary,
       title: p.isTablet ? 'Encrypted Local Storage' : 'Encrypted Locally',
-      pill: _pill('AES-256', bg: p.isTablet ? p.inner : p.high, fg: p.textMuted),
+      pill: _pill(
+        'AES-256',
+        bg: p.isTablet ? p.inner : p.high,
+        fg: p.textMuted,
+      ),
       body: 'Zero cloud accounts · 24 KB local database',
     );
     final telemetry = item(
-      icon: p.isTablet ? Icons.signal_wifi_off_outlined : Icons.wifi_off_rounded,
+      icon: p.isTablet
+          ? Icons.signal_wifi_off_outlined
+          : Icons.wifi_off_rounded,
       iconBg: p.isTablet ? p.secContainer : p.tertiaryFixed,
       iconFg: p.isTablet ? p.onSecContainer : p.tertiary,
       title: 'Zero Telemetry Guarantee',
@@ -1614,13 +1864,18 @@ class _SettingsScreenState extends State<SettingsScreen>
   Widget _buildDiagnosticsSection(_SettingsPalette p) {
     final ruleCount = widget.repository.schedules.length;
     final metrics = [
-      (Icons.speed_rounded, 'Interception', '< 0.1 ms', 'Real-time kernel hook'),
+      (
+        Icons.speed_rounded,
+        'Interception',
+        '< 0.1 ms',
+        'Real-time kernel hook',
+      ),
       (Icons.memory_rounded, 'Memory', '14.2 MB', 'Zero background leak'),
       (
         Icons.notifications_paused_outlined,
         'Active Rules',
         '$ruleCount ${ruleCount == 1 ? 'rule' : 'rules'}',
-        'Enforced on-device'
+        'Enforced on-device',
       ),
     ];
 
@@ -1665,16 +1920,22 @@ class _SettingsScreenState extends State<SettingsScreen>
                           ],
                         ),
                         const SizedBox(height: 8),
-                        Text(metrics[i].$3,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: _titleStyle(p, size: 17)),
+                        Text(
+                          metrics[i].$3,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: _titleStyle(p, size: 17),
+                        ),
                         const SizedBox(height: 2),
-                        Text(metrics[i].$4,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: GoogleFonts.plusJakartaSans(
-                                fontSize: 10.5, color: p.textMuted)),
+                        Text(
+                          metrics[i].$4,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: GoogleFonts.plusJakartaSans(
+                            fontSize: 10.5,
+                            color: p.textMuted,
+                          ),
+                        ),
                       ],
                     ),
                   ),
@@ -1697,10 +1958,12 @@ class _SettingsScreenState extends State<SettingsScreen>
       child: InkWell(
         key: const ValueKey('settings-reset'),
         borderRadius: BorderRadius.circular(12),
-        onTap: () => _showResetDialog(context, p.isDark),
+        onTap: _isResetting ? null : () => _showResetDialog(context),
         child: Container(
           padding: EdgeInsets.symmetric(
-              horizontal: 16, vertical: p.isTablet ? 10 : 12),
+            horizontal: 16,
+            vertical: p.isTablet ? 10 : 12,
+          ),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(12),
             border: p.isDark
@@ -1711,12 +1974,19 @@ class _SettingsScreenState extends State<SettingsScreen>
             mainAxisSize: p.isTablet ? MainAxisSize.min : MainAxisSize.max,
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(p.isTablet ? Icons.warning_amber_rounded : Icons.delete_sweep_outlined,
-                  size: p.isTablet ? 18 : 20, color: p.error),
+              Icon(
+                p.isTablet
+                    ? Icons.warning_amber_rounded
+                    : Icons.delete_sweep_outlined,
+                size: p.isTablet ? 18 : 20,
+                color: p.error,
+              ),
               const SizedBox(width: 8),
               Flexible(
-                child: Text('Reset All Rules & Logs',
-                    style: _titleStyle(p, size: 14, color: p.error)),
+                child: Text(
+                  'Reset All',
+                  style: _titleStyle(p, size: 14, color: p.error),
+                ),
               ),
             ],
           ),
@@ -1725,27 +1995,30 @@ class _SettingsScreenState extends State<SettingsScreen>
     );
 
     final header = Row(
-      crossAxisAlignment:
-          p.isTablet ? CrossAxisAlignment.center : CrossAxisAlignment.start,
+      crossAxisAlignment: p.isTablet
+          ? CrossAxisAlignment.center
+          : CrossAxisAlignment.start,
       children: [
-        _iconBox(Icons.delete_forever_outlined,
-            bg: p.errorContainer,
-            fg: p.error,
-            size: p.isTablet ? 44 : 40,
-            iconSize: p.isTablet ? 22 : 20,
-            circle: p.isTablet),
+        _iconBox(
+          Icons.delete_forever_outlined,
+          bg: p.errorContainer,
+          fg: p.error,
+          size: p.isTablet ? 44 : 40,
+          iconSize: p.isTablet ? 22 : 20,
+          circle: p.isTablet,
+        ),
         const SizedBox(width: 14),
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('Reset All Rules & Logs',
-                  style: _titleStyle(p, color: p.isTablet ? p.textMain : p.error)),
+              Text(
+                'Reset All',
+                style: _titleStyle(p, color: p.isTablet ? p.textMain : p.error),
+              ),
               const SizedBox(height: 3),
               Text(
-                p.isTablet
-                    ? 'Purges all local dispatch rules, execution history, and cached stats.'
-                    : 'Wipe all managed apps, schedules, and local history permanently.',
+                'Delete all app data and restore settings to their defaults.',
                 style: _bodyStyle(p),
               ),
             ],
@@ -1762,8 +2035,9 @@ class _SettingsScreenState extends State<SettingsScreen>
         border: p.isDark ? p.error.withValues(alpha: 0.2) : null,
       ),
       child: Column(
-        crossAxisAlignment:
-            p.isTablet ? CrossAxisAlignment.start : CrossAxisAlignment.stretch,
+        crossAxisAlignment: p.isTablet
+            ? CrossAxisAlignment.start
+            : CrossAxisAlignment.stretch,
         children: [
           header,
           const SizedBox(height: 14),
@@ -1813,7 +2087,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                   ),
                   const SizedBox(width: 6),
                   Text(
-                    _isCheckingUpdate ? 'Checking for updates…' : _versionLabel,
+                    _versionLabel,
                     style: GoogleFonts.plusJakartaSans(
                       fontSize: 13,
                       fontWeight: FontWeight.w600,
@@ -1821,9 +2095,20 @@ class _SettingsScreenState extends State<SettingsScreen>
                     ),
                   ),
                   const SizedBox(width: 4),
-                  Icon(Icons.sync_rounded, size: 14, color: p.outline),
                 ],
               ),
+              Text(
+                _updates.status == AppUpdateStatus.unavailable
+                    ? 'Check for updates'
+                    : _updates.actionLabel,
+                style: Theme.of(context).textTheme.labelLarge,
+              ),
+              if (_updates.needsStore &&
+                  _updates.status == AppUpdateStatus.unavailable)
+                TextButton(
+                  onPressed: _isCheckingUpdate ? null : _updates.act,
+                  child: const Text('Open Google Play'),
+                ),
               const SizedBox(height: 4),
               Text(
                 '100% On-Device · Zero Telemetry · Offline Engine',
@@ -1846,8 +2131,13 @@ class _SettingsScreenState extends State<SettingsScreen>
   // Footer: tablet version card
   // ---------------------------------------------------------------------------
   Widget _buildVersionCard(_SettingsPalette p) {
-    Widget action(String label, IconData icon, VoidCallback? onTap,
-        {bool filled = false, Key? key}) {
+    Widget action(
+      String label,
+      IconData icon,
+      VoidCallback? onTap, {
+      bool filled = false,
+      Key? key,
+    }) {
       return Material(
         color: filled ? p.primary : p.inner,
         borderRadius: BorderRadius.circular(10),
@@ -1862,9 +2152,14 @@ class _SettingsScreenState extends State<SettingsScreen>
               children: [
                 Icon(icon, size: 16, color: filled ? p.onPrimary : p.textMain),
                 const SizedBox(width: 6),
-                Text(label,
-                    style: _titleStyle(p,
-                        size: 13, color: filled ? p.onPrimary : p.textMain)),
+                Text(
+                  label,
+                  style: _titleStyle(
+                    p,
+                    size: 13,
+                    color: filled ? p.onPrimary : p.textMain,
+                  ),
+                ),
               ],
             ),
           ),
@@ -1873,10 +2168,30 @@ class _SettingsScreenState extends State<SettingsScreen>
     }
 
     final badges = [
-      (Icons.cloud_off_rounded, 'Zero Telemetry', '0.00 KB Egress', 'Guaranteed offline runtime'),
-      (Icons.key_rounded, 'AES-256 Vault', 'Hardware Keystore', 'Secure enclave sealed'),
-      (Icons.storage_rounded, 'Private Store', 'Isolated Sandbox', 'On-device app storage'),
-      (Icons.android_rounded, 'Android 14+', 'API 34 Compatible', 'Target SDK 34 validated'),
+      (
+        Icons.cloud_off_rounded,
+        'Zero Telemetry',
+        '0.00 KB Egress',
+        'Guaranteed offline runtime',
+      ),
+      (
+        Icons.key_rounded,
+        'AES-256 Vault',
+        'Hardware Keystore',
+        'Secure enclave sealed',
+      ),
+      (
+        Icons.storage_rounded,
+        'Private Store',
+        'Isolated Sandbox',
+        'On-device app storage',
+      ),
+      (
+        Icons.android_rounded,
+        'Android 14+',
+        'API 34 Compatible',
+        'Target SDK 34 validated',
+      ),
     ];
 
     return Container(
@@ -1898,12 +2213,14 @@ class _SettingsScreenState extends State<SettingsScreen>
               Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  _iconBox(Icons.verified_user_outlined,
-                      bg: p.secContainer,
-                      fg: p.onSecContainer,
-                      size: 48,
-                      iconSize: 24,
-                      circle: true),
+                  _iconBox(
+                    Icons.verified_user_outlined,
+                    bg: p.secContainer,
+                    fg: p.onSecContainer,
+                    size: 48,
+                    iconSize: 24,
+                    circle: true,
+                  ),
                   const SizedBox(width: 14),
                   Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -1932,7 +2249,9 @@ class _SettingsScreenState extends State<SettingsScreen>
                             ? _versionError ?? 'Loading build information...'
                             : 'Build ${_installedVersion!.buildNumber} (Release Channel) · 100% On-Device Protocol · Privacy First',
                         style: GoogleFonts.plusJakartaSans(
-                            fontSize: 11.5, color: p.textMuted),
+                          fontSize: 11.5,
+                          color: p.textMuted,
+                        ),
                       ),
                     ],
                   ),
@@ -1943,12 +2262,21 @@ class _SettingsScreenState extends State<SettingsScreen>
                 runSpacing: 8,
                 children: [
                   action(
-                    _isCheckingUpdate ? 'Checking...' : 'Check Updates',
+                    _updates.status == AppUpdateStatus.unavailable
+                        ? 'Check for updates'
+                        : _updates.actionLabel,
                     Icons.sync_rounded,
                     _isCheckingUpdate ? null : _handleCheckForUpdate,
                     filled: true,
                     key: const ValueKey('settings-check-updates'),
                   ),
+                  if (_updates.needsStore &&
+                      _updates.status == AppUpdateStatus.unavailable)
+                    action(
+                      'Open Google Play',
+                      Icons.shop_outlined,
+                      _isCheckingUpdate ? null : _updates.act,
+                    ),
                   action(
                     'Licenses',
                     Icons.description_outlined,
@@ -1988,21 +2316,32 @@ class _SettingsScreenState extends State<SettingsScreen>
                       child: Row(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Icon(b.$1, size: 18, color: p.isDark ? p.primaryContainer : p.primary),
+                          Icon(
+                            b.$1,
+                            size: 18,
+                            color: p.isDark ? p.primaryContainer : p.primary,
+                          ),
                           const SizedBox(width: 10),
                           Expanded(
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(b.$2, style: _titleStyle(p, size: 13)),
-                                Text(b.$3,
-                                    style: GoogleFonts.plusJakartaSans(
-                                        fontSize: 11,
-                                        fontWeight: FontWeight.w600,
-                                        color: p.secondary)),
-                                Text(b.$4,
-                                    style: GoogleFonts.plusJakartaSans(
-                                        fontSize: 10.5, color: p.textMuted)),
+                                Text(
+                                  b.$3,
+                                  style: GoogleFonts.plusJakartaSans(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w600,
+                                    color: p.secondary,
+                                  ),
+                                ),
+                                Text(
+                                  b.$4,
+                                  style: GoogleFonts.plusJakartaSans(
+                                    fontSize: 10.5,
+                                    color: p.textMuted,
+                                  ),
+                                ),
                               ],
                             ),
                           ),
@@ -2021,16 +2360,23 @@ class _SettingsScreenState extends State<SettingsScreen>
             children: [
               Text(
                 'Crafted for Mindful Focus · Zero Cloud Tracking · All rights reserved © 2026',
-                style: GoogleFonts.plusJakartaSans(fontSize: 11, color: p.outline),
+                style: GoogleFonts.plusJakartaSans(
+                  fontSize: 11,
+                  color: p.outline,
+                ),
               ),
               Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Icon(Icons.lock_outline_rounded, size: 13, color: p.outline),
                   const SizedBox(width: 4),
-                  Text('End-to-End Local',
-                      style: GoogleFonts.plusJakartaSans(
-                          fontSize: 11, color: p.outline)),
+                  Text(
+                    'End-to-End Local',
+                    style: GoogleFonts.plusJakartaSans(
+                      fontSize: 11,
+                      color: p.outline,
+                    ),
+                  ),
                 ],
               ),
             ],
@@ -2132,7 +2478,8 @@ class _SettingsPalette {
         tertiaryFixed: const Color(0xFFE1E6C2),
         error: AppTheme.lightError,
         errorContainer: const Color(0xFFFFDAD6),
-        dangerCard: const Color(0xFFFFDAD6).withValues(alpha: isTablet ? 0.3 : 0.4),
+        dangerCard: const Color(0xFFFFDAD6)
+            .withValues(alpha: isTablet ? 0.3 : 0.4),
       );
     }
     if (isTablet) {

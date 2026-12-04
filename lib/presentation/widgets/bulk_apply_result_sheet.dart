@@ -7,6 +7,8 @@ import '../../domain/models/bulk_apply.dart';
 import '../../domain/models/schedule_rule.dart';
 import '../theme/app_theme.dart';
 import 'app_toast.dart';
+import 'app_dialog.dart';
+import 'bottom_sheet_constraints.dart';
 
 /// Shows what an Apply Rules batch added, with per-rule ×, per-app × and
 /// Undo all. Every removal touches only schedules this batch created.
@@ -20,7 +22,7 @@ Future<void> showBulkApplyResultSheet(
     useRootNavigator: true,
     isScrollControlled: true,
     backgroundColor: Colors.transparent,
-    constraints: const BoxConstraints(maxWidth: 560),
+    constraints: bottomSheetConstraints(context, maxWidth: 560),
     builder: (_) => BulkApplyResultSheet(result: result, repository: repository),
   );
 }
@@ -72,61 +74,16 @@ class _BulkApplyResultSheetState extends State<BulkApplyResultSheet> {
   }
 
   Future<bool> _confirm(String title, String body, String action) async {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final textMain = isDark ? AppTheme.darkOnSurface : AppTheme.lightOnSurface;
-    final textMuted = isDark
-        ? AppTheme.darkOnSurfaceVariant
-        : AppTheme.lightOnSurfaceVariant;
     final ok = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: isDark
-            ? AppTheme.darkSurfaceContainerLow
-            : AppTheme.lightSurfaceContainerLow,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-        title: Text(
-          title,
-          style: GoogleFonts.newsreader(
-            fontWeight: FontWeight.w600,
-            fontSize: 20,
-            color: textMain,
-          ),
-        ),
-        content: Text(
-          body,
-          style: GoogleFonts.plusJakartaSans(
-            fontSize: 13,
-            height: 1.45,
-            color: textMuted,
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: Text(
-              'Cancel',
-              style: GoogleFonts.plusJakartaSans(
-                color: textMuted,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ),
-          ElevatedButton(
-            key: const ValueKey('bulk-result-confirm'),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppTheme.signalError,
-              foregroundColor: Colors.white,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(10),
-              ),
-            ),
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: Text(
-              action,
-              style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w700),
-            ),
-          ),
-        ],
+      builder: (ctx) => AppConfirmationDialog(
+        title: title,
+        message: body,
+        confirmLabel: action,
+        confirmKey: const ValueKey('bulk-result-confirm'),
+        destructive: true,
+        onCancel: () => Navigator.of(ctx).pop(false),
+        onConfirm: () => Navigator.of(ctx).pop(true),
       ),
     );
     return ok == true;

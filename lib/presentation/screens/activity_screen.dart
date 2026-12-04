@@ -1,7 +1,9 @@
 import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:google_fonts/google_fonts.dart';
+
 import '../../data/repositories/schedule_repository.dart';
 import '../../data/services/installed_apps_cache.dart';
 import '../../domain/engine/activity_grouping.dart';
@@ -12,6 +14,7 @@ import '../theme/app_theme.dart';
 import '../widgets/stitch_header.dart';
 import '../widgets/app_toast.dart';
 import '../widgets/animated_fab_label.dart';
+import '../widgets/bottom_sheet_constraints.dart';
 import 'add_apps_screen.dart';
 
 /// Activity Screen (Audit Trail) adhering strictly to Botanical Sanctuary / Nocturne design:
@@ -67,7 +70,9 @@ class ActivityScreenState extends State<ActivityScreen>
     WidgetsBinding.instance.removeObserver(this);
     widget.repository.removeListener(_onRepositoryChanged);
     _appsCache.removeListener(_onAppsCacheChanged);
-    AndroidNotificationPlatform.removeActivityUpdatedListener(_loadNativeEvents);
+    AndroidNotificationPlatform.removeActivityUpdatedListener(
+      _loadNativeEvents,
+    );
     super.dispose();
   }
 
@@ -92,6 +97,12 @@ class ActivityScreenState extends State<ActivityScreen>
   void showDigest() {
     if (!mounted) return;
     setState(() => _selectedFilter = 'digest');
+    _loadNativeEvents();
+  }
+
+  void showHistory() {
+    if (!mounted) return;
+    setState(() => _selectedFilter = 'history');
     _loadNativeEvents();
   }
 
@@ -131,8 +142,18 @@ class ActivityScreenState extends State<ActivityScreen>
   /// Formats as "12 Sept, 11:40 PM" (or "12 Sept, 23:40" in 24-hour mode).
   String _formatShortTime(DateTime dt) {
     const months = [
-      'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-      'Jul', 'Aug', 'Sept', 'Oct', 'Nov', 'Dec'
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'May',
+      'Jun',
+      'Jul',
+      'Aug',
+      'Sept',
+      'Oct',
+      'Nov',
+      'Dec',
     ];
     return '${dt.day} ${months[dt.month - 1]}, ${_formatClock(dt)}';
   }
@@ -148,7 +169,8 @@ class ActivityScreenState extends State<ActivityScreen>
 
   /// "12 Sept, 9:00 AM – 5:00 PM", or both dates when the window crosses midnight.
   String _formatWindowRange(DateTime start, DateTime end) {
-    final sameDay = start.year == end.year &&
+    final sameDay =
+        start.year == end.year &&
         start.month == end.month &&
         start.day == end.day;
     return sameDay
@@ -169,7 +191,7 @@ class ActivityScreenState extends State<ActivityScreen>
       'Sep',
       'Oct',
       'Nov',
-      'Dec'
+      'Dec',
     ];
     final hour12 = dt.hour % 12 == 0 ? 12 : dt.hour % 12;
     final period = dt.hour >= 12 ? 'PM' : 'AM';
@@ -218,17 +240,26 @@ class ActivityScreenState extends State<ActivityScreen>
       final managedApp = appsByPkg[pkg];
       final installedApp = _appsCache.appFor(pkg);
       final rawAppName = (raw['appName'] as String?)?.trim() ?? '';
-      final displayName = managedApp?.displayName ??
-          installedApp?.displayName ??
-          (rawAppName.isNotEmpty ? rawAppName : pkg);
+      final displayName =
+          [managedApp?.displayName, installedApp?.displayName, rawAppName]
+              .map((name) => name?.trim() ?? '')
+              .firstWhere(
+                (name) => name.isNotEmpty && name != pkg,
+                orElse: () => 'App name unavailable',
+              );
       final iconBytes = _appsCache.iconFor(pkg) ?? managedApp?.iconBytes;
 
       final tsMs = (raw['timestampMs'] as num?)?.toInt() ?? 0;
       final dt = DateTime.fromMillisecondsSinceEpoch(tsMs);
 
       final isBlocked = raw['isBlocked'] as bool? ?? false;
-      final reason = (raw['reason'] as String?)?.trim() ??
+      final storedReason =
+          (raw['reason'] as String?)?.trim() ??
           (isBlocked ? 'Silenced while app was muted' : 'Allowed by schedule');
+      final reason =
+          storedReason == 'Recorded for history; no app-specific rules'
+          ? 'Recorded for history, no app-specific rules'
+          : storedReason;
 
       return <String, dynamic>{
         'id': raw['id']?.toString() ?? '',
@@ -271,14 +302,21 @@ class ActivityScreenState extends State<ActivityScreen>
     _digestEvents.removeWhere((_, events) => events.isEmpty);
     _digest
       ..clear()
-      ..addAll(DigestWindow.sorted(
-          _rawDigest.where((w) => _digestEvents.containsKey(w.id)).toList()));
+      ..addAll(
+        DigestWindow.sorted(
+          _rawDigest.where((w) => _digestEvents.containsKey(w.id)).toList(),
+        ),
+      );
     _expandedDigest.retainWhere(_digestEvents.containsKey);
   }
 
   int get _silencedCount => _events.where((e) => e['isBlocked'] == true).length;
-  int get _allowedCount => _events.where((e) => e['isBlocked'] == false).length;
-  int get _historyCount => _events.where((e) => e['isHistoryOnly'] == true).length;
+  bool _isAllowedEvent(Map<String, dynamic> event) =>
+      event['isBlocked'] == false && event['isHistoryOnly'] != true;
+
+  int get _allowedCount => _events.where(_isAllowedEvent).length;
+  int get _historyCount =>
+      _events.where((e) => e['isHistoryOnly'] == true).length;
 
   List<Map<String, dynamic>> get _filteredEvents {
     if (_selectedFilter == 'history') {
@@ -286,7 +324,7 @@ class ActivityScreenState extends State<ActivityScreen>
     } else if (_selectedFilter == 'silenced') {
       return _events.where((e) => e['isBlocked'] == true).toList();
     } else if (_selectedFilter == 'allowed') {
-      return _events.where((e) => e['isBlocked'] == false).toList();
+      return _events.where(_isAllowedEvent).toList();
     }
     return _events;
   }
@@ -311,12 +349,14 @@ class ActivityScreenState extends State<ActivityScreen>
   }
 
   Future<void> _manageHistoryApps() async {
-    await Navigator.of(context).push(MaterialPageRoute(
-      builder: (_) => AddAppsScreen(
-        repository: widget.repository,
-        historyManagement: true,
+    await Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => AddAppsScreen(
+          repository: widget.repository,
+          historyManagement: true,
+        ),
       ),
-    ));
+    );
     if (mounted) await _loadNativeEvents();
   }
 
@@ -327,44 +367,44 @@ class ActivityScreenState extends State<ActivityScreen>
   }) {
     final background = isHistoryOnly
         ? (isDark
-            ? AppTheme.darkSecondaryContainer
-            : AppTheme.lightSecondaryContainer)
+              ? AppTheme.darkSecondaryContainer
+              : AppTheme.lightSecondaryContainer)
         : isBlocked
-            ? (isDark
-                ? AppTheme.darkSecondaryContainer.withOpacity(0.6)
-                : AppTheme.lightSecondaryContainer)
-            : isDark
-                ? AppTheme.darkPrimaryContainer.withOpacity(0.2)
-                : const Color(0xFFFFDCBD);
+        ? (isDark
+              ? AppTheme.darkSecondaryContainer.withOpacity(0.6)
+              : AppTheme.lightSecondaryContainer)
+        : isDark
+        ? AppTheme.darkPrimaryContainer.withOpacity(0.2)
+        : const Color(0xFFFFDCBD);
     final foreground = isHistoryOnly || !isBlocked
         ? (isDark
-            ? isHistoryOnly
-                ? AppTheme.darkOnSecondaryContainer
-                : AppTheme.darkPrimary
-            : isHistoryOnly
-                ? AppTheme.lightOnSecondaryContainer
-                : const Color(0xFF623F18))
+              ? isHistoryOnly
+                    ? AppTheme.darkOnSecondaryContainer
+                    : AppTheme.darkPrimary
+              : isHistoryOnly
+              ? AppTheme.lightOnSecondaryContainer
+              : const Color(0xFF623F18))
         : (isDark
-            ? AppTheme.darkOnSecondaryContainer
-            : AppTheme.lightOnSecondaryContainer);
+              ? AppTheme.darkOnSecondaryContainer
+              : AppTheme.lightOnSecondaryContainer);
     final border = isHistoryOnly
         ? Colors.transparent
         : isBlocked
-            ? (isDark
-                ? AppTheme.darkOnSecondaryContainer.withOpacity(0.2)
-                : Colors.transparent)
-            : (isDark
-                ? AppTheme.darkPrimaryContainer.withOpacity(0.3)
-                : Colors.transparent);
+        ? (isDark
+              ? AppTheme.darkOnSecondaryContainer.withOpacity(0.2)
+              : Colors.transparent)
+        : (isDark
+              ? AppTheme.darkPrimaryContainer.withOpacity(0.3)
+              : Colors.transparent);
     final dot = isHistoryOnly
         ? (isDark
-            ? AppTheme.darkOnSecondaryContainer
-            : AppTheme.lightOnSecondaryContainer)
+              ? AppTheme.darkOnSecondaryContainer
+              : AppTheme.lightOnSecondaryContainer)
         : isBlocked
-            ? (isDark
-                ? AppTheme.darkPrimaryContainer
-                : AppTheme.lightPrimaryContainer)
-            : (isDark ? const Color(0xFFA7D4A3) : AppTheme.lightSecondary);
+        ? (isDark
+              ? AppTheme.darkPrimaryContainer
+              : AppTheme.lightPrimaryContainer)
+        : (isDark ? const Color(0xFFA7D4A3) : AppTheme.lightSecondary);
 
     return Container(
       key: const ValueKey('activity-event-status-badge'),
@@ -384,7 +424,11 @@ class ActivityScreenState extends State<ActivityScreen>
           ),
           const SizedBox(width: 4),
           Text(
-            isHistoryOnly ? 'HISTORY' : isBlocked ? 'SILENCED' : 'ALLOWED',
+            isHistoryOnly
+                ? 'HISTORY'
+                : isBlocked
+                ? 'SILENCED'
+                : 'ALLOWED',
             style: GoogleFonts.plusJakartaSans(
               fontSize: 10.5,
               fontWeight: FontWeight.w800,
@@ -407,55 +451,241 @@ class ActivityScreenState extends State<ActivityScreen>
       return;
     }
 
+    final apps = <String, String>{};
+    for (final event in _events) {
+      final package = event['packageName'] as String;
+      final appName = (event['appName'] as String? ?? '').trim();
+      apps[package] = appName.isNotEmpty && appName != package
+          ? appName
+          : 'App name unavailable';
+    }
+    final selected = <String>{};
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    showDialog(
+    showModalBottomSheet<void>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: isDark
-            ? AppTheme.darkSurfaceContainerLow
-            : AppTheme.lightSurfaceContainerLow,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: Text(
-          'Clear Activity Log?',
-          style: GoogleFonts.plusJakartaSans(
-            fontWeight: FontWeight.w700,
-            fontSize: 16,
-            color: isDark ? AppTheme.darkOnSurface : AppTheme.lightOnSurface,
-          ),
-        ),
-        content: Text(
-          'Are you sure you want to clear all recorded notification triage events? This on-device audit history cannot be restored.',
-          style: GoogleFonts.plusJakartaSans(
-            fontSize: 13,
-            color: isDark
-                ? AppTheme.darkOnSurfaceVariant
-                : AppTheme.lightOnSurfaceVariant,
-            height: 1.4,
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancel'),
-          ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor:
-                  isDark ? AppTheme.darkError : AppTheme.lightError,
-              foregroundColor: Colors.white,
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      constraints: bottomSheetConstraints(context),
+      backgroundColor: isDark
+          ? AppTheme.darkSurfaceContainerLow
+          : AppTheme.lightSurfaceContainerLow,
+      builder: (sheetContext) => StatefulBuilder(
+        builder: (context, update) {
+          final colors = Theme.of(context).colorScheme;
+          final panelBorder = colors.outlineVariant.withValues(
+            alpha: isDark ? 0.3 : 0.35,
+          );
+
+          Widget panel(List<Widget> children) => Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: colors.surfaceContainer,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: panelBorder),
             ),
-            onPressed: () async {
-              Navigator.pop(ctx);
-              await AndroidNotificationPlatform.clearNativeActivityLog();
-              if (!mounted) return;
-              setState(() => _events.clear());
-              AppToast.show(context, message: 'Triage activity log cleared.');
-            },
-            child: const Text('Clear All'),
-          ),
-        ],
+            child: Material(
+              color: Colors.transparent,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: children,
+              ),
+            ),
+          );
+
+          Widget sectionHeading(String title, IconData icon) => Row(
+            children: [
+              Icon(icon, size: 20, color: colors.primary),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  title,
+                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 0.4,
+                  ),
+                ),
+              ),
+            ],
+          );
+
+          return SafeArea(
+            top: false,
+            child: Center(
+              heightFactor: 1,
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxWidth: 640,
+                  maxHeight: MediaQuery.sizeOf(context).height * 0.85,
+                ),
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(24, 8, 24, 24),
+                  child: SizedBox(
+                    width: double.infinity,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Container(
+                              width: 40,
+                              height: 40,
+                              decoration: BoxDecoration(
+                                color: colors.secondaryContainer,
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              child: Icon(
+                                Icons.delete_sweep_outlined,
+                                size: 22,
+                                color: colors.onSecondaryContainer,
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Text(
+                                'Clear Activity Log?',
+                                style: Theme.of(context)
+                                    .textTheme
+                                    .headlineSmall,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 16),
+                        panel([
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Icon(
+                                Icons.warning_amber_rounded,
+                                size: 20,
+                                color: colors.error,
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Text(
+                                  'Clearing removes notification details and related Digest entries. Insights counts remain.',
+                                  style: Theme.of(context).textTheme.bodyMedium,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ]),
+                        const SizedBox(height: 16),
+                        sectionHeading('Apps to clear', Icons.apps_rounded),
+                        const SizedBox(height: 8),
+                        panel([
+                          for (final app in apps.entries)
+                            CheckboxListTile(
+                              key: ValueKey('clear-activity-${app.key}'),
+                              contentPadding: EdgeInsets.zero,
+                              title: Text(app.value),
+                              value: selected.contains(app.key),
+                              onChanged: (value) => update(() {
+                                if (value == true) {
+                                  selected.add(app.key);
+                                } else {
+                                  selected.remove(app.key);
+                                }
+                              }),
+                            ),
+                        ]),
+                        const SizedBox(height: 20),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: OutlinedButton(
+                                onPressed: () => Navigator.pop(sheetContext),
+                                style: OutlinedButton.styleFrom(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 16,
+                                    vertical: 14,
+                                  ),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(14),
+                                  ),
+                                ),
+                                child: const Text('Cancel'),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              flex: 2,
+                              child: FilledButton.icon(
+                                onPressed: selected.isEmpty
+                                    ? null
+                                    : () {
+                                        final packages = selected.toList();
+                                        Navigator.pop(sheetContext);
+                                        _clearActivityApps(packages);
+                                      },
+                                style: FilledButton.styleFrom(
+                                  backgroundColor: colors.error,
+                                  foregroundColor: colors.onError,
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 12,
+                                    vertical: 14,
+                                  ),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(14),
+                                  ),
+                                ),
+                                icon: const Icon(Icons.delete_outline_rounded),
+                                label: Text(
+                                  'Clear selected (${selected.length})',
+                                  textAlign: TextAlign.center,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        Align(
+                          alignment: Alignment.centerRight,
+                          child: TextButton.icon(
+                            onPressed: () {
+                              Navigator.pop(sheetContext);
+                              _clearActivityApps(null);
+                            },
+                            style: TextButton.styleFrom(
+                              foregroundColor: colors.error,
+                            ),
+                            icon: const Icon(Icons.delete_forever_outlined),
+                            label: const Text('Clear All'),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          );
+        },
       ),
     );
+  }
+
+  Future<void> _clearActivityApps(List<String>? packages) async {
+    try {
+      if (packages == null) {
+        await AndroidNotificationPlatform.deleteAllActivityDetails();
+      } else {
+        await AndroidNotificationPlatform.deleteActivityForApps(packages);
+      }
+      if (!mounted) return;
+      await _loadNativeEvents();
+      if (mounted) AppToast.show(context, message: 'Activity details cleared.');
+    } on Exception catch (error) {
+      debugPrint('Could not clear Activity: $error');
+      if (mounted)
+        AppToast.show(
+          context,
+          message: 'Could not clear Activity. Please try again.',
+          type: AppToastType.warning,
+        );
+    }
   }
 
   /// Ids of every message a (possibly grouped) log card stands for.
@@ -536,17 +766,16 @@ class ActivityScreenState extends State<ActivityScreen>
     required BorderRadius radius,
     required Widget child,
     double bottomGap = 0,
-  }) =>
-      Padding(
-        key: key,
-        padding: EdgeInsets.only(bottom: bottomGap),
-        child: _SwipeToDelete(
-          dismissKey: key,
-          radius: radius,
-          onDelete: onDelete,
-          child: child,
-        ),
-      );
+  }) => Padding(
+    key: key,
+    padding: EdgeInsets.only(bottom: bottomGap),
+    child: _SwipeToDelete(
+      dismissKey: key,
+      radius: radius,
+      onDelete: onDelete,
+      child: child,
+    ),
+  );
 
   /// Card time, plus the message count when the card groups several messages.
   String _timeWithCount(Map<String, dynamic> evt) {
@@ -563,8 +792,7 @@ class ActivityScreenState extends State<ActivityScreen>
     return '${evt['packageName']}|${oldest['timestampMs']}';
   }
 
-  void _showNotificationDetailsSheet(
-      Map<String, dynamic> evt, bool isDark) {
+  void _showNotificationDetailsSheet(Map<String, dynamic> evt, bool isDark) {
     final containerLow = isDark
         ? AppTheme.darkSurfaceContainerLow
         : AppTheme.lightSurfaceContainerLow;
@@ -577,7 +805,6 @@ class ActivityScreenState extends State<ActivityScreen>
         : AppTheme.lightOnSurfaceVariant;
     final primary = isDark ? AppTheme.darkPrimary : AppTheme.lightPrimary;
     final String appName = evt['appName'] as String? ?? 'Application';
-    final String packageName = evt['packageName'] as String? ?? '';
     final Uint8List? iconBytes = evt['iconBytes'] as Uint8List?;
     final IconData fallbackIcon =
         evt['icon'] as IconData? ?? Icons.notifications_paused_rounded;
@@ -590,239 +817,277 @@ class ActivityScreenState extends State<ActivityScreen>
     final bool isHistoryOnly = evt['isHistoryOnly'] == true;
     final String reason = evt['reason'] as String? ?? '';
     final List<Map<String, dynamic>> groupEvents =
-        (evt['groupEvents'] as List?)?.cast<Map<String, dynamic>>() ??
-            [evt];
+        (evt['groupEvents'] as List?)?.cast<Map<String, dynamic>>() ?? [evt];
 
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
+      constraints: bottomSheetConstraints(context),
       backgroundColor: containerLow,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
       builder: (ctx) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(22, 16, 22, 22),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Center(
-                child: Container(
-                  width: 40,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: containerHigh,
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 18),
-              Row(
-                children: [
-                  Container(
-                    width: 46,
-                    height: 46,
-                    decoration: BoxDecoration(
-                      color: containerHigh,
-                      borderRadius: BorderRadius.circular(12),
+        top: false,
+        child: Center(
+          heightFactor: 1,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: 640,
+              maxHeight: MediaQuery.sizeOf(ctx).height * 0.85,
+            ),
+            child: Scrollbar(
+              child: SingleChildScrollView(
+                key: const ValueKey('activity-detail-scroll'),
+                primary: true,
+                padding: const EdgeInsets.fromLTRB(22, 16, 22, 22),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Center(
+                      child: Container(
+                        width: 40,
+                        height: 4,
+                        decoration: BoxDecoration(
+                          color: containerHigh,
+                          borderRadius: BorderRadius.circular(2),
+                        ),
+                      ),
                     ),
-                    clipBehavior: Clip.antiAlias,
-                    child: iconBytes != null
-                        ? Image.memory(iconBytes,
-                            width: 46, height: 46, fit: BoxFit.cover)
-                        : Icon(fallbackIcon, color: textMain, size: 22),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+                    const SizedBox(height: 18),
+                    Row(
                       children: [
-                        Text(
-                          appName,
-                          style: GoogleFonts.plusJakartaSans(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w700,
-                            color: textMain,
+                        Container(
+                          key: const ValueKey('activity-detail-app-icon'),
+                          width: 42,
+                          height: 42,
+                          decoration: BoxDecoration(
+                            color: containerHigh,
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          clipBehavior: Clip.antiAlias,
+                          child: iconBytes != null
+                              ? Image.memory(
+                                  iconBytes,
+                                  width: 42,
+                                  height: 42,
+                                  fit: BoxFit.cover,
+                                )
+                              : Icon(fallbackIcon, color: textMain, size: 20),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                appName,
+                                style: GoogleFonts.plusJakartaSans(
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w700,
+                                  color: textMain,
+                                ),
+                              ),
+                              if (subText.isNotEmpty) ...[
+                                const SizedBox(height: 2),
+                                Text(
+                                  subText,
+                                  style: GoogleFonts.plusJakartaSans(
+                                    fontSize: 11,
+                                    color: textMuted,
+                                  ),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ],
+                            ],
                           ),
                         ),
-                        const SizedBox(height: 2),
-                        Text(
-                          subText.isNotEmpty
-                              ? '$subText · $packageName'
-                              : packageName,
-                          style: GoogleFonts.plusJakartaSans(
-                            fontSize: 11,
-                            color: textMuted,
-                          ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
+                        _eventStatusBadge(
+                          isBlocked: isBlocked,
+                          isHistoryOnly: isHistoryOnly,
+                          isDark: isDark,
                         ),
                       ],
                     ),
-                  ),
-                  _eventStatusBadge(
-                    isBlocked: isBlocked,
-                    isHistoryOnly: isHistoryOnly,
-                    isDark: isDark,
-                  ),
-                ],
-              ),
-              const SizedBox(height: 20),
-              if (groupEvents.length > 1) ...[
-                Text(
-                  notifTitle.isNotEmpty
-                      ? '$notifTitle · ${groupEvents.length} messages'
-                      : '${groupEvents.length} messages',
-                  style: GoogleFonts.plusJakartaSans(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w700,
-                    color: textMain,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                ConstrainedBox(
-                  constraints: BoxConstraints(
-                    maxHeight: MediaQuery.of(ctx).size.height * 0.45,
-                  ),
-                  child: Container(
-                    width: double.infinity,
-                    decoration: BoxDecoration(
-                      color: containerHigh.withValues(alpha: 0.5),
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                    child: ListView.separated(
-                      shrinkWrap: true,
-                      padding: const EdgeInsets.all(14),
-                      // Oldest first so the conversation reads top to bottom.
-                      itemCount: groupEvents.length,
-                      separatorBuilder: (_, _) => const SizedBox(height: 10),
-                      itemBuilder: (_, i) {
-                        final e = groupEvents[groupEvents.length - 1 - i];
-                        final msg = (e['notifMessage'] as String? ?? '').trim();
-                        return Row(
+                    const SizedBox(height: 20),
+                    if (groupEvents.length > 1) ...[
+                      Text(
+                        notifTitle.isNotEmpty
+                            ? '$notifTitle · ${groupEvents.length} messages'
+                            : '${groupEvents.length} messages',
+                        style: GoogleFonts.plusJakartaSans(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
+                          color: textMain,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      ConstrainedBox(
+                        constraints: BoxConstraints(
+                          maxHeight: MediaQuery.of(ctx).size.height * 0.45,
+                        ),
+                        child: Container(
+                          width: double.infinity,
+                          decoration: BoxDecoration(
+                            color: containerHigh.withValues(alpha: 0.5),
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                          child: ListView.separated(
+                            primary: false,
+                            shrinkWrap: true,
+                            padding: const EdgeInsets.all(14),
+                            // Oldest first so the conversation reads top to bottom.
+                            itemCount: groupEvents.length,
+                            separatorBuilder: (_, _) =>
+                                const SizedBox(height: 10),
+                            itemBuilder: (_, i) {
+                              final e = groupEvents[groupEvents.length - 1 - i];
+                              final msg = (e['notifMessage'] as String? ?? '')
+                                  .trim();
+                              return Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      msg.isNotEmpty
+                                          ? msg
+                                          : 'No preview content available.',
+                                      style: GoogleFonts.plusJakartaSans(
+                                        fontSize: 13,
+                                        color: textMain,
+                                        height: 1.4,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Text(
+                                    e['time'] as String? ?? '',
+                                    style: GoogleFonts.plusJakartaSans(
+                                      fontSize: 11,
+                                      color: textMuted,
+                                    ),
+                                  ),
+                                ],
+                              );
+                            },
+                          ),
+                        ),
+                      ),
+                    ] else
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(14),
+                        decoration: BoxDecoration(
+                          color: containerHigh.withOpacity(0.5),
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                        child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Expanded(
-                              child: Text(
-                                msg.isNotEmpty
-                                    ? msg
-                                    : 'No preview content available.',
+                            if (notifTitle.isNotEmpty) ...[
+                              Text(
+                                notifTitle,
                                 style: GoogleFonts.plusJakartaSans(
-                                  fontSize: 13,
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w700,
                                   color: textMain,
-                                  height: 1.4,
                                 ),
                               ),
-                            ),
-                            const SizedBox(width: 10),
+                              const SizedBox(height: 4),
+                            ],
                             Text(
-                              e['time'] as String? ?? '',
+                              notifMessage.isNotEmpty
+                                  ? notifMessage
+                                  : 'No preview content available.',
                               style: GoogleFonts.plusJakartaSans(
-                                fontSize: 11,
+                                fontSize: 13,
                                 color: textMuted,
+                                height: 1.4,
                               ),
                             ),
                           ],
-                        );
-                      },
-                    ),
-                  ),
-                ),
-              ] else
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(
-                    color: containerHigh.withOpacity(0.5),
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      if (notifTitle.isNotEmpty) ...[
-                        Text(
-                          notifTitle,
-                          style: GoogleFonts.plusJakartaSans(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w700,
-                            color: textMain,
+                        ),
+                      ),
+                    const SizedBox(height: 14),
+                    Row(
+                      children: [
+                        Icon(Icons.shield_outlined, size: 16, color: primary),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            reason,
+                            style: GoogleFonts.plusJakartaSans(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: primary,
+                            ),
                           ),
                         ),
-                        const SizedBox(height: 4),
                       ],
-                      Text(
-                        notifMessage.isNotEmpty
-                            ? notifMessage
-                            : 'No preview content available.',
-                        style: GoogleFonts.plusJakartaSans(
-                          fontSize: 13,
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        Icon(
+                          Icons.access_time_rounded,
+                          size: 16,
                           color: textMuted,
-                          height: 1.4,
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            fullDateTime,
+                            style: GoogleFonts.plusJakartaSans(
+                              fontSize: 12,
+                              color: textMuted,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    if (_eventIds(evt).isNotEmpty) ...[
+                      const SizedBox(height: 14),
+                      SizedBox(
+                        width: double.infinity,
+                        child: OutlinedButton.icon(
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: isDark
+                                ? AppTheme.darkError
+                                : AppTheme.lightError,
+                            side: BorderSide(
+                              color:
+                                  (isDark
+                                          ? AppTheme.darkError
+                                          : AppTheme.lightError)
+                                      .withValues(alpha: 0.5),
+                            ),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                          ),
+                          onPressed: () {
+                            Navigator.pop(ctx);
+                            _deleteLogCard(evt);
+                          },
+                          icon: const Icon(
+                            Icons.delete_outline_rounded,
+                            size: 18,
+                          ),
+                          label: Text(
+                            groupEvents.length > 1
+                                ? 'Delete ${groupEvents.length} messages'
+                                : 'Delete',
+                          ),
                         ),
                       ),
                     ],
-                  ),
+                  ],
                 ),
-              const SizedBox(height: 14),
-              Row(
-                children: [
-                  Icon(Icons.shield_outlined, size: 16, color: primary),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: Text(
-                      reason,
-                      style: GoogleFonts.plusJakartaSans(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        color: primary,
-                      ),
-                    ),
-                  ),
-                ],
               ),
-              const SizedBox(height: 8),
-              Row(
-                children: [
-                  Icon(Icons.access_time_rounded, size: 16, color: textMuted),
-                  const SizedBox(width: 6),
-                  Text(
-                    fullDateTime,
-                    style: GoogleFonts.plusJakartaSans(
-                      fontSize: 12,
-                      color: textMuted,
-                    ),
-                  ),
-                ],
-              ),
-              if (_eventIds(evt).isNotEmpty) ...[
-                const SizedBox(height: 14),
-                SizedBox(
-                  width: double.infinity,
-                  child: OutlinedButton.icon(
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor:
-                          isDark ? AppTheme.darkError : AppTheme.lightError,
-                      side: BorderSide(
-                          color: (isDark
-                                  ? AppTheme.darkError
-                                  : AppTheme.lightError)
-                              .withValues(alpha: 0.5)),
-                      shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12)),
-                    ),
-                    onPressed: () {
-                      Navigator.pop(ctx);
-                      _deleteLogCard(evt);
-                    },
-                    icon: const Icon(Icons.delete_outline_rounded, size: 18),
-                    label: Text(groupEvents.length > 1
-                        ? 'Delete ${groupEvents.length} messages'
-                        : 'Delete'),
-                  ),
-                ),
-              ],
-            ],
+            ),
           ),
         ),
       ),
@@ -858,12 +1123,17 @@ class ActivityScreenState extends State<ActivityScreen>
         ? AppTheme.darkOnSecondaryContainer
         : AppTheme.lightOnSecondaryContainer;
 
-    final events = groupActivityEvents(_filteredEvents);
+    final events = _selectedFilter == 'history'
+        ? groupActivityEvents(_events)
+              .where((event) => event['isHistoryOnly'] == true)
+              .toList()
+        : groupActivityEvents(_filteredEvents);
 
     return Scaffold(
       backgroundColor: bg,
-      appBar:
-          widget.isEmbedded ? null : const StitchHeader(title: 'Activity Log'),
+      appBar: widget.isEmbedded
+          ? null
+          : const StitchHeader(title: 'Activity Log'),
       floatingActionButton: _selectedFilter != 'history'
           ? null
           : FloatingActionButton.extended(
@@ -872,376 +1142,477 @@ class ActivityScreenState extends State<ActivityScreen>
               onPressed: _manageHistoryApps,
               tooltip: 'Manage history apps',
               backgroundColor: primary,
-              foregroundColor:
-                  isDark ? AppTheme.darkOnPrimary : AppTheme.lightOnPrimary,
+              foregroundColor: isDark
+                  ? AppTheme.darkOnPrimary
+                  : AppTheme.lightOnPrimary,
               extendedIconLabelSpacing: 0,
               extendedPadding: const EdgeInsets.symmetric(horizontal: 18),
               shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(16)),
+                borderRadius: BorderRadius.circular(16),
+              ),
               icon: const Icon(Icons.apps_rounded),
               label: AnimatedFabLabel(
-                  extended: _historyFabExtended, label: 'Manage apps'),
+                extended: _historyFabExtended,
+                label: 'Manage apps',
+              ),
             ),
       body: NotificationListener<UserScrollNotification>(
         onNotification: _onActivityScroll,
         child: SafeArea(
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            final isTablet = constraints.maxWidth >= 600;
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final isTablet = constraints.maxWidth >= 600;
 
-            return Center(
-              child: ConstrainedBox(
-                constraints: BoxConstraints(
-                  maxWidth: isTablet ? 1200 : 600,
-                ),
-                child: Padding(
-                  padding: EdgeInsets.symmetric(
-                    horizontal: isTablet ? 24 : 16,
-                    vertical: 8,
-                  ),
-                  child: !isTablet
-                      ? _buildPhoneLayout(isDark, events)
-                      : Column(
-                    children: [
-                      // Bento Metrics (Intercepted, Permitted)
-                      Row(
-                        children: [
-                          Expanded(
-                            child: _buildMetricCard(
-                              title: 'Intercepted',
-                              count: '$_silencedCount',
-                              tag: 'MUTED',
-                              icon: Icons.notifications_off_rounded,
-                              isDark: isDark,
-                              container: container,
-                              containerHigh: containerHigh,
-                              borderCol: borderCol,
-                              textMain: textMain,
-                              textMuted: textMuted,
-                              accent: primary,
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: _buildMetricCard(
-                              title: 'Permitted',
-                              count: '$_allowedCount',
-                              tag: 'ALERTS',
-                              icon: Icons.notifications_active_rounded,
-                              isDark: isDark,
-                              container: container,
-                              containerHigh: secContainer,
-                              borderCol: borderCol,
-                              textMain: textMain,
-                              textMuted: textMuted,
-                              accent: onSecContainer,
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 14),
-
-                      // Filter Bar & Clear Action
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 10, vertical: 8),
-                        decoration: BoxDecoration(
-                          color: containerLow,
-                          borderRadius: BorderRadius.circular(14),
-                          border: Border.all(color: borderCol, width: 1.0),
-                        ),
-                        child: Row(
-                          children: [
-                            // Filter Pills
-                            Expanded(
-                              child: SingleChildScrollView(
-                                scrollDirection: Axis.horizontal,
-                                child: Row(
-                                  children: [
-                                    _buildFilterPill('all', 'All',
-                                        _events.length, isDark),
-                                    const SizedBox(width: 6),
-                                    _buildFilterPill('digest', 'Digest',
-                                        _digest.length, isDark),
-                                    const SizedBox(width: 6),
-                                    _buildFilterPill('history', 'History',
-                                        _historyCount, isDark),
-                                    const SizedBox(width: 6),
-                                    _buildFilterPill('silenced', 'Silenced',
-                                        _silencedCount, isDark),
-                                    const SizedBox(width: 6),
-                                    _buildFilterPill('allowed', 'Allowed',
-                                        _allowedCount, isDark),
-                                  ],
-                                ),
+              return Center(
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(maxWidth: isTablet ? 1200 : 600),
+                  child: Padding(
+                    padding: EdgeInsets.symmetric(
+                      horizontal: isTablet ? 24 : 16,
+                      vertical: 8,
+                    ),
+                    child: !isTablet
+                        ? _buildPhoneLayout(isDark, events)
+                        : Column(
+                            children: [
+                              // Bento Metrics (Intercepted, Permitted)
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: _buildMetricCard(
+                                      title: 'Intercepted',
+                                      count: '$_silencedCount',
+                                      tag: 'MUTED',
+                                      icon: Icons.notifications_off_rounded,
+                                      isDark: isDark,
+                                      container: container,
+                                      containerHigh: containerHigh,
+                                      borderCol: borderCol,
+                                      textMain: textMain,
+                                      textMuted: textMuted,
+                                      accent: primary,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: _buildMetricCard(
+                                      title: 'Permitted',
+                                      count: '$_allowedCount',
+                                      tag: 'ALERTS',
+                                      icon: Icons.notifications_active_rounded,
+                                      isDark: isDark,
+                                      container: container,
+                                      containerHigh: secContainer,
+                                      borderCol: borderCol,
+                                      textMain: textMain,
+                                      textMuted: textMuted,
+                                      accent: onSecContainer,
+                                    ),
+                                  ),
+                                ],
                               ),
-                            ),
-                            const SizedBox(width: 8),
-                            // Clear Button
-                            GestureDetector(
-                              onTap: _confirmClearActivity,
-                              child: Container(
+                              const SizedBox(height: 14),
+
+                              // Filter Bar & Clear Action
+                              Container(
                                 padding: const EdgeInsets.symmetric(
-                                    horizontal: 10, vertical: 6),
+                                  horizontal: 10,
+                                  vertical: 8,
+                                ),
                                 decoration: BoxDecoration(
-                                  color: containerHigh,
-                                  borderRadius: BorderRadius.circular(10),
+                                  color: containerLow,
+                                  borderRadius: BorderRadius.circular(14),
+                                  border: Border.all(
+                                    color: borderCol,
+                                    width: 1.0,
+                                  ),
                                 ),
                                 child: Row(
-                                  mainAxisSize: MainAxisSize.min,
                                   children: [
-                                    Icon(Icons.delete_sweep_rounded,
-                                        size: 16, color: textMuted),
-                                    const SizedBox(width: 4),
-                                    Text(
-                                      'Clear Log',
-                                      style: GoogleFonts.plusJakartaSans(
-                                        fontSize: 11.5,
-                                        fontWeight: FontWeight.w600,
-                                        color: textMuted,
+                                    // Filter Pills
+                                    Expanded(
+                                      child: SingleChildScrollView(
+                                        scrollDirection: Axis.horizontal,
+                                        child: Row(
+                                          children: [
+                                            _buildFilterPill(
+                                              'all',
+                                              'All',
+                                              _events.length,
+                                              isDark,
+                                            ),
+                                            const SizedBox(width: 6),
+                                            _buildFilterPill(
+                                              'digest',
+                                              'Digest',
+                                              _digest.length,
+                                              isDark,
+                                            ),
+                                            const SizedBox(width: 6),
+                                            _buildFilterPill(
+                                              'history',
+                                              'History',
+                                              _historyCount,
+                                              isDark,
+                                            ),
+                                            const SizedBox(width: 6),
+                                            _buildFilterPill(
+                                              'silenced',
+                                              'Silenced',
+                                              _silencedCount,
+                                              isDark,
+                                            ),
+                                            const SizedBox(width: 6),
+                                            _buildFilterPill(
+                                              'allowed',
+                                              'Allowed',
+                                              _allowedCount,
+                                              isDark,
+                                            ),
+                                          ],
+                                        ),
                                       ),
                                     ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-
-                      // Recorded Events List
-                      Expanded(
-                        child: _selectedFilter == 'digest'
-                            ? _buildDigestList(isDark, textMain, textMuted)
-                            : events.isEmpty
-                            ? Center(
-                                child: Column(
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  children: [
-                                    Icon(Icons.history_toggle_off_rounded,
-                                        size: 40, color: textMuted),
-                                    const SizedBox(height: 10),
-                                    Text(
-                                      'No notification events recorded',
-                                      style: GoogleFonts.plusJakartaSans(
-                                        fontSize: 15,
-                                        fontWeight: FontWeight.w600,
-                                        color: textMain,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 4),
-                                    Text(
-                                      _selectedFilter == 'history'
-                                          ? 'Use Manage apps to choose apps to record. Quick Mute still applies.'
-                                          : 'Notifications intercepted or permitted will appear here in real-time.',
-                                      textAlign: TextAlign.center,
-                                      style: GoogleFonts.plusJakartaSans(
-                                        fontSize: 12.5,
-                                        color: textMuted,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              )
-                            : HeaderScrollTransition(
-                              child: ListView.builder(
-                                padding: EdgeInsets.only(
-                                    top: 4,
-                                    bottom: _selectedFilter == 'history' ? 96 : 24),
-                                itemCount: events.length,
-                                itemBuilder: (context, index) {
-                                  final evt = events[index];
-                                  final isBlocked =
-                                      evt['isBlocked'] as bool? ?? false;
-                                  final Uint8List? iconBytes =
-                                      evt['iconBytes'] as Uint8List?;
-
-                                  final uninstalled =
-                                      evt['isUninstalled'] == true;
-
-                                  return _swipeToDelete(
-                                    key: ValueKey('log-${_groupId(evt)}'),
-                                    radius: BorderRadius.circular(14),
-                                    bottomGap: 10,
-                                    onDelete: () => _deleteLogCard(evt),
-                                    child: InkWell(
-                                    onTap: () => _showNotificationDetailsSheet(
-                                        evt, isDark),
-                                    borderRadius: BorderRadius.circular(14),
-                                    child: Opacity(
-                                      opacity: uninstalled
-                                          ? _uninstalledOpacity
-                                          : 1,
+                                    const SizedBox(width: 8),
+                                    // Clear Button
+                                    GestureDetector(
+                                      onTap: _confirmClearActivity,
                                       child: Container(
-                                      padding: const EdgeInsets.all(12),
-                                      decoration: BoxDecoration(
-                                        color: containerLow,
-                                        borderRadius: BorderRadius.circular(14),
-                                        border: Border.all(
-                                            color: borderCol, width: 1.0),
-                                      ),
-                                      child: Row(
-                                        children: [
-                                          // App Icon with Small Status Indicator
-                                          Stack(
-                                            children: [
-                                              Container(
-                                                width: 42,
-                                                height: 42,
-                                                decoration: BoxDecoration(
-                                                  color: containerHigh,
-                                                  borderRadius:
-                                                      BorderRadius.circular(10),
-                                                ),
-                                                clipBehavior: Clip.antiAlias,
-                                                child: iconBytes != null
-                                                    ? Image.memory(
-                                                        iconBytes,
-                                                        width: 42,
-                                                        height: 42,
-                                                        fit: BoxFit.cover,
-                                                      )
-                                                    : Icon(
-                                                        evt['icon'] as IconData? ??
-                                                            Icons.notifications,
-                                                        size: 20,
-                                                        color: textMain,
-                                                      ),
-                                              ),
-                                              Positioned(
-                                                bottom: 0,
-                                                right: 0,
-                                                child: Container(
-                                                  width: 12,
-                                                  height: 12,
-                                                  decoration: BoxDecoration(
-                                                    color: isBlocked
-                                                        ? primary
-                                                        : secondary,
-                                                    shape: BoxShape.circle,
-                                                    border: Border.all(
-                                                      color: containerLow,
-                                                      width: 1.5,
-                                                    ),
-                                                  ),
-                                                ),
-                                              ),
-                                            ],
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 10,
+                                          vertical: 6,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: containerHigh,
+                                          borderRadius: BorderRadius.circular(
+                                            10,
                                           ),
-                                          const SizedBox(width: 12),
-
-                                          // Content Details
-                                          Expanded(
-                                            child: Column(
-                                              crossAxisAlignment:
-                                                  CrossAxisAlignment.start,
-                                              children: [
-                                                Row(
-                                                  children: [
-                                                    Text(
-                                                      evt['appName'] as String? ??
-                                                          'App',
-                                                      style: GoogleFonts
-                                                          .plusJakartaSans(
-                                                        fontSize: 13.5,
-                                                        fontWeight:
-                                                            FontWeight.w700,
-                                                        color: textMain,
-                                                      ),
-                                                    ),
-                                                    if ((evt['notifTitle']
-                                                                as String? ??
-                                                            '')
-                                                        .isNotEmpty) ...[
-                                                      Text(
-                                                        ' · ${evt['notifTitle']}',
-                                                        style: GoogleFonts
-                                                            .plusJakartaSans(
-                                                          fontSize: 12.5,
-                                                          fontWeight:
-                                                              FontWeight.w600,
-                                                          color: textMain,
-                                                        ),
-                                                        maxLines: 1,
-                                                        overflow: TextOverflow
-                                                            .ellipsis,
-                                                      ),
-                                                    ],
-                                                    const Spacer(),
-                                                    Text(
-                                                      uninstalled
-                                                          ? 'Uninstalled · ${_timeWithCount(evt)}'
-                                                          : _timeWithCount(evt),
-                                                      style: GoogleFonts
-                                                          .plusJakartaSans(
-                                                        fontSize: 11,
-                                                        color: textMuted,
-                                                      ),
-                                                    ),
-                                                  ],
-                                                ),
-                                                if (evt['isHistoryOnly'] == true) ...[
-                                                  const SizedBox(height: 4),
-                                                  _eventStatusBadge(
-                                                    isBlocked: isBlocked,
-                                                    isHistoryOnly: true,
-                                                    isDark: isDark,
-                                                  ),
-                                                ],
-                                                const SizedBox(height: 2),
-                                                Text(
-                                                  (evt['notifMessage']
-                                                                  as String? ??
-                                                              '')
-                                                          .isNotEmpty
-                                                      ? '“${evt['notifMessage']}”'
-                                                      : evt['reason']
-                                                              as String? ??
-                                                          '',
-                                                  style: GoogleFonts
-                                                      .plusJakartaSans(
-                                                    fontSize: 12,
-                                                    fontStyle: FontStyle.italic,
+                                        ),
+                                        child: Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Icon(
+                                              Icons.delete_sweep_rounded,
+                                              size: 16,
+                                              color: textMuted,
+                                            ),
+                                            const SizedBox(width: 4),
+                                            Text(
+                                              'Clear Log',
+                                              style:
+                                                  GoogleFonts.plusJakartaSans(
+                                                    fontSize: 11.5,
+                                                    fontWeight: FontWeight.w600,
                                                     color: textMuted,
                                                   ),
-                                                  maxLines: 1,
-                                                  overflow:
-                                                      TextOverflow.ellipsis,
-                                                ),
-                                              ],
                                             ),
-                                          ),
-                                        ],
+                                          ],
+                                        ),
                                       ),
                                     ),
-                                    ),
-                                    ),
-                                  );
-                                },
+                                  ],
+                                ),
                               ),
+                              const SizedBox(height: 12),
+
+                              // Recorded Events List
+                              Expanded(
+                                child: _selectedFilter == 'digest'
+                                    ? _buildDigestList(
+                                        isDark,
+                                        textMain,
+                                        textMuted,
+                                      )
+                                    : events.isEmpty
+                                    ? Center(
+                                        child: Column(
+                                          mainAxisAlignment:
+                                              MainAxisAlignment.center,
+                                          children: [
+                                            Icon(
+                                              Icons.history_toggle_off_rounded,
+                                              size: 40,
+                                              color: textMuted,
+                                            ),
+                                            const SizedBox(height: 10),
+                                            Text(
+                                              'No notification events recorded',
+                                              style:
+                                                  GoogleFonts.plusJakartaSans(
+                                                    fontSize: 15,
+                                                    fontWeight: FontWeight.w600,
+                                                    color: textMain,
+                                                  ),
+                                            ),
+                                            const SizedBox(height: 4),
+                                            Text(
+                                              _selectedFilter == 'history'
+                                                  ? 'Use Manage apps to choose apps to record. Quick Mute still applies.'
+                                                  : 'Notifications intercepted or permitted will appear here in real-time.',
+                                              textAlign: TextAlign.center,
+                                              style:
+                                                  GoogleFonts.plusJakartaSans(
+                                                    fontSize: 12.5,
+                                                    color: textMuted,
+                                                  ),
+                                            ),
+                                          ],
+                                        ),
+                                      )
+                                    : HeaderScrollTransition(
+                                        child: ListView.builder(
+                                          padding: EdgeInsets.only(
+                                            top: 4,
+                                            bottom: _selectedFilter == 'history'
+                                                ? 96
+                                                : 24,
+                                          ),
+                                          itemCount: events.length,
+                                          itemBuilder: (context, index) {
+                                            final evt = events[index];
+                                            final isBlocked =
+                                                evt['isBlocked'] as bool? ??
+                                                false;
+                                            final Uint8List? iconBytes =
+                                                evt['iconBytes'] as Uint8List?;
+
+                                            final uninstalled =
+                                                evt['isUninstalled'] == true;
+
+                                            return _swipeToDelete(
+                                              key: ValueKey(
+                                                'log-${_groupId(evt)}',
+                                              ),
+                                              radius: BorderRadius.circular(14),
+                                              bottomGap: 10,
+                                              onDelete: () =>
+                                                  _deleteLogCard(evt),
+                                              child: InkWell(
+                                                onTap: () =>
+                                                    _showNotificationDetailsSheet(
+                                                      evt,
+                                                      isDark,
+                                                    ),
+                                                borderRadius:
+                                                    BorderRadius.circular(14),
+                                                child: Opacity(
+                                                  opacity: uninstalled
+                                                      ? _uninstalledOpacity
+                                                      : 1,
+                                                  child: Container(
+                                                    padding:
+                                                        const EdgeInsets.all(
+                                                          12,
+                                                        ),
+                                                    decoration: BoxDecoration(
+                                                      color: containerLow,
+                                                      borderRadius:
+                                                          BorderRadius.circular(
+                                                            14,
+                                                          ),
+                                                      border: Border.all(
+                                                        color: borderCol,
+                                                        width: 1.0,
+                                                      ),
+                                                    ),
+                                                    child: Row(
+                                                      children: [
+                                                        // App Icon with Small Status Indicator
+                                                        Stack(
+                                                          children: [
+                                                            Container(
+                                                              width: 42,
+                                                              height: 42,
+                                                              decoration: BoxDecoration(
+                                                                color:
+                                                                    containerHigh,
+                                                                borderRadius:
+                                                                    BorderRadius.circular(
+                                                                      10,
+                                                                    ),
+                                                              ),
+                                                              clipBehavior: Clip
+                                                                  .antiAlias,
+                                                              child:
+                                                                  iconBytes !=
+                                                                      null
+                                                                  ? Image.memory(
+                                                                      iconBytes,
+                                                                      width: 42,
+                                                                      height:
+                                                                          42,
+                                                                      fit: BoxFit
+                                                                          .cover,
+                                                                    )
+                                                                  : Icon(
+                                                                      evt['icon']
+                                                                              as IconData? ??
+                                                                          Icons
+                                                                              .notifications,
+                                                                      size: 20,
+                                                                      color:
+                                                                          textMain,
+                                                                    ),
+                                                            ),
+                                                            Positioned(
+                                                              bottom: 0,
+                                                              right: 0,
+                                                              child: Container(
+                                                                width: 12,
+                                                                height: 12,
+                                                                decoration: BoxDecoration(
+                                                                  color:
+                                                                      isBlocked
+                                                                      ? primary
+                                                                      : secondary,
+                                                                  shape: BoxShape
+                                                                      .circle,
+                                                                  border: Border.all(
+                                                                    color:
+                                                                        containerLow,
+                                                                    width: 1.5,
+                                                                  ),
+                                                                ),
+                                                              ),
+                                                            ),
+                                                          ],
+                                                        ),
+                                                        const SizedBox(
+                                                          width: 12,
+                                                        ),
+
+                                                        // Content Details
+                                                        Expanded(
+                                                          child: Column(
+                                                            crossAxisAlignment:
+                                                                CrossAxisAlignment
+                                                                    .start,
+                                                            children: [
+                                                              Row(
+                                                                children: [
+                                                                  Text(
+                                                                    evt['appName']
+                                                                            as String? ??
+                                                                        'App',
+                                                                    style: GoogleFonts.plusJakartaSans(
+                                                                      fontSize:
+                                                                          13.5,
+                                                                      fontWeight:
+                                                                          FontWeight
+                                                                              .w700,
+                                                                      color:
+                                                                          textMain,
+                                                                    ),
+                                                                  ),
+                                                                  if ((evt['notifTitle']
+                                                                              as String? ??
+                                                                          '')
+                                                                      .isNotEmpty) ...[
+                                                                    Text(
+                                                                      ' · ${evt['notifTitle']}',
+                                                                      style: GoogleFonts.plusJakartaSans(
+                                                                        fontSize:
+                                                                            12.5,
+                                                                        fontWeight:
+                                                                            FontWeight.w600,
+                                                                        color:
+                                                                            textMain,
+                                                                      ),
+                                                                      maxLines:
+                                                                          1,
+                                                                      overflow:
+                                                                          TextOverflow
+                                                                              .ellipsis,
+                                                                    ),
+                                                                  ],
+                                                                  const Spacer(),
+                                                                  Text(
+                                                                    uninstalled
+                                                                        ? 'Uninstalled · ${_timeWithCount(evt)}'
+                                                                        : _timeWithCount(
+                                                                            evt,
+                                                                          ),
+                                                                    style: GoogleFonts.plusJakartaSans(
+                                                                      fontSize:
+                                                                          11,
+                                                                      color:
+                                                                          textMuted,
+                                                                    ),
+                                                                  ),
+                                                                ],
+                                                              ),
+                                                              if (evt['isHistoryOnly'] ==
+                                                                  true) ...[
+                                                                const SizedBox(
+                                                                  height: 4,
+                                                                ),
+                                                                _eventStatusBadge(
+                                                                  isBlocked:
+                                                                      isBlocked,
+                                                                  isHistoryOnly:
+                                                                      true,
+                                                                  isDark:
+                                                                      isDark,
+                                                                ),
+                                                              ],
+                                                              const SizedBox(
+                                                                height: 2,
+                                                              ),
+                                                              Text(
+                                                                (evt['notifMessage']
+                                                                                as String? ??
+                                                                            '')
+                                                                        .isNotEmpty
+                                                                    ? '“${evt['notifMessage']}”'
+                                                                    : evt['reason']
+                                                                              as String? ??
+                                                                          '',
+                                                                style: GoogleFonts.plusJakartaSans(
+                                                                  fontSize: 12,
+                                                                  fontStyle:
+                                                                      FontStyle
+                                                                          .italic,
+                                                                  color:
+                                                                      textMuted,
+                                                                ),
+                                                                maxLines: 1,
+                                                                overflow:
+                                                                    TextOverflow
+                                                                        .ellipsis,
+                                                              ),
+                                                            ],
+                                                          ),
+                                                        ),
+                                                      ],
+                                                    ),
+                                                  ),
+                                                ),
+                                              ),
+                                            );
+                                          },
+                                        ),
+                                      ),
                               ),
-                      ),
-                    ],
+                            ],
+                          ),
                   ),
                 ),
-              ),
-            );
-          },
+              );
+            },
+          ),
         ),
-      ),
       ),
     );
   }
 
   Widget _buildPhoneLayout(bool isDark, List<Map<String, dynamic>> events) {
-    final textMain =
-        isDark ? const Color(0xFFF3F4F1) : AppTheme.lightOnSurface;
+    final textMain = isDark ? const Color(0xFFF3F4F1) : AppTheme.lightOnSurface;
     final textMuted = isDark
         ? AppTheme.darkOnSurfaceVariant
         : AppTheme.lightOnSurfaceVariant;
-    final chipBg =
-        isDark ? const Color(0xFF1E2621) : AppTheme.lightSurfaceContainer;
+    final chipBg = isDark
+        ? const Color(0xFF1E2621)
+        : AppTheme.lightSurfaceContainer;
     final chipBorder = isDark ? const Color(0xFF2A362F) : Colors.transparent;
     final isDigest = _selectedFilter == 'digest';
 
@@ -1258,11 +1629,13 @@ class ActivityScreenState extends State<ActivityScreen>
           decoration: BoxDecoration(
             color: selected
                 ? (isDark
-                    ? AppTheme.darkPrimaryContainer
-                    : AppTheme.lightPrimaryContainer)
+                      ? AppTheme.darkPrimaryContainer
+                      : AppTheme.lightPrimaryContainer)
                 : chipBg,
             borderRadius: BorderRadius.circular(999),
-            border: Border.all(color: selected ? Colors.transparent : chipBorder),
+            border: Border.all(
+              color: selected ? Colors.transparent : chipBorder,
+            ),
           ),
           child: Text(
             '$label $count',
@@ -1271,8 +1644,8 @@ class ActivityScreenState extends State<ActivityScreen>
               fontWeight: FontWeight.w600,
               color: selected
                   ? (isDark
-                      ? const Color(0xFF2B1700)
-                      : AppTheme.lightOnPrimaryContainer)
+                        ? const Color(0xFF2B1700)
+                        : AppTheme.lightOnPrimaryContainer)
                   : (isDark ? const Color(0xFFE0E3E0) : textMuted),
             ),
           ),
@@ -1337,8 +1710,10 @@ class ActivityScreenState extends State<ActivityScreen>
             GestureDetector(
               onTap: _confirmClearActivity,
               child: Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 4,
+                ),
                 decoration: BoxDecoration(
                   color: chipBg,
                   borderRadius: BorderRadius.circular(999),
@@ -1347,11 +1722,13 @@ class ActivityScreenState extends State<ActivityScreen>
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(Icons.delete_sweep_outlined,
-                        size: 15,
-                        color: isDark
-                            ? AppTheme.darkPrimary
-                            : AppTheme.lightPrimary),
+                    Icon(
+                      Icons.delete_sweep_outlined,
+                      size: 15,
+                      color: isDark
+                          ? AppTheme.darkPrimary
+                          : AppTheme.lightPrimary,
+                    ),
                     const SizedBox(width: 6),
                     Text(
                       'Clear Log',
@@ -1375,34 +1752,42 @@ class ActivityScreenState extends State<ActivityScreen>
               ? _buildDigestList(isDark, textMain, textMuted)
               : events.isEmpty
               ? _buildPhoneEmptyState(
-                  isDark, textMain, textMuted,
+                  isDark,
+                  textMain,
+                  textMuted,
                   message: _selectedFilter == 'history'
                       ? 'No history recorded yet. Use Manage apps to choose apps. '
-                          'Quick Mute still applies.'
+                            'Quick Mute still applies.'
                       : 'No notifications matching this filter or the log was recently refreshed.',
                 )
               : HeaderScrollTransition(
-                child: ListView.separated(
-                  padding: EdgeInsets.only(
-                      bottom: _selectedFilter == 'history' ? 96 : 24),
-                  itemCount: events.length,
-                  separatorBuilder: (_, __) => const SizedBox(height: 14),
-                  itemBuilder: (context, index) => _swipeToDelete(
-                    key: ValueKey('log-${_groupId(events[index])}'),
-                    radius: BorderRadius.circular(12),
-                    onDelete: () => _deleteLogCard(events[index]),
-                    child: _buildPhoneEventCard(
-                        events[index], isDark, textMain, textMuted),
+                  child: ListView.separated(
+                    padding: EdgeInsets.only(
+                      bottom: _selectedFilter == 'history' ? 96 : 24,
+                    ),
+                    itemCount: events.length,
+                    separatorBuilder: (_, __) => const SizedBox(height: 14),
+                    itemBuilder: (context, index) => _swipeToDelete(
+                      key: ValueKey('log-${_groupId(events[index])}'),
+                      radius: BorderRadius.circular(12),
+                      onDelete: () => _deleteLogCard(events[index]),
+                      child: _buildPhoneEventCard(
+                        events[index],
+                        isDark,
+                        textMain,
+                        textMuted,
+                      ),
+                    ),
                   ),
-                ),
                 ),
         ),
       ],
     );
   }
 
-  int get unreviewedDigestCount =>
-      _digest.where((w) => !w.reviewed).fold(0, (sum, w) => sum + _windowCount(w));
+  int get unreviewedDigestCount => _digest
+      .where((w) => !w.reviewed)
+      .fold(0, (sum, w) => sum + _windowCount(w));
 
   int _windowCount(DigestWindow w) => _digestEvents[w.id]?.length ?? 0;
 
@@ -1410,7 +1795,8 @@ class ActivityScreenState extends State<ActivityScreen>
     final wasExpanded = _expandedDigest.contains(window.id);
     // A window still running can't be reviewed yet, so its end-of-rule
     // notification still covers everything silenced in it.
-    final markReviewed = !window.reviewed && !window.end.isAfter(DateTime.now());
+    final markReviewed =
+        !window.reviewed && !window.end.isAfter(DateTime.now());
     setState(() {
       if (wasExpanded) {
         _expandedDigest.remove(window.id);
@@ -1437,26 +1823,30 @@ class ActivityScreenState extends State<ActivityScreen>
         isDark,
         textMain,
         textMuted,
-        message:
-            'Nothing to catch up on. When a rule ends, the notifications it silenced are grouped here by app.',
+        message: 'Nothing to catch up on. When a rule ends, the notifications it silenced are grouped here by app.',
       );
     }
     return HeaderScrollTransition(
       child: ListView.separated(
-      padding: const EdgeInsets.only(top: 4, bottom: 24),
-      itemCount: _digest.length,
-      separatorBuilder: (_, _) => const SizedBox(height: 12),
-      itemBuilder: (context, index) => _swipeToDelete(
-        key: ValueKey('digest-${_digest[index].id}'),
-        radius: BorderRadius.circular(12),
-        onDelete: () => _deleteDigestWindow(_digest[index]),
-        child: _buildDigestCard(_digest[index], isDark, textMain, textMuted),
+        padding: const EdgeInsets.only(top: 4, bottom: 24),
+        itemCount: _digest.length,
+        separatorBuilder: (_, _) => const SizedBox(height: 12),
+        itemBuilder: (context, index) => _swipeToDelete(
+          key: ValueKey('digest-${_digest[index].id}'),
+          radius: BorderRadius.circular(12),
+          onDelete: () => _deleteDigestWindow(_digest[index]),
+          child: _buildDigestCard(_digest[index], isDark, textMain, textMuted),
+        ),
       ),
-    ));
+    );
   }
 
-  Widget _buildDigestCard(DigestWindow window, bool isDark, Color textMain,
-      Color textMuted) {
+  Widget _buildDigestCard(
+    DigestWindow window,
+    bool isDark,
+    Color textMain,
+    Color textMuted,
+  ) {
     final events = _digestEvents[window.id] ?? const [];
     final header = events.isNotEmpty ? events.first : null;
     final iconBytes = header?['iconBytes'] as Uint8List?;
@@ -1464,8 +1854,9 @@ class ActivityScreenState extends State<ActivityScreen>
     final expanded = _expandedDigest.contains(window.id);
     final unreviewed = !window.reviewed;
     final accent = isDark ? AppTheme.darkPrimary : AppTheme.lightPrimary;
-    final cardBg =
-        isDark ? const Color(0xFF1A211D) : AppTheme.lightSurfaceContainerLow;
+    final cardBg = isDark
+        ? const Color(0xFF1A211D)
+        : AppTheme.lightSurfaceContainerLow;
     final cardBorder = unreviewed
         ? accent.withValues(alpha: isDark ? 0.5 : 0.35)
         : (isDark ? const Color(0xFF2A362F) : Colors.transparent);
@@ -1511,10 +1902,17 @@ class ActivityScreenState extends State<ActivityScreen>
                     ),
                     clipBehavior: Clip.antiAlias,
                     child: iconBytes != null
-                        ? Image.memory(iconBytes,
-                            width: 34, height: 34, fit: BoxFit.cover)
-                        : Icon(_getDefaultIconForApp(appName),
-                            size: 18, color: textMain),
+                        ? Image.memory(
+                            iconBytes,
+                            width: 34,
+                            height: 34,
+                            fit: BoxFit.cover,
+                          )
+                        : Icon(
+                            _getDefaultIconForApp(appName),
+                            size: 18,
+                            color: textMain,
+                          ),
                   ),
                   const SizedBox(width: 10),
                   Expanded(
@@ -1565,8 +1963,10 @@ class ActivityScreenState extends State<ActivityScreen>
                   ),
                   const SizedBox(width: 8),
                   Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 4,
+                    ),
                     decoration: BoxDecoration(
                       color: countBg,
                       borderRadius: BorderRadius.circular(999),
@@ -1608,8 +2008,12 @@ class ActivityScreenState extends State<ActivityScreen>
     );
   }
 
-  Widget _buildDigestEventRow(DigestWindow window, Map<String, dynamic> evt,
-      Color textMain, Color textMuted) {
+  Widget _buildDigestEventRow(
+    DigestWindow window,
+    Map<String, dynamic> evt,
+    Color textMain,
+    Color textMuted,
+  ) {
     final title = (evt['notifTitle'] as String? ?? '').trim();
     final message = (evt['notifMessage'] as String? ?? '').trim();
     return InkWell(
@@ -1651,8 +2055,11 @@ class ActivityScreenState extends State<ActivityScreen>
             ),
             const SizedBox(width: 8),
             Text(
-              _formatClock(DateTime.fromMillisecondsSinceEpoch(
-                  evt['timestampMs'] as int? ?? 0)),
+              _formatClock(
+                DateTime.fromMillisecondsSinceEpoch(
+                  evt['timestampMs'] as int? ?? 0,
+                ),
+              ),
               style: GoogleFonts.plusJakartaSans(
                 fontSize: 11,
                 color: textMuted,
@@ -1665,9 +2072,12 @@ class ActivityScreenState extends State<ActivityScreen>
     );
   }
 
-  Widget _buildPhoneEmptyState(bool isDark, Color textMain, Color textMuted,
-      {String message =
-          'No notifications matching this filter or the log was recently refreshed.'}) {
+  Widget _buildPhoneEmptyState(
+    bool isDark,
+    Color textMain,
+    Color textMuted, {
+    String message = 'No notifications matching this filter or the log was recently refreshed.',
+  }) {
     return Align(
       alignment: Alignment.topCenter,
       child: Container(
@@ -1679,7 +2089,8 @@ class ActivityScreenState extends State<ActivityScreen>
               : AppTheme.lightSurfaceContainerLow,
           borderRadius: BorderRadius.circular(12),
           border: Border.all(
-              color: isDark ? const Color(0xFF2A362F) : Colors.transparent),
+            color: isDark ? const Color(0xFF2A362F) : Colors.transparent,
+          ),
         ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -1693,11 +2104,13 @@ class ActivityScreenState extends State<ActivityScreen>
                     : AppTheme.lightSecondaryContainer,
                 shape: BoxShape.circle,
               ),
-              child: Icon(Icons.notifications_paused_outlined,
-                  size: 24,
-                  color: isDark
-                      ? AppTheme.darkOnSecondaryContainer
-                      : AppTheme.lightOnSecondaryContainer),
+              child: Icon(
+                Icons.notifications_paused_outlined,
+                size: 24,
+                color: isDark
+                    ? AppTheme.darkOnSecondaryContainer
+                    : AppTheme.lightOnSecondaryContainer,
+              ),
             ),
             const SizedBox(height: 12),
             Text(
@@ -1724,16 +2137,20 @@ class ActivityScreenState extends State<ActivityScreen>
     );
   }
 
-  Widget _buildPhoneEventCard(Map<String, dynamic> evt, bool isDark,
-      Color textMain, Color textMuted) {
+  Widget _buildPhoneEventCard(
+    Map<String, dynamic> evt,
+    bool isDark,
+    Color textMain,
+    Color textMuted,
+  ) {
     final isBlocked = evt['isBlocked'] as bool? ?? false;
     final isHistoryOnly = evt['isHistoryOnly'] == true;
     final iconBytes = evt['iconBytes'] as Uint8List?;
     final title = (evt['notifTitle'] as String? ?? '').trim();
     final message = (evt['notifMessage'] as String? ?? '').trim();
     final reason = (evt['reason'] as String? ?? '').trim();
-    final group = (evt['groupEvents'] as List?)?.cast<Map<String, dynamic>>() ??
-        [evt];
+    final group =
+        (evt['groupEvents'] as List?)?.cast<Map<String, dynamic>>() ?? [evt];
     final isGroup = group.length > 1;
     final groupId = _groupId(evt);
     final expanded = isGroup && _expandedGroups.contains(groupId);
@@ -1746,139 +2163,165 @@ class ActivityScreenState extends State<ActivityScreen>
       child: Opacity(
         opacity: uninstalled ? _uninstalledOpacity : 1,
         child: Container(
-        padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(
-          color: isDark
-              ? const Color(0xFF1A211D)
-              : AppTheme.lightSurfaceContainerLow,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(
-              color: isDark ? const Color(0xFF2A362F) : Colors.transparent),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withOpacity(isDark ? 0.2 : 0.04),
-              blurRadius: 2,
-              offset: const Offset(0, 1),
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: isDark
+                ? const Color(0xFF1A211D)
+                : AppTheme.lightSurfaceContainerLow,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: isDark ? const Color(0xFF2A362F) : Colors.transparent,
             ),
-          ],
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withOpacity(isDark ? 0.2 : 0.04),
+                blurRadius: 2,
+                offset: const Offset(0, 1),
+              ),
+            ],
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Container(
+                    width: 34,
+                    height: 34,
+                    decoration: BoxDecoration(
+                      color: isDark
+                          ? AppTheme.darkSurfaceContainerHigh
+                          : AppTheme.lightSurfaceContainerHigh,
+                      borderRadius: BorderRadius.circular(9),
+                    ),
+                    clipBehavior: Clip.antiAlias,
+                    child: iconBytes != null
+                        ? Image.memory(
+                            iconBytes,
+                            width: 34,
+                            height: 34,
+                            fit: BoxFit.cover,
+                          )
+                        : Icon(
+                            evt['icon'] as IconData? ?? Icons.notifications,
+                            size: 18,
+                            color: textMain,
+                          ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          evt['appName'] as String? ?? 'App',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: GoogleFonts.plusJakartaSans(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
+                            color: textMain,
+                            height: 1.3,
+                          ),
+                        ),
+                        Text(
+                          uninstalled
+                              ? 'Uninstalled · ${_timeWithCount(evt)}'
+                              : _timeWithCount(evt),
+                          style: GoogleFonts.plusJakartaSans(
+                            fontSize: 13,
+                            color: textMuted,
+                            height: 1.3,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  _eventStatusBadge(
+                    isBlocked: isBlocked,
+                    isHistoryOnly: isHistoryOnly,
+                    isDark: isDark,
+                  ),
+                ],
+              ),
+              if (title.isNotEmpty ||
+                  message.isNotEmpty ||
+                  reason.isNotEmpty) ...[
+                const SizedBox(height: 12),
                 Container(
-                  width: 34,
-                  height: 34,
+                  padding: const EdgeInsets.all(10),
                   decoration: BoxDecoration(
                     color: isDark
-                        ? AppTheme.darkSurfaceContainerHigh
-                        : AppTheme.lightSurfaceContainerHigh,
-                    borderRadius: BorderRadius.circular(9),
+                        ? const Color(0xFF222B25)
+                        : AppTheme.lightSurfaceContainer,
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(
+                      color: isDark
+                          ? const Color(0xFF2A362F).withOpacity(0.5)
+                          : Colors.transparent,
+                    ),
                   ),
-                  clipBehavior: Clip.antiAlias,
-                  child: iconBytes != null
-                      ? Image.memory(iconBytes,
-                          width: 34, height: 34, fit: BoxFit.cover)
-                      : Icon(evt['icon'] as IconData? ?? Icons.notifications,
-                          size: 18, color: textMain),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        evt['appName'] as String? ?? 'App',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: GoogleFonts.plusJakartaSans(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w700,
-                          color: textMain,
-                          height: 1.3,
-                        ),
-                      ),
-                      Text(
-                        uninstalled
-                            ? 'Uninstalled · ${_timeWithCount(evt)}'
-                            : _timeWithCount(evt),
-                        style: GoogleFonts.plusJakartaSans(
-                          fontSize: 13,
-                          color: textMuted,
-                          height: 1.3,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 8),
-                _eventStatusBadge(
-                  isBlocked: isBlocked,
-                  isHistoryOnly: isHistoryOnly,
-                  isDark: isDark,
-                ),
-              ],
-            ),
-            if (title.isNotEmpty || message.isNotEmpty || reason.isNotEmpty) ...[
-              const SizedBox(height: 12),
-              Container(
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: isDark
-                      ? const Color(0xFF222B25)
-                      : AppTheme.lightSurfaceContainer,
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(
-                    color: isDark
-                        ? const Color(0xFF2A362F).withOpacity(0.5)
-                        : Colors.transparent,
-                  ),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    if (title.isNotEmpty || isGroup)
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              title,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: GoogleFonts.plusJakartaSans(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w700,
-                                color: textMain,
-                              ),
-                            ),
-                          ),
-                          if (isGroup)
-                            InkResponse(
-                              radius: 20,
-                              onTap: () => setState(() => expanded
-                                  ? _expandedGroups.remove(groupId)
-                                  : _expandedGroups.add(groupId)),
-                              child: Padding(
-                                padding: const EdgeInsets.all(4),
-                                child: Icon(
-                                  expanded
-                                      ? Icons.expand_less_rounded
-                                      : Icons.expand_more_rounded,
-                                  size: 22,
-                                  color: textMuted,
+                      if (title.isNotEmpty || isGroup)
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                title,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: GoogleFonts.plusJakartaSans(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w700,
+                                  color: textMain,
                                 ),
                               ),
                             ),
+                            if (isGroup)
+                              InkResponse(
+                                radius: 20,
+                                onTap: () => setState(
+                                  () => expanded
+                                      ? _expandedGroups.remove(groupId)
+                                      : _expandedGroups.add(groupId),
+                                ),
+                                child: Padding(
+                                  padding: const EdgeInsets.all(4),
+                                  child: Icon(
+                                    expanded
+                                        ? Icons.expand_less_rounded
+                                        : Icons.expand_more_rounded,
+                                    size: 22,
+                                    color: textMuted,
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      if (expanded) ...[
+                        // Oldest first so the conversation reads top to bottom.
+                        for (final e in group.reversed) ...[
+                          const SizedBox(height: 6),
+                          Text(
+                            (e['notifMessage'] as String? ?? '').trim(),
+                            style: GoogleFonts.plusJakartaSans(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w400,
+                              color: textMuted,
+                              height: 1.4,
+                            ),
+                          ),
                         ],
-                      ),
-                    if (expanded) ...[
-                      // Oldest first so the conversation reads top to bottom.
-                      for (final e in group.reversed) ...[
-                        const SizedBox(height: 6),
+                      ] else if (message.isNotEmpty || title.isEmpty) ...[
+                        if (title.isNotEmpty) const SizedBox(height: 2),
                         Text(
-                          (e['notifMessage'] as String? ?? '').trim(),
+                          message.isNotEmpty ? message : reason,
+                          maxLines: 3,
+                          overflow: TextOverflow.ellipsis,
                           style: GoogleFonts.plusJakartaSans(
                             fontSize: 13,
                             fontWeight: FontWeight.w400,
@@ -1887,27 +2330,13 @@ class ActivityScreenState extends State<ActivityScreen>
                           ),
                         ),
                       ],
-                    ] else if (message.isNotEmpty || title.isEmpty) ...[
-                      if (title.isNotEmpty) const SizedBox(height: 2),
-                      Text(
-                        message.isNotEmpty ? message : reason,
-                        maxLines: 3,
-                        overflow: TextOverflow.ellipsis,
-                        style: GoogleFonts.plusJakartaSans(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w400,
-                          color: textMuted,
-                          height: 1.4,
-                        ),
-                      ),
                     ],
-                  ],
+                  ),
                 ),
-              ),
+              ],
             ],
-          ],
+          ),
         ),
-      ),
       ),
     );
   }
@@ -1940,7 +2369,10 @@ class ActivityScreenState extends State<ActivityScreen>
             children: [
               Icon(icon, size: 16, color: accent),
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 5,
+                  vertical: 1.5,
+                ),
                 decoration: BoxDecoration(
                   color: containerHigh,
                   borderRadius: BorderRadius.circular(6),
@@ -1980,8 +2412,7 @@ class ActivityScreenState extends State<ActivityScreen>
     );
   }
 
-  Widget _buildFilterPill(
-      String key, String label, int count, bool isDark) {
+  Widget _buildFilterPill(String key, String label, int count, bool isDark) {
     final isSelected = _selectedFilter == key;
     final primary = isDark ? AppTheme.darkPrimary : AppTheme.lightPrimary;
     final containerHigh = isDark
@@ -2012,20 +2443,19 @@ class ActivityScreenState extends State<ActivityScreen>
                 fontWeight: isSelected ? FontWeight.w700 : FontWeight.w600,
                 color: isSelected
                     ? (isDark
-                        ? AppTheme.darkOnPrimary
-                        : AppTheme.lightOnPrimary)
+                          ? AppTheme.darkOnPrimary
+                          : AppTheme.lightOnPrimary)
                     : textMuted,
               ),
             ),
             const SizedBox(width: 5),
             Container(
-              padding:
-                  const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
               decoration: BoxDecoration(
                 color: isSelected
                     ? (isDark
-                        ? AppTheme.darkOnPrimary.withOpacity(0.2)
-                        : AppTheme.lightOnPrimary.withOpacity(0.2))
+                          ? AppTheme.darkOnPrimary.withOpacity(0.2)
+                          : AppTheme.lightOnPrimary.withOpacity(0.2))
                     : containerHigh,
                 borderRadius: BorderRadius.circular(10),
               ),
@@ -2036,8 +2466,8 @@ class ActivityScreenState extends State<ActivityScreen>
                   fontWeight: FontWeight.w800,
                   color: isSelected
                       ? (isDark
-                          ? AppTheme.darkOnPrimary
-                          : AppTheme.lightOnPrimary)
+                            ? AppTheme.darkOnPrimary
+                            : AppTheme.lightOnPrimary)
                       : textMuted,
                 ),
               ),
@@ -2076,8 +2506,9 @@ class _SwipeToDeleteState extends State<_SwipeToDelete> {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final onColor =
-        isDark ? AppTheme.darkOnErrorContainer : AppTheme.lightOnErrorContainer;
+    final onColor = isDark
+        ? AppTheme.darkOnErrorContainer
+        : AppTheme.lightOnErrorContainer;
     return ClipRRect(
       borderRadius: widget.radius,
       child: Stack(
@@ -2095,9 +2526,13 @@ class _SwipeToDeleteState extends State<_SwipeToDelete> {
                   children: [
                     Icon(Icons.delete_outline_rounded, color: onColor),
                     const SizedBox(width: 6),
-                    Text('Delete',
-                        style: GoogleFonts.plusJakartaSans(
-                            color: onColor, fontWeight: FontWeight.w600)),
+                    Text(
+                      'Delete',
+                      style: GoogleFonts.plusJakartaSans(
+                        color: onColor,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
                   ],
                 ),
               ),

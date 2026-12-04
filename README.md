@@ -22,6 +22,12 @@ Every push to `main` is automatically built and published by GitHub Actions. You
 | **🗂️ All Releases Archive** | **[Browse All Releases](https://github.com/nawabrahbar/notiflow/releases)** | Complete history of all published Notiflow builds |
 | **⚙️ GitHub Actions Builds** | **[View CI/CD Workflow Runs](https://github.com/nawabrahbar/notiflow/actions/workflows/build-apk.yml)** | Live build logs and PR workflow artifacts |
 
+Eligible Google Play installs check for updates after startup and on foreground
+resume. Normal updates download without blocking app use, then offer
+**Restart to update**. Settings also provides a manual check and an explicit
+Play Store fallback. Sideloaded builds may not be eligible. See
+[`docs/app-updates.md`](docs/app-updates.md) for behavior and testing requirements.
+
 ---
 
 ## ✨ Key Features
@@ -44,9 +50,10 @@ Every push to `main` is automatically built and published by GitHub Actions. You
   - **Channel / Subtext** (e.g., conversation or account name)
   - **Exact Timestamp** and **Triage Rule Reason** (e.g., `Blocked by ‘Work Focus’ rule (09:00 - 17:00)` or `Silenced by Global Mute override`)
 - **History-only Recording**: Add Apps → Add → **Record history only** saves notifications without app-specific rules. **Quick Mute still applies.** Activity → History → floating **Manage apps** lets you select apps, stop recording without deleting entries, add rules, or separately confirm deletion of recorded history. History-only apps stay out of Rules until scheduling is added. See [`docs/history-only.md`](docs/history-only.md).
-- **Conversation Cards**: Back-to-back messages from the same app and person (same status and capture source, within 30 minutes of each other) are grouped into one expandable card. Duplicate group summaries and your own replies are not logged.
+- **Conversation Cards**: Back-to-back messages from the same app and person (same status and capture source, within 30 minutes of each other) are grouped into one expandable card. In History, other recorded activity also breaks a group, even when it is hidden by the filter. Duplicate group summaries and your own replies are not logged.
 - **Real-Time Feed & Filters**: Live-updating stream with **All**, **Digest**, **History**, **Silenced**, **Allowed** filter chips, in that order. History-only entries show a single **History** status pill in place of **Silenced** or **Allowed**; overlapping filters share one stored event.
 - **30-Day On-Device History**: Events live in a private SQLite database (`notiflow.db`) and are pruned automatically after 30 days.
+- **Weekly Insights**: Dashboard opens a local report with daily recorded and silenced counts, busiest apps, quiet hours and a comparison with the previous week. Hourly per-app counts are kept for 30 days independently of Activity details; collection can be paused or cleared separately. Counts can be included in a backup only when explicitly selected. See [`docs/weekly-focus-insights.md`](docs/weekly-focus-insights.md).
 - **Catch-Up Digest (in-app)**: When a rule window ends, the **Digest** filter shows one card per app and window with the number of unique notifications it silenced. Messaging apps come first, new windows are marked until opened, and the **Dashboard** shows "N silenced notifications — Review now".
 - **Interactive Notification Inspector**: Tap any recorded notification card to open a bottom sheet with full selectable message text (`SelectableText` for copying OTPs/messages) and a one-tap **Open App** button.
 
@@ -55,8 +62,8 @@ Every push to `main` is automatically built and published by GitHub Actions. You
 - **Per-App Instant Mute Pills**: Temporarily mute any individual app for **15m**, **30m**, **1h**, or **Today 24h** from the App Details screen without altering recurring schedules.
 
 ### 4. Rules Backup & Portability (`.notiflow`)
-- **Export `.notiflow` Backup File**: Serialize all managed apps (including History-only selections), schedules, and preferences into a `.notiflow` file (`notiflow_backup_<timestamp>.notiflow`) and save it directly to your chosen folder on device storage via Android's native Storage Access Framework (`Intent.ACTION_CREATE_DOCUMENT`). Notification content is not included.
-- **1-Tap Import from Storage**: Settings → Import opens the system file picker directly (`Intent.ACTION_OPEN_DOCUMENT`) and restores the selected `.notiflow` file in place, then shows an **Import complete** bottom sheet listing imported apps, apps waiting for install, skipped apps and saved rules.
+- **Selective `.notiflow` Backup**: Choose optional settings, Insights, and Activity categories before saving. Activity can include private notification content. The file is compressed and encoded, not securely encrypted; legacy plain-JSON backups remain importable.
+- **Selective Import**: Settings and onboarding inspect the backup before offering independent app/section selection and Merge or Replace controls. Replacements apply only to selected scopes; the result sheet reports restored, vaulted, skipped and conflicting items.
 
 ### 5. 100% On-Device Privacy, Semantic Feedback & Zero Telemetry
 - **Zero Network Access**: `android.permission.INTERNET` is completely omitted from [`AndroidManifest.xml`](android/app/src/main/AndroidManifest.xml). It is physically impossible for the app to transmit data off your device.
@@ -133,7 +140,7 @@ Notiflow is organized into **11 screens** across a clean 4-layer architecture (`
   - **Quick Load Rule Templates**: Reusable schedule rule dropdown with deduplication, pre-seeded with `"Focus Hours"` (09:00 AM – 05:00 PM, Mon–Fri); the default is fixed, while other saved rules can be edited (name, behaviour, times and days) from Settings → Saved Rules without changing apps already using them.
   - **Multiple Schedules per App**: Full support for attaching multiple active schedules to a single app with independent monitoring switches.
   - **Unified `.notiflow` Backup**: Single backup file format bundling rule templates alongside managed apps and schedules with 100% backward compatibility.
-  - **Google Play In-App Updates**: Added zero-network In-App Update checker via Play Core IPC (`in_app_update`), maintaining strict 100% on-device privacy with **zero `INTERNET` permission** in [`AndroidManifest.xml`](android/app/src/main/AndroidManifest.xml).
+  - **Google Play In-App Updates**: Introduced update checks through Play Core IPC without adding `INTERNET` permission to Notiflow. Google Play handles network access. The current [update flow](docs/app-updates.md) adds automatic foreground checks, flexible downloads and an explicit restart action.
   - **12-Hour vs 24-Hour Time Format Option**: Added configurable time display preference under Settings, instantly updating schedule cards, dropdown templates, and activity logs across the entire app.
   - **Phone & Tablet Form Factors**: Restricted supported screen targets exclusively to Phone and Tablet devices.
 - **v1.5.4 (`+9`) — Direct Permission Deep-Link, Auto-Return & Clean Play Store Onboarding**:

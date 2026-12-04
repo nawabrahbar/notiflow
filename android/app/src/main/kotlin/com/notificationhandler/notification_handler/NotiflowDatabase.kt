@@ -6,6 +6,7 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.UUID
 
 /**
  * On-device SQLite store for the Activity log and Catch-Up Digest rule windows.
@@ -16,7 +17,7 @@ class NotiflowDatabase internal constructor(context: Context, databaseName: Stri
 
     companion object {
         const val DB_NAME = "notiflow.db"
-        private const val DB_VERSION = 3
+        private const val DB_VERSION = 5
         const val RETENTION_MS = 30L * 24 * 60 * 60 * 1000
         private const val MAX_TEXT_LENGTH = 1000
         /** A group summary posted this close to a real message of the same app repeats it. */
@@ -62,7 +63,8 @@ class NotiflowDatabase internal constructor(context: Context, databaseName: Stri
                 window_id INTEGER,
                 is_group_summary INTEGER NOT NULL DEFAULT 0,
                 delivery TEXT,
-                history_only INTEGER NOT NULL DEFAULT 0
+                history_only INTEGER NOT NULL DEFAULT 0,
+                backup_id TEXT NOT NULL UNIQUE
             )
             """.trimIndent()
         )
@@ -76,7 +78,8 @@ class NotiflowDatabase internal constructor(context: Context, databaseName: Stri
                 start_ms INTEGER NOT NULL,
                 end_ms INTEGER NOT NULL,
                 reviewed INTEGER NOT NULL DEFAULT 0,
-                digest_posted INTEGER NOT NULL DEFAULT 0
+                digest_posted INTEGER NOT NULL DEFAULT 0,
+                backup_id TEXT NOT NULL UNIQUE
             )
             """.trimIndent()
         )
@@ -85,6 +88,7 @@ class NotiflowDatabase internal constructor(context: Context, databaseName: Stri
         db.execSQL("CREATE INDEX idx_events_window ON notification_events(window_id)")
         db.execSQL("CREATE INDEX idx_windows_package_end ON rule_windows(package_name, end_ms)")
         createHeldTable(db)
+        createInsightsTables(db)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -95,6 +99,24 @@ class NotiflowDatabase internal constructor(context: Context, databaseName: Stri
         if (oldVersion < 3) {
             db.execSQL("ALTER TABLE notification_events ADD COLUMN history_only INTEGER NOT NULL DEFAULT 0")
         }
+        if (oldVersion < 4) createInsightsTables(db)
+        if (oldVersion < 5) {
+            for (table in listOf("notification_events", "rule_windows")) {
+                db.execSQL("ALTER TABLE $table ADD COLUMN backup_id TEXT")
+                db.execSQL("UPDATE $table SET backup_id = lower(hex(randomblob(16)))")
+                db.execSQL("CREATE UNIQUE INDEX idx_${table}_backup_id ON $table(backup_id)")
+            }
+        }
+    }
+
+    private fun createInsightsTables(db: SQLiteDatabase) {
+        db.execSQL("CREATE TABLE insight_hours (package_name TEXT NOT NULL, app_name TEXT NOT NULL, hour_ms INTEGER NOT NULL, allowed INTEGER NOT NULL DEFAULT 0, silenced INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(package_name, hour_ms))")
+        db.execSQL("CREATE TABLE insight_active (notification_key TEXT PRIMARY KEY, seen_ms INTEGER NOT NULL)")
+        db.execSQL("CREATE TABLE insight_summaries (package_name TEXT NOT NULL, post_ms INTEGER NOT NULL, hour_ms INTEGER NOT NULL, action TEXT NOT NULL)")
+        db.execSQL("CREATE TABLE insight_coverage (start_ms INTEGER NOT NULL, end_ms INTEGER)")
+        db.execSQL("CREATE TABLE insight_settings (id INTEGER PRIMARY KEY CHECK(id = 1), enabled INTEGER NOT NULL)")
+        db.execSQL("INSERT INTO insight_settings(id, enabled) VALUES(1, 1)")
+        db.execSQL("INSERT INTO insight_coverage(start_ms) VALUES(?)", arrayOf(System.currentTimeMillis()))
     }
 
     /**
@@ -177,6 +199,7 @@ class NotiflowDatabase internal constructor(context: Context, databaseName: Stri
             put("rule_name", ruleName)
             put("start_ms", effectiveStart)
             put("end_ms", endMs)
+            put("backup_id", UUID.randomUUID().toString())
         }
         return db.insertOrThrow("rule_windows", null, values)
     }
@@ -189,6 +212,18 @@ class NotiflowDatabase internal constructor(context: Context, databaseName: Stri
     @Synchronized
     fun recordEvent(input: EventInput, windowId: Long?, dedupWindowMs: Long): Boolean {
         val db = writableDatabase
+        db.beginTransaction()
+        try {
+            val recorded = recordEventInTransaction(db, input, windowId, dedupWindowMs)
+            if (recorded) recordInsight(db, input)
+            db.setTransactionSuccessful()
+            return recorded
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    private fun recordEventInTransaction(db: SQLiteDatabase, input: EventInput, windowId: Long?, dedupWindowMs: Long): Boolean {
         val values = ContentValues().apply {
             put("package_name", input.packageName)
             put("app_name", input.appName)
@@ -236,8 +271,453 @@ class NotiflowDatabase internal constructor(context: Context, databaseName: Stri
             }
         }
 
+        values.put("backup_id", UUID.randomUUID().toString())
         db.insertOrThrow("notification_events", null, values)
         return true
+    }
+
+    private fun recordInsight(db: SQLiteDatabase, input: EventInput) {
+        if (!insightsEnabled(db)) return
+        val now = System.currentTimeMillis()
+        if (!input.isGroupSummary) {
+            db.rawQuery(
+                "SELECT rowid, hour_ms, action FROM insight_summaries WHERE package_name = ? AND post_ms BETWEEN ? AND ?",
+                arrayOf(input.packageName, (input.postTimeMs - SUMMARY_SIBLING_MS).toString(), (input.postTimeMs + SUMMARY_SIBLING_MS).toString())
+            ).use { cursor ->
+                while (cursor.moveToNext()) {
+                    val column = if (cursor.getString(2) == "silenced") "silenced" else "allowed"
+                    db.execSQL(
+                        "UPDATE insight_hours SET $column = MAX(0, $column - 1) WHERE package_name = ? AND hour_ms = ?",
+                        arrayOf<Any>(input.packageName, cursor.getLong(1))
+                    )
+                    db.delete("insight_summaries", "rowid = ?", arrayOf(cursor.getLong(0).toString()))
+                }
+            }
+        }
+        if (input.notificationKey.isNotBlank()) {
+            val values = ContentValues().apply {
+                put("notification_key", insightKey(input.notificationKey))
+                put("seen_ms", now)
+            }
+            if (db.insertWithOnConflict("insight_active", null, values, SQLiteDatabase.CONFLICT_IGNORE) == -1L) return
+        }
+        val offset = java.util.TimeZone.getDefault().getOffset(now).toLong()
+        val hour = Math.floorDiv(now + offset, 3_600_000L) * 3_600_000L - offset
+        db.execSQL(
+            "INSERT OR IGNORE INTO insight_hours(package_name, app_name, hour_ms) VALUES(?, ?, ?)",
+            arrayOf<Any>(input.packageName, input.appName, hour)
+        )
+        val column = if (input.isBlocked) "silenced" else "allowed"
+        db.execSQL(
+            "UPDATE insight_hours SET $column = $column + 1, app_name = ? WHERE package_name = ? AND hour_ms = ?",
+            arrayOf<Any>(input.appName, input.packageName, hour)
+        )
+        if (input.isGroupSummary) {
+            db.execSQL(
+                "INSERT INTO insight_summaries(package_name, post_ms, hour_ms, action) VALUES(?, ?, ?, ?)",
+                arrayOf<Any>(input.packageName, input.postTimeMs, hour, column)
+            )
+        }
+    }
+
+    private fun insightsEnabled(db: SQLiteDatabase): Boolean =
+        db.rawQuery("SELECT enabled FROM insight_settings WHERE id = 1", null).use {
+            check(it.moveToFirst()) { "Insights settings missing" }
+            it.getInt(0) == 1
+        }
+
+    private fun insightKey(key: String): String =
+        java.security.MessageDigest.getInstance("SHA-256")
+            .digest(key.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it.toInt() and 0xff) }
+
+    @Synchronized
+    fun forgetInsightNotification(key: String) {
+        writableDatabase.delete("insight_active", "notification_key = ?", arrayOf(insightKey(key)))
+    }
+
+    @Synchronized
+    fun setInsightsEnabled(enabled: Boolean) {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            if (insightsEnabled(db) != enabled) {
+                val now = System.currentTimeMillis()
+                db.execSQL("UPDATE insight_settings SET enabled = ? WHERE id = 1", arrayOf(if (enabled) 1 else 0))
+                if (enabled) db.execSQL("INSERT INTO insight_coverage(start_ms) VALUES(?)", arrayOf(now))
+                else db.execSQL("UPDATE insight_coverage SET end_ms = ? WHERE end_ms IS NULL", arrayOf(now))
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    @Synchronized
+    fun clearInsights() {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            db.delete("insight_hours", null, null)
+            db.delete("insight_summaries", null, null)
+            db.delete("insight_coverage", null, null)
+            if (insightsEnabled(db)) {
+                db.execSQL("INSERT INTO insight_coverage(start_ms) VALUES(?)", arrayOf(System.currentTimeMillis()))
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    @Synchronized
+    fun getInsightsJson(): String {
+        val db = readableDatabase
+        val cutoff = System.currentTimeMillis() - RETENTION_MS
+        val buckets = JSONArray()
+        db.rawQuery("SELECT package_name, app_name, hour_ms, allowed, silenced FROM insight_hours WHERE hour_ms >= ? ORDER BY hour_ms", arrayOf((cutoff - 3_600_000L).toString())).use { c ->
+            while (c.moveToNext()) buckets.put(JSONObject().apply {
+                put("packageName", c.getString(0))
+                put("appName", c.getString(1))
+                put("hourMs", c.getLong(2))
+                put("allowed", c.getInt(3))
+                put("silenced", c.getInt(4))
+            })
+        }
+        val coverage = JSONArray()
+        db.rawQuery("SELECT start_ms, end_ms FROM insight_coverage WHERE end_ms IS NULL OR end_ms >= ? ORDER BY start_ms", arrayOf(cutoff.toString())).use { c ->
+            while (c.moveToNext()) coverage.put(JSONObject().apply {
+                put("startMs", c.getLong(0))
+                if (!c.isNull(1)) put("endMs", c.getLong(1))
+            })
+        }
+        return JSONObject().put("enabled", insightsEnabled(db)).put("buckets", buckets).put("coverage", coverage).toString()
+    }
+
+    /**
+     * Captures only explicitly requested backup sections. This does not prune,
+     * modify coverage or export held-notification state.
+     */
+    @Synchronized
+    fun getBackupSnapshot(categories: Set<String>, includeInsights: Boolean, nowMs: Long): String {
+        require(categories.all { it in setOf("history", "digest", "silenced", "allowed") }) {
+            "Unknown Activity backup category"
+        }
+        val db = writableDatabase
+        val cutoff = nowMs - RETENTION_MS
+        val snapshot = JSONObject()
+        db.beginTransaction()
+        try {
+            if (categories.isNotEmpty()) {
+                val events = JSONArray()
+                val windows = JSONArray()
+                val includedWindows = mutableSetOf<String>()
+                val ranges = mutableMapOf<Pair<String, String>, Pair<Long, Long>>()
+                db.rawQuery(
+                    "SELECT e.backup_id, e.package_name, e.app_name, e.title, e.message, e.sub_text, " +
+                        "e.category, e.post_time_ms, e.action, e.reason, e.rule_name, e.time_window, " +
+                        "e.conversation_key, e.history_only, e.is_group_summary, e.delivery, " +
+                        "w.backup_id, w.app_name, w.rule_name, w.start_ms, w.end_ms, w.reviewed " +
+                        "FROM notification_events e LEFT JOIN rule_windows w ON e.window_id = w.id " +
+                        "WHERE e.post_time_ms >= ? AND e.post_time_ms <= ? ORDER BY e.post_time_ms, e.id",
+                    arrayOf(cutoff.toString(), nowMs.toString())
+                ).use { cursor ->
+                    while (cursor.moveToNext()) {
+                        val history = cursor.getInt(13) != 0
+                        val summary = cursor.getInt(14) != 0
+                        val digest = !cursor.isNull(16) &&
+                            cursor.getLong(20) <= nowMs - 60_000L &&
+                            cursor.getString(8) == "silenced" && !summary
+                        val memberships = buildSet {
+                            if ("history" in categories && history) add("history")
+                            if ("silenced" in categories && cursor.getString(8) == "silenced") add("silenced")
+                            if ("allowed" in categories && cursor.getString(8) == "allowed") add("allowed")
+                            if ("digest" in categories && digest) add("digest")
+                        }
+                        if (memberships.isEmpty()) continue
+                        val timestamp = cursor.getLong(7)
+                        for (category in memberships) {
+                            val key = cursor.getString(1) to category
+                            val previous = ranges[key]
+                            ranges[key] = if (previous == null) timestamp to timestamp
+                                else minOf(previous.first, timestamp) to maxOf(previous.second, timestamp)
+                        }
+                        val event = JSONObject().apply {
+                            put("id", cursor.getString(0))
+                            put("packageName", cursor.getString(1))
+                            put("appName", cursor.getString(2) ?: "")
+                            put("title", cursor.getString(3) ?: "")
+                            put("message", cursor.getString(4) ?: "")
+                            put("subText", cursor.getString(5) ?: "")
+                            put("category", cursor.getString(6) ?: "")
+                            put("timestampMs", cursor.getLong(7))
+                            put("action", cursor.getString(8))
+                            put("reason", cursor.getString(9) ?: "")
+                            put("ruleName", cursor.getString(10) ?: "")
+                            put("timeWindow", cursor.getString(11) ?: "")
+                            put("conversationKey", cursor.getString(12) ?: "")
+                            put("historyOnly", history)
+                            put("groupSummary", summary)
+                            if (!cursor.isNull(15)) put("delivery", cursor.getString(15))
+                        }
+                        if ("digest" in categories && digest) {
+                            val id = cursor.getString(16)
+                            event.put("windowId", id)
+                            if (includedWindows.add(id)) {
+                                windows.put(JSONObject().apply {
+                                    put("id", id)
+                                    put("packageName", cursor.getString(1))
+                                    put("appName", cursor.getString(17) ?: "")
+                                    put("ruleName", cursor.getString(18) ?: "")
+                                    put("startMs", cursor.getLong(19))
+                                    put("endMs", cursor.getLong(20))
+                                    put("reviewed", cursor.getInt(21) != 0)
+                                })
+                            }
+                        }
+                        events.put(event)
+                    }
+                }
+                val rangeJson = JSONArray()
+                for ((key, range) in ranges.entries.sortedWith(compareBy({ it.key.first }, { it.key.second }))) {
+                    rangeJson.put(JSONObject().put("packageName", key.first).put("category", key.second)
+                        .put("startMs", range.first).put("endMs", range.second))
+                }
+                snapshot.put("activity", JSONObject()
+                    .put("categories", JSONArray(categories.sorted()))
+                    .put("ranges", rangeJson)
+                    .put("events", events)
+                    .put("windows", windows))
+            }
+            if (includeInsights) {
+                val buckets = JSONArray()
+                db.rawQuery(
+                    "SELECT package_name, app_name, hour_ms, allowed, silenced FROM insight_hours " +
+                        "WHERE hour_ms >= ? AND hour_ms <= ? ORDER BY hour_ms",
+                    arrayOf((cutoff - 3_600_000L).toString(), nowMs.toString())
+                ).use { cursor ->
+                    while (cursor.moveToNext()) buckets.put(JSONObject().apply {
+                        put("packageName", cursor.getString(0))
+                        put("appName", cursor.getString(1))
+                        put("hourMs", cursor.getLong(2))
+                        put("allowed", cursor.getInt(3))
+                        put("silenced", cursor.getInt(4))
+                    })
+                }
+                val coverage = JSONArray()
+                db.rawQuery(
+                    "SELECT start_ms, end_ms FROM insight_coverage WHERE start_ms <= ? " +
+                        "AND (end_ms IS NULL OR end_ms >= ?) ORDER BY start_ms",
+                    arrayOf(nowMs.toString(), cutoff.toString())
+                ).use { cursor ->
+                    while (cursor.moveToNext()) coverage.put(JSONObject().apply {
+                        put("startMs", maxOf(cutoff, cursor.getLong(0)))
+                        put("endMs", if (cursor.isNull(1)) nowMs else minOf(nowMs, cursor.getLong(1)))
+                    })
+                }
+                snapshot.put("insights", JSONObject().put("buckets", buckets).put("coverage", coverage))
+            }
+            db.setTransactionSuccessful()
+            return snapshot.toString()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    /**
+     * Restores user-selected optional data in one SQLite transaction. Imported
+     * events never pass through recordEvent, so they cannot affect Insights or
+     * schedule/replay notifications.
+     */
+    @Synchronized
+    fun restoreBackupSnapshot(
+        snapshotJson: String,
+        activityPackages: Set<String>,
+        activityCategories: Set<String>,
+        activityReplace: Boolean,
+        insightsPackages: Set<String>,
+        insightsReplace: Boolean,
+        nowMs: Long
+    ): JSONObject {
+        require(activityCategories.all { it in setOf("history", "digest", "silenced", "allowed") }) {
+            "Unknown Activity backup category"
+        }
+        val snapshot = JSONObject(snapshotJson)
+        val cutoff = nowMs - RETENTION_MS
+        val db = writableDatabase
+        val restored = JSONObject()
+        val activity = snapshot.optJSONObject("activity")
+        val insightData = snapshot.optJSONObject("insights")
+        db.beginTransaction()
+        try {
+            var importedEvents = 0
+            var skippedEvents = 0
+            var oldEvents = 0
+            var importedWindows = 0
+            var importedBuckets = 0
+            var skippedBuckets = 0
+            var oldBuckets = 0
+            var skippedCoverage = 0
+
+            if (activity != null && activityCategories.isNotEmpty()) {
+                val ranges = activity.optJSONArray("ranges") ?: JSONArray()
+                if (activityReplace) {
+                    for (i in 0 until ranges.length()) {
+                        val range = ranges.getJSONObject(i)
+                        val pkg = range.getString("packageName")
+                        val category = range.getString("category")
+                        val start = range.getLong("startMs")
+                        val end = range.getLong("endMs")
+                        if (pkg !in activityPackages || category !in activityCategories || start > end) continue
+                        val ids = mutableListOf<Long>()
+                        db.rawQuery(
+                            "SELECT e.id, e.action, e.history_only, e.is_group_summary, e.window_id, w.end_ms " +
+                                "FROM notification_events e LEFT JOIN rule_windows w ON e.window_id = w.id " +
+                                "WHERE e.package_name = ? AND e.post_time_ms BETWEEN ? AND ?",
+                            arrayOf(pkg, start.toString(), end.toString())
+                        ).use { cursor ->
+                            while (cursor.moveToNext()) {
+                                val history = cursor.getInt(2) != 0
+                                val action = cursor.getString(1)
+                                val digest = !cursor.isNull(4) && cursor.getString(1) == "silenced" &&
+                                    cursor.getInt(3) == 0 &&
+                                    !cursor.isNull(5) && cursor.getLong(5) <= nowMs - 60_000L
+                                val matches = (category == "history" && history) ||
+                                    (category == "silenced" && action == "silenced") ||
+                                    (category == "allowed" && action == "allowed") ||
+                                    (category == "digest" && digest && action == "silenced")
+                                val alsoUnselected = (history && "history" !in activityCategories) ||
+                                    (action == "silenced" && "silenced" !in activityCategories) ||
+                                    (action == "allowed" && "allowed" !in activityCategories) ||
+                                    (digest && "digest" !in activityCategories)
+                                if (matches && !alsoUnselected) ids.add(cursor.getLong(0))
+                            }
+                        }
+                        for (id in ids) db.delete("notification_events", "id = ?", arrayOf(id.toString()))
+                    }
+                }
+
+                val windows = activity.optJSONArray("windows") ?: JSONArray()
+                val windowIds = mutableMapOf<String, Long>()
+                if ("digest" in activityCategories) {
+                    for (i in 0 until windows.length()) {
+                        val item = windows.getJSONObject(i)
+                        val packageName = item.getString("packageName")
+                        val end = item.getLong("endMs")
+                        if (packageName !in activityPackages || end < cutoff || end > nowMs) continue
+                        val backupId = item.getString("id")
+                        if (backupId.isBlank()) throw IllegalArgumentException("Invalid Digest identity")
+                        var localId: Long? = null
+                        db.rawQuery("SELECT id FROM rule_windows WHERE backup_id = ?", arrayOf(backupId)).use {
+                            if (it.moveToFirst()) localId = it.getLong(0)
+                        }
+                        if (localId == null) {
+                            val values = ContentValues().apply {
+                                put("package_name", packageName)
+                                put("app_name", item.optString("appName"))
+                                put("rule_name", item.optString("ruleName").ifBlank { null })
+                                put("start_ms", item.getLong("startMs"))
+                                put("end_ms", end)
+                                put("reviewed", if (item.optBoolean("reviewed")) 1 else 0)
+                                put("digest_posted", DIGEST_SKIPPED)
+                                put("backup_id", backupId)
+                            }
+                            localId = db.insertOrThrow("rule_windows", null, values)
+                            importedWindows++
+                        }
+                        windowIds[backupId] = localId!!
+                    }
+                }
+
+                val events = activity.optJSONArray("events") ?: JSONArray()
+                for (i in 0 until events.length()) {
+                    val item = events.getJSONObject(i)
+                    val packageName = item.optString("packageName")
+                    if (packageName !in activityPackages) continue
+                    val action = item.optString("action")
+                    if (action != "allowed" && action != "silenced") throw IllegalArgumentException("Invalid Activity action")
+                    val history = item.optBoolean("historyOnly")
+                    val summary = item.optBoolean("groupSummary")
+                    val backupWindow = item.optString("windowId").takeIf { it.isNotBlank() }
+                    val isDigest = backupWindow != null && "digest" in activityCategories
+                    val matches = (history && "history" in activityCategories) ||
+                        (action == "silenced" && "silenced" in activityCategories) ||
+                        (action == "allowed" && "allowed" in activityCategories) ||
+                        (isDigest && action == "silenced")
+                    if (!matches) continue
+                    val time = item.optLong("timestampMs", -1)
+                    if (time < cutoff) { oldEvents++; continue }
+                    if (time > nowMs + 60_000L) throw IllegalArgumentException("Activity timestamp is in the future")
+                    val backupId = item.optString("id")
+                    if (backupId.isBlank()) { skippedEvents++; continue }
+                    val values = ContentValues().apply {
+                        put("backup_id", backupId)
+                        put("package_name", packageName)
+                        put("app_name", item.optString("appName"))
+                        put("title", item.optString("title").take(MAX_TEXT_LENGTH))
+                        put("message", item.optString("message").take(MAX_TEXT_LENGTH))
+                        put("sub_text", item.optString("subText").take(MAX_TEXT_LENGTH))
+                        put("category", item.optString("category"))
+                        put("post_time_ms", time)
+                        put("action", action)
+                        put("reason", item.optString("reason"))
+                        put("rule_name", item.optString("ruleName").ifBlank { null })
+                        put("time_window", item.optString("timeWindow").ifBlank { null })
+                        put("conversation_key", item.optString("conversationKey"))
+                        put("history_only", if (history) 1 else 0)
+                        put("is_group_summary", if (summary) 1 else 0)
+                        put("delivery", item.optString("delivery").ifBlank { null })
+                        if (isDigest) put("window_id", windowIds[backupWindow]) else putNull("window_id")
+                    }
+                    if (db.insertWithOnConflict(
+                            "notification_events", null, values, SQLiteDatabase.CONFLICT_IGNORE
+                        ) == -1L
+                    ) skippedEvents++ else importedEvents++
+                }
+            }
+
+            if (insightData != null && insightsPackages.isNotEmpty()) {
+                val buckets = insightData.optJSONArray("buckets") ?: JSONArray()
+                for (i in 0 until buckets.length()) {
+                    val item = buckets.getJSONObject(i)
+                    val packageName = item.optString("packageName")
+                    if (packageName !in insightsPackages) continue
+                    val hour = item.optLong("hourMs", -1)
+                    if (hour < cutoff - 3_600_000L) { oldBuckets++; continue }
+                    if (hour > nowMs) throw IllegalArgumentException("Insights bucket is in the future")
+                    val allowed = item.optInt("allowed", -1)
+                    val silenced = item.optInt("silenced", -1)
+                    if (allowed < 0 || silenced < 0) throw IllegalArgumentException("Invalid Insights bucket")
+                    val values = ContentValues().apply {
+                        put("package_name", packageName)
+                        put("app_name", item.optString("appName"))
+                        put("hour_ms", hour)
+                        put("allowed", allowed)
+                        put("silenced", silenced)
+                    }
+                    val conflict = if (insightsReplace) SQLiteDatabase.CONFLICT_REPLACE else SQLiteDatabase.CONFLICT_IGNORE
+                    if (db.insertWithOnConflict("insight_hours", null, values, conflict) == -1L) skippedBuckets++
+                    else importedBuckets++
+                }
+                val coverage = insightData.optJSONArray("coverage") ?: JSONArray()
+                // Coverage describes collection on the source device. The
+                // current schema has only one destination-wide coverage track,
+                // so importing it would falsely imply local collection.
+                skippedCoverage = coverage.length()
+            }
+            restored.put("events", importedEvents)
+            restored.put("skippedEvents", skippedEvents)
+            restored.put("oldEvents", oldEvents)
+            restored.put("windows", importedWindows)
+            restored.put("buckets", importedBuckets)
+            restored.put("skippedBuckets", skippedBuckets)
+            restored.put("oldBuckets", oldBuckets)
+            restored.put("skippedCoverage", skippedCoverage)
+            db.setTransactionSuccessful()
+            return restored
+        } finally {
+            db.endTransaction()
+        }
     }
 
     private fun hasMessageSibling(db: SQLiteDatabase, packageName: String, postTimeMs: Long): Boolean =
@@ -272,6 +752,10 @@ class NotiflowDatabase internal constructor(context: Context, databaseName: Stri
         db.delete("notification_events", "post_time_ms < ?", arrayOf(cutoffMs.toString()))
         db.delete("rule_windows", "end_ms < ?", arrayOf(cutoffMs.toString()))
         db.delete("held_notifications", "release_at_ms < ?", arrayOf(cutoffMs.toString()))
+        db.delete("insight_hours", "hour_ms < ?", arrayOf((cutoffMs - 3_600_000L).toString()))
+        db.delete("insight_active", "seen_ms < ?", arrayOf(cutoffMs.toString()))
+        db.delete("insight_summaries", "hour_ms < ?", arrayOf(cutoffMs.toString()))
+        db.delete("insight_coverage", "end_ms IS NOT NULL AND end_ms < ?", arrayOf(cutoffMs.toString()))
     }
 
     /**
@@ -336,6 +820,25 @@ class NotiflowDatabase internal constructor(context: Context, databaseName: Stri
         db.delete("rule_windows", null, null)
     }
 
+    @Synchronized
+    fun resetAllData() {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            for (table in listOf(
+                "held_notifications", "notification_events", "rule_windows",
+                "insight_hours", "insight_active", "insight_summaries", "insight_coverage"
+            )) {
+                db.delete(table, null, null)
+            }
+            db.execSQL("UPDATE insight_settings SET enabled = 1 WHERE id = 1")
+            db.execSQL("INSERT INTO insight_coverage(start_ms) VALUES(?)", arrayOf(System.currentTimeMillis()))
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
     /** Copies the legacy SharedPreferences Activity log (newest first) into the database. */
     @Synchronized
     fun importLegacyEvents(rawJson: String) {
@@ -363,6 +866,7 @@ class NotiflowDatabase internal constructor(context: Context, databaseName: Stri
                     put("reason", e.optString("reason"))
                     put("rule_name", e.optString("ruleName").ifBlank { null })
                     put("time_window", e.optString("timeWindow").ifBlank { null })
+                    put("backup_id", UUID.randomUUID().toString())
                 }
                 db.insertOrThrow("notification_events", null, values)
             }
@@ -384,6 +888,23 @@ class NotiflowDatabase internal constructor(context: Context, databaseName: Stri
             arrayOf(packageName)
         ).use { c -> while (c.moveToNext()) ids.add(c.getLong(0)) }
         deleteEvents(ids)
+    }
+
+    @Synchronized
+    fun deleteActivityForApps(packages: List<String>) {
+        require(packages.isNotEmpty())
+        val placeholders = packages.joinToString(",") { "?" }
+        val ids = mutableListOf<Long>()
+        readableDatabase.rawQuery(
+            "SELECT id FROM notification_events WHERE package_name IN ($placeholders)",
+            packages.toTypedArray()
+        ).use { c -> while (c.moveToNext()) ids.add(c.getLong(0)) }
+        deleteEvents(ids)
+    }
+
+    @Synchronized
+    fun deleteAllActivityDetails() {
+        writableDatabase.delete("notification_events", null, null)
     }
 
     /** Activity log JSON (newest first) in the shape the Flutter Activity screen expects. */

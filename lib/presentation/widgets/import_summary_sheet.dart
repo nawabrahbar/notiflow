@@ -6,9 +6,11 @@ import '../../data/services/installed_apps_cache.dart';
 import '../../domain/models/import_report.dart';
 import '../theme/app_theme.dart';
 import 'app_toast.dart';
+import 'app_dialog.dart';
+import 'bottom_sheet_constraints.dart';
+import 'import_app_row.dart';
 
-/// Shows what a backup import did: imported apps, apps waiting for install,
-/// skipped apps and saved rules. Resolves to true when the user taps View Rules.
+/// Shows the results of a backup import. Resolves to true on View Rules.
 /// Apps waiting for install can be removed from the vault via [repository].
 Future<bool> showImportSummarySheet(
   BuildContext context,
@@ -20,7 +22,7 @@ Future<bool> showImportSummarySheet(
     useRootNavigator: true,
     isScrollControlled: true,
     backgroundColor: Colors.transparent,
-    constraints: const BoxConstraints(maxWidth: 560),
+    constraints: bottomSheetConstraints(context, maxWidth: 560),
     builder: (_) => ImportSummarySheet(report: report, repository: repository),
   );
   return viewRules ?? false;
@@ -32,66 +34,22 @@ Future<bool> _confirmVaultRemoval(
   ImportReportApp item,
 ) async {
   final name = item.app.displayName;
-  final isDark = Theme.of(context).brightness == Brightness.dark;
-  final textMain = isDark ? AppTheme.darkOnSurface : AppTheme.lightOnSurface;
-  final textMuted = isDark
-      ? AppTheme.darkOnSurfaceVariant
-      : AppTheme.lightOnSurfaceVariant;
   final rules = item.ruleCount == 1
       ? 'its saved rule'
       : 'its ${item.ruleCount} saved rules';
 
   final confirmed = await showDialog<bool>(
     context: context,
-    builder: (ctx) => AlertDialog(
-      backgroundColor: isDark
-          ? AppTheme.darkSurfaceContainerLow
-          : AppTheme.lightSurfaceContainerLow,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-      title: Text(
-        'Remove $name?',
-        style: GoogleFonts.newsreader(
-          fontWeight: FontWeight.w600,
-          fontSize: 20,
-          color: textMain,
-        ),
-      ),
-      content: Text(
-        '$name and $rules will be deleted from the vault. '
-        'They won\'t turn on if you install $name later.',
-        style: GoogleFonts.plusJakartaSans(
-          fontSize: 13,
-          height: 1.45,
-          color: textMuted,
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(ctx).pop(false),
-          child: Text(
-            'Cancel',
-            style: GoogleFonts.plusJakartaSans(
-              color: textMuted,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-        ),
-        ElevatedButton(
-          key: const ValueKey('import-summary-remove-confirm'),
-          style: ElevatedButton.styleFrom(
-            backgroundColor: AppTheme.signalError,
-            foregroundColor: Colors.white,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(10),
-            ),
-          ),
-          onPressed: () => Navigator.of(ctx).pop(true),
-          child: Text(
-            'Remove',
-            style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w700),
-          ),
-        ),
-      ],
+    builder: (ctx) => AppConfirmationDialog(
+      title: 'Remove $name?',
+      message:
+          '$name and $rules will be deleted from the vault. '
+          'They won\'t turn on if you install $name later.',
+      confirmLabel: 'Remove',
+      confirmKey: const ValueKey('import-summary-remove-confirm'),
+      destructive: true,
+      onCancel: () => Navigator.of(ctx).pop(false),
+      onConfirm: () => Navigator.of(ctx).pop(true),
     ),
   );
   return confirmed == true;
@@ -131,13 +89,21 @@ class _ImportSummarySheetState extends State<ImportSummarySheet> {
     final missingIcons = [
       for (final a in widget.report.imported)
         if (a.app.iconBytes == null) a.app.packageName,
+      ...?widget.report.activity?.apps.map((app) => app.packageName),
+      ...?widget.report.insights?.apps.map((app) => app.packageName),
     ];
     if (missingIcons.isNotEmpty) {
       InstalledAppsCache.instance.loadIcons(missingIcons);
     }
   }
 
-  String _plural(int n, String word) => '$n $word${n == 1 ? '' : 's'}';
+  String _plural(int n, String word) {
+    if (n == 1) return '$n $word';
+    if (word.endsWith('entry')) {
+      return '$n ${word.substring(0, word.length - 1)}ies';
+    }
+    return '$n ${word}s';
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -161,12 +127,22 @@ class _ImportSummarySheetState extends State<ImportSummarySheet> {
         ? AppTheme.darkOutlineVariant.withValues(alpha: 0.3)
         : AppTheme.lightOutlineVariant.withValues(alpha: 0.35);
 
-    final summary = [
-      _plural(report.imported.length, 'app'),
-      _plural(report.importedRuleCount, 'rule'),
+    final summaryParts = [
+      if (report.imported.isNotEmpty) _plural(report.imported.length, 'app'),
+      if (report.importedRuleCount > 0)
+        _plural(report.importedRuleCount, 'rule'),
+      if (_waiting.isNotEmpty) '${_plural(_waiting.length, 'app')} waiting',
       if (report.savedRules.isNotEmpty)
         _plural(report.savedRules.length, 'saved rule'),
-    ].join(' · ');
+      if (report.settingsRestored) 'Settings',
+      if (report.activity != null)
+        _plural(report.activity!.restored, 'Activity event'),
+      if (report.insights != null)
+        _plural(report.insights!.restored, 'Insights entry'),
+    ];
+    final summary = summaryParts.isEmpty
+        ? 'No new items restored'
+        : summaryParts.join(' · ');
 
     final palette = _SheetPalette(
       isDark: isDark,
@@ -241,7 +217,23 @@ class _ImportSummarySheetState extends State<ImportSummarySheet> {
               ),
           ],
         ),
-      if (report.savedRules.isNotEmpty)
+      if (report.skippedRuleConflicts > 0)
+        _SummarySection(
+          key: const ValueKey('import-summary-rule-conflicts'),
+          palette: palette,
+          icon: Icons.info_outline_rounded,
+          iconColor: textMuted,
+          title: 'Rule conflicts',
+          count: report.skippedRuleConflicts,
+          children: [
+            _SummaryText(
+              palette: palette,
+              text:
+                  '${_plural(report.skippedRuleConflicts, 'rule')} skipped due to conflicts.',
+            ),
+          ],
+        ),
+      if (report.savedRules.isNotEmpty || report.skippedSavedRuleConflicts > 0)
         _SummarySection(
           key: const ValueKey('import-summary-saved'),
           palette: palette,
@@ -249,32 +241,75 @@ class _ImportSummarySheetState extends State<ImportSummarySheet> {
           iconColor: primary,
           title: 'Saved rules',
           count: report.savedRules.length,
+          note: report.skippedSavedRuleConflicts == 0
+              ? null
+              : '${_plural(report.skippedSavedRuleConflicts, 'saved rule')} skipped due to conflicts.',
           children: [
             for (final name in report.savedRules)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 6),
-                child: Row(
-                  children: [
-                    Icon(
-                      Icons.bookmark_border_rounded,
-                      size: 18,
-                      color: textMuted,
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Text(
-                        name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: GoogleFonts.plusJakartaSans(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                          color: textMain,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
+              ImportDetailRow(icon: Icons.bookmark_border_rounded, label: name),
+          ],
+        ),
+      if (report.settingsRestored)
+        _SummarySection(
+          key: const ValueKey('import-summary-settings'),
+          palette: palette,
+          icon: Icons.tune_rounded,
+          iconColor: primary,
+          title: 'Settings',
+          count: 1,
+          children: [
+            _SummaryText(palette: palette, text: 'Selected settings included.'),
+          ],
+        ),
+      if (report.activity case final activity?)
+        _SummarySection(
+          key: const ValueKey('import-summary-activity'),
+          palette: palette,
+          icon: Icons.history_rounded,
+          iconColor: primary,
+          title: 'Activity log',
+          count: activity.restored,
+          children: [
+            _SummaryText(
+              palette: palette,
+              text: 'Categories: ${activity.categories.join(', ')}',
+            ),
+            _SummaryText(palette: palette, text: 'Selected apps:'),
+            for (final app in activity.apps) ImportAppNameRow(app: app),
+            _SummaryText(palette: palette, text: 'Mode: ${activity.mode}'),
+            _SummaryText(
+              palette: palette,
+              text:
+                  '${_plural(activity.restored, 'event')} restored · ${activity.skipped} skipped',
+            ),
+            if (activity.digestWindows case final windows?)
+              _SummaryText(
+                palette: palette,
+                text: '${_plural(windows, 'Digest window')} restored',
+              ),
+          ],
+        ),
+      if (report.insights case final insights?)
+        _SummarySection(
+          key: const ValueKey('import-summary-insights'),
+          palette: palette,
+          icon: Icons.insights_rounded,
+          iconColor: primary,
+          title: 'Insights',
+          count: insights.restored,
+          children: [
+            _SummaryText(palette: palette, text: 'Selected apps:'),
+            for (final app in insights.apps) ImportAppNameRow(app: app),
+            _SummaryText(palette: palette, text: 'Mode: ${insights.mode}'),
+            _SummaryText(
+              palette: palette,
+              text:
+                  '${_plural(insights.restored, 'entry')} restored · ${insights.skipped} skipped',
+            ),
+            if (insights.sourceCoverageSkipped)
+              _SummaryText(
+                palette: palette,
+                text: 'Source-device Insights coverage was not applied to this device.',
               ),
           ],
         ),
@@ -364,7 +399,7 @@ class _ImportSummarySheetState extends State<ImportSummarySheet> {
                     ? Padding(
                         padding: const EdgeInsets.fromLTRB(22, 0, 22, 8),
                         child: Text(
-                          'The backup didn\'t contain any apps or rules.',
+                          'No data was restored.',
                           style: GoogleFonts.plusJakartaSans(
                             fontSize: 13,
                             color: textMuted,
@@ -439,6 +474,22 @@ class _ImportSummarySheetState extends State<ImportSummarySheet> {
   }
 }
 
+class _SummaryText extends StatelessWidget {
+  const _SummaryText({required this.palette, required this.text});
+
+  final _SheetPalette palette;
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 3),
+    child: Text(
+      text,
+      style: GoogleFonts.plusJakartaSans(fontSize: 13, color: palette.textMain),
+    ),
+  );
+}
+
 /// Lists apps whose rules are parked in the dormant vault (saved, but the app
 /// isn't installed) and lets the user remove them one by one.
 Future<void> showDormantVaultSheet(
@@ -450,7 +501,7 @@ Future<void> showDormantVaultSheet(
     useRootNavigator: true,
     isScrollControlled: true,
     backgroundColor: Colors.transparent,
-    constraints: const BoxConstraints(maxWidth: 560),
+    constraints: bottomSheetConstraints(context, maxWidth: 560),
     builder: (_) => DormantVaultSheet(repository: repository),
   );
 }
@@ -843,13 +894,6 @@ class _AppRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = palette;
     final app = item.app;
-    final placeholderBg = p.isDark
-        ? AppTheme.darkSurfaceContainerHigh
-        : AppTheme.lightSurfaceContainerHigh;
-    final initial = app.displayName.isEmpty
-        ? '?'
-        : app.displayName[0].toUpperCase();
-
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 5),
       child: Row(
@@ -859,42 +903,13 @@ class _AppRow extends StatelessWidget {
               opacity: dimmed ? 0.65 : 1,
               child: Row(
                 children: [
-                  ListenableBuilder(
-                    listenable: InstalledAppsCache.instance,
-                    builder: (context, _) {
-                      final icon =
-                          app.iconBytes ??
-                          (dimmed
-                              ? null
-                              : InstalledAppsCache.instance.iconFor(
-                                  app.packageName,
-                                ));
-                      return ClipRRect(
-                        borderRadius: BorderRadius.circular(9),
-                        child: SizedBox(
-                          width: 32,
-                          height: 32,
-                          child: icon != null
-                              ? Image.memory(
-                                  icon,
-                                  fit: BoxFit.cover,
-                                  gaplessPlayback: true,
-                                )
-                              : Container(
-                                  color: placeholderBg,
-                                  alignment: Alignment.center,
-                                  child: Text(
-                                    initial,
-                                    style: GoogleFonts.plusJakartaSans(
-                                      fontSize: 14,
-                                      fontWeight: FontWeight.w700,
-                                      color: p.textMuted,
-                                    ),
-                                  ),
-                                ),
-                        ),
-                      );
-                    },
+                  ImportAppIcon(
+                    app: ImportAppInfo(
+                      packageName: app.packageName,
+                      displayName: app.displayName,
+                    ),
+                    iconBytes: app.iconBytes,
+                    useCache: !dimmed,
                   ),
                   const SizedBox(width: 12),
                   Expanded(

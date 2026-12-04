@@ -1,10 +1,13 @@
 import 'package:flutter/services.dart';
+
 import 'dart:io';
 import 'dart:async';
 import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show RenderAnimatedOpacity;
 import 'package:notification_handler/data/services/installed_apps_cache.dart';
+import 'package:notification_handler/data/services/backup_inspection.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -19,6 +22,7 @@ import 'package:notification_handler/platform/platform_factory.dart';
 import 'package:notification_handler/presentation/screens/dashboard_screen.dart';
 import 'package:notification_handler/presentation/screens/import_rules_screen.dart';
 import 'package:notification_handler/presentation/screens/main_navigation_shell.dart';
+import 'package:notification_handler/presentation/screens/insights_screen.dart';
 import 'package:notification_handler/presentation/screens/onboarding_screen.dart';
 import 'package:notification_handler/presentation/screens/activity_screen.dart';
 import 'package:notification_handler/presentation/screens/add_apps_screen.dart';
@@ -30,9 +34,12 @@ import 'package:notification_handler/presentation/screens/schedule_editor_screen
 import 'package:notification_handler/domain/models/import_report.dart';
 import 'package:notification_handler/presentation/widgets/app_toast.dart';
 import 'package:notification_handler/presentation/widgets/import_summary_sheet.dart';
+import 'package:notification_handler/presentation/widgets/import_app_row.dart';
 import 'package:notification_handler/presentation/widgets/quick_mute_card.dart';
+import 'package:notification_handler/presentation/widgets/selective_backup_dialogs.dart';
 import 'package:notification_handler/presentation/widgets/stitch_header.dart';
 import 'package:notification_handler/presentation/widgets/stitch_switch.dart';
+import 'package:notification_handler/presentation/widgets/whats_new_sheet.dart';
 import 'package:notification_handler/presentation/theme/app_theme.dart';
 import 'package:notification_handler/main.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -91,9 +98,11 @@ class MockPlatformService implements NotificationPlatformInterface {
   }
 
   @override
-  Future<Map<String, bool>> getInstalledStatus(List<String> packageNames) async => {
-        for (final p in packageNames) p: !uninstalledPackages.contains(p),
-      };
+  Future<Map<String, bool>> getInstalledStatus(
+    List<String> packageNames,
+  ) async => {
+    for (final p in packageNames) p: !uninstalledPackages.contains(p),
+  };
 
   /// Simulated package-change counter and the packages changed since 0.
   int changeSequence = 0;
@@ -101,12 +110,17 @@ class MockPlatformService implements NotificationPlatformInterface {
   int iconRequests = 0;
   final List<List<String>> iconBatches = [];
   Completer<void>? iconsGate;
+  Completer<void>? syncSchedulesGate;
+  Map<String, dynamic> backupRestoreResult = {'events': 0, 'buckets': 0};
+  bool failBackupRestore = false;
 
   @override
   Future<PackageChanges?> getChangedPackages(int sequenceNumber) async =>
       PackageChanges(
         sequenceNumber: changeSequence,
-        packageNames: sequenceNumber < changeSequence ? changedPackages : const [],
+        packageNames: sequenceNumber < changeSequence
+            ? changedPackages
+            : const [],
       );
 
   @override
@@ -116,7 +130,9 @@ class MockPlatformService implements NotificationPlatformInterface {
     required List<TemporaryOverride> overrides,
     bool unmanagedAppsUntouched = true,
     bool vipEmergencyBypass = true,
-  }) async {}
+  }) async {
+    await syncSchedulesGate?.future;
+  }
 
   @override
   Future<String?> exportBackupFile({
@@ -128,7 +144,36 @@ class MockPlatformService implements NotificationPlatformInterface {
   Completer<String?>? backupPicker;
 
   @override
-  Future<String?> pickBackupFile() => backupPicker?.future ?? Future.value(null);
+  Future<String?> pickBackupFile() =>
+      backupPicker?.future ?? Future.value(null);
+
+  @override
+  Future<Map<String, dynamic>> readBackupSnapshot({
+    required Set<String> categories,
+    required bool includeInsights,
+  }) async => {
+    if (categories.isNotEmpty)
+      'activity': {
+        'categories': categories.toList(),
+        'ranges': [],
+        'events': [],
+        'windows': [],
+      },
+    if (includeInsights) 'insights': {'buckets': [], 'coverage': []},
+  };
+
+  @override
+  Future<Map<String, dynamic>> applyBackupSnapshot({
+    required Map<String, dynamic> snapshot,
+    required Set<String> activityPackages,
+    required Set<String> categories,
+    required bool activityReplace,
+    required Set<String> insightsPackages,
+    required bool insightsReplace,
+  }) async {
+    if (failBackupRestore) throw StateError('Restore failed');
+    return backupRestoreResult;
+  }
 }
 
 Future<void> flushFontsAndSettle(WidgetTester tester) async {
@@ -154,6 +199,751 @@ void main() {
   late MockPlatformService mockPlatform;
   late ScheduleRepository repository;
 
+  for (final updateLayout in [
+    (size: const Size(390, 844), mode: ThemeMode.light),
+    (size: const Size(390, 844), mode: ThemeMode.dark),
+    (size: const Size(1024, 1100), mode: ThemeMode.light),
+    (size: const Size(1024, 1100), mode: ThemeMode.dark),
+  ]) {
+    testWidgets(
+      'Automatic update waits for startup and supports a flexible update: $updateLayout',
+      (tester) async {
+        tester.view.physicalSize = updateLayout.size;
+        tester.view.devicePixelRatio = 1;
+        const bridge = MethodChannel('com.notificationhandler/bridge');
+        const updates = MethodChannel('com.notificationhandler/app_updates');
+        const states = MethodChannel(
+          'com.notificationhandler/app_update_states',
+        );
+        final messenger =
+            TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+        final permission = Completer<bool>();
+        var checks = 0;
+        var starts = 0;
+        var completions = 0;
+        var installStatus = 0;
+        messenger.setMockMethodCallHandler(bridge, (call) async {
+          if (call.method == 'getAppVersion') {
+            return {'version': '1.6.3', 'buildNumber': '13'};
+          }
+          if (call.method == 'requestNotificationPermissionOnStartup') {
+            return permission.future;
+          }
+          if (call.method == 'consumePendingDigestOpen') return false;
+          return null;
+        });
+        messenger.setMockMethodCallHandler(states, (_) async => null);
+        messenger.setMockMethodCallHandler(updates, (call) async {
+          switch (call.method) {
+            case 'checkForUpdate':
+              checks++;
+              return {
+                'updateAvailability': 2,
+                'immediateAllowed': true,
+                'flexibleAllowed': true,
+                'availableVersionCode': 14,
+                'installStatus': installStatus,
+                'packageName': 'com.notificationhandler.notification_handler',
+                'clientVersionStalenessDays': 2,
+                'updatePriority': 5,
+              };
+            case 'startFlexibleUpdate':
+              starts++;
+              return null;
+            case 'completeFlexibleUpdate':
+              completions++;
+              return null;
+            default:
+              fail('Unexpected update method: ${call.method}');
+          }
+        });
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+          messenger.setMockMethodCallHandler(bridge, null);
+          messenger.setMockMethodCallHandler(updates, null);
+          messenger.setMockMethodCallHandler(states, null);
+        });
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AppTheme.lightTheme,
+            darkTheme: AppTheme.darkTheme,
+            themeMode: updateLayout.mode,
+            home: MainNavigationShell(repository: repository),
+          ),
+        );
+        await flushFontsAndSettle(tester);
+        expect(checks, 0);
+        permission.complete(false);
+        await flushFontsAndSettle(tester);
+        expect(find.byKey(const ValueKey('whats-new-sheet')), findsOneWidget);
+        expect(checks, 0);
+        await tester.tap(find.byKey(const ValueKey('whats-new-close')));
+        await flushFontsAndSettle(tester);
+        expect(checks, 1);
+        expect(find.text('Update available'), findsOneWidget);
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+        await flushFontsAndSettle(tester);
+        expect(checks, 1);
+        await tester.tap(find.text('Update'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 200));
+        expect(starts, 1);
+        expect(find.text('Downloading update'), findsOneWidget);
+        expect(find.text('Restart to update'), findsNothing);
+        installStatus = 11;
+        await messenger.handlePlatformMessage(
+          states.name,
+          const StandardMethodCodec().encodeSuccessEnvelope(installStatus),
+          (_) {},
+        );
+        await flushFontsAndSettle(tester);
+        expect(find.text('Update ready'), findsOneWidget);
+        await tester.tap(find.text('Restart to update'));
+        await tester.pump();
+        expect(completions, 1);
+        expect(find.text('Installing update'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+  }
+
+  for (final scenario in [
+    (size: const Size(390, 844), scale: 1.0),
+    (size: const Size(1024, 1100), scale: 1.0),
+    (size: const Size(390, 844), scale: 2.0),
+  ]) {
+    testWidgets(
+      'Insights reports counts and Settings can pause and clear collection ($scenario)',
+      (tester) async {
+        final size = scenario.size;
+        tester.view.physicalSize = size;
+        tester.view.devicePixelRatio = 1;
+        final now = DateTime.now();
+        var enabled = true;
+        var cleared = false;
+        const channel = MethodChannel('com.notificationhandler/bridge');
+        final messenger =
+            TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+        messenger.setMockMethodCallHandler(channel, (call) async {
+          switch (call.method) {
+            case 'getInsights':
+              return jsonEncode({
+                'enabled': enabled,
+                'coverage': [
+                  {
+                    'startMs': now
+                        .subtract(const Duration(days: 20))
+                        .millisecondsSinceEpoch,
+                  },
+                ],
+                'buckets': cleared
+                    ? []
+                    : [
+                        {
+                          'packageName': 'com.chat',
+                          'appName': 'Chat',
+                          'hourMs': now
+                              .subtract(const Duration(hours: 1))
+                              .millisecondsSinceEpoch,
+                          'allowed': 2,
+                          'silenced': 3,
+                        },
+                      ],
+              });
+            case 'setInsightsEnabled':
+              enabled = (call.arguments as Map)['enabled'] as bool;
+              return null;
+            case 'clearInsights':
+              cleared = true;
+              return null;
+            default:
+              return null;
+          }
+        });
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+          messenger.setMockMethodCallHandler(channel, null);
+        });
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AppTheme.lightTheme,
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(context)
+                  .copyWith(textScaler: TextScaler.linear(scenario.scale)),
+              child: child!,
+            ),
+            home: const InsightsScreen(),
+          ),
+        );
+        await flushFontsAndSettle(tester);
+        expect(
+          find.descendant(
+            of: find.byKey(const ValueKey('insights-metric-recorded')),
+            matching: find.text('5'),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: find.byKey(const ValueKey('insights-metric-silenced')),
+            matching: find.text('3'),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.textContaining('Recorded includes allowed and silenced'),
+          findsOneWidget,
+        );
+        expect(find.text('Silenced'), findsOneWidget);
+        expect(find.text('Allowed'), findsOneWidget);
+        expect(find.text('Silenced: 3'), findsNothing);
+        expect(find.text('Allowed: 2'), findsNothing);
+        expect(find.text('Today'), findsOneWidget);
+        await tester.scrollUntilVisible(find.text('Chat · 5'), 200);
+        expect(find.text('Chat · 5'), findsOneWidget);
+        await tester.scrollUntilVisible(
+          find.textContaining('5 more recorded'),
+          200,
+        );
+        expect(find.textContaining('5 more recorded'), findsOneWidget);
+        expect(find.byKey(const ValueKey('insights-collection')), findsNothing);
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AppTheme.lightTheme,
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(context)
+                  .copyWith(textScaler: TextScaler.linear(scenario.scale)),
+              child: child!,
+            ),
+            home: SettingsScreen(repository: repository),
+          ),
+        );
+        await flushFontsAndSettle(tester);
+        await tester.scrollUntilVisible(
+          find.byKey(const ValueKey('insights-collection')),
+          300,
+        );
+        await tester.ensureVisible(
+          find.byKey(const ValueKey('insights-collection')),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.descendant(
+            of: find.byKey(const ValueKey('insights-collection')),
+            matching: find.byType(StitchSwitch),
+          ),
+        );
+        await flushFontsAndSettle(tester);
+        expect(enabled, isFalse);
+        await tester.scrollUntilVisible(
+          find.byKey(const ValueKey('clear-insights')),
+          200,
+        );
+        await tester.ensureVisible(
+          find.byKey(const ValueKey('clear-insights')),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('clear-insights')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Cancel'));
+        await tester.pumpAndSettle();
+        expect(cleared, isFalse);
+        await tester.tap(find.byKey(const ValueKey('clear-insights')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Clear counts'));
+        await flushFontsAndSettle(tester);
+        expect(cleared, isTrue);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
+  testWidgets('Onboarding shows only the restore dialog loader', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+      if (mockPlatform.syncSchedulesGate?.isCompleted == false) {
+        mockPlatform.syncSchedulesGate!.complete();
+      }
+    });
+    final backup = repository.exportRulesJson();
+    mockPlatform.backupPicker = Completer<String?>();
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.lightTheme,
+        home: ImportRulesScreen(repository: repository),
+      ),
+    );
+    await flushFontsAndSettle(tester);
+    final card = find.byKey(const ValueKey('onboarding-import-card'));
+    expect(tester.getSize(card).height, 300);
+    await tester.tap(card);
+    await tester.pump();
+    mockPlatform.backupPicker!.complete(backup);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(find.text('Choose what to restore'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: card,
+        matching: find.byType(CircularProgressIndicator),
+      ),
+      findsNothing,
+    );
+    expect(tester.takeException(), isNull);
+    await tester.ensureVisible(find.text('Review import'));
+    await tester.tap(find.text('Review import'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+    mockPlatform.syncSchedulesGate = Completer<void>();
+    await tester.ensureVisible(find.text('Restore selected'));
+    await tester.tap(find.text('Restore selected'));
+    for (
+      var i = 0;
+      i < 10 && find.text('Importing backup…').evaluate().isEmpty;
+      i++
+    ) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(find.text('Importing backup…'), findsOneWidget);
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    mockPlatform.syncSchedulesGate!.complete();
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(find.text('Import complete'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await flushFontsAndSettle(tester);
+  });
+
+  testWidgets('Clear Log deletes only selected apps and keeps other activity', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 1000);
+    tester.view.devicePixelRatio = 1;
+    const channel = MethodChannel('com.notificationhandler/bridge');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final removed = <String>[];
+    var deleteAllCalled = false;
+    const appNames = {'com.first': 'First App', 'com.second': 'Second App'};
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'deleteActivityForApps') {
+        removed.addAll(
+          ((call.arguments as Map)['packages'] as List).cast<String>(),
+        );
+      }
+      if (call.method == 'deleteAllActivityDetails') {
+        deleteAllCalled = true;
+      }
+      if (call.method == 'getActivityLog') {
+        if (deleteAllCalled) return '[]';
+        return jsonEncode([
+          for (final pkg in appNames.keys)
+            if (!removed.contains(pkg))
+              {
+                'id': pkg,
+                'packageName': pkg,
+                'appName': appNames[pkg],
+                'timestampMs': 1795000000000,
+                'isBlocked': false,
+                'isHistoryOnly': true,
+                'title': 'Hello',
+                'message': 'Hello',
+              },
+        ]);
+      }
+      return null;
+    });
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+      messenger.setMockMethodCallHandler(channel, null);
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.lightTheme,
+        home: Scaffold(body: ActivityScreen(repository: repository)),
+      ),
+    );
+    await flushFontsAndSettle(tester);
+    await tester.tap(find.text('Clear Log'));
+    await tester.pumpAndSettle();
+    expect(
+      tester.getSize(find.byType(BottomSheet)).height,
+      lessThanOrEqualTo(850),
+    );
+    expect(find.textContaining('Insights counts remain'), findsOneWidget);
+    expect(find.text('com.first'), findsNothing);
+    expect(find.text('com.second'), findsNothing);
+    expect(find.text('First App'), findsWidgets);
+    expect(find.text('Second App'), findsWidgets);
+    await tester.tap(find.byKey(const ValueKey('clear-activity-com.first')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Clear selected (1)'));
+    await flushFontsAndSettle(tester);
+    expect(removed, ['com.first']);
+    expect(find.text('Second App'), findsWidgets);
+    expect(find.text('First App'), findsNothing);
+
+    await tester.tap(find.text('Clear Log'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Clear All'));
+    await tester.tap(find.text('Clear All'));
+    await flushFontsAndSettle(tester);
+    expect(deleteAllCalled, isTrue);
+    expect(find.text('Second App'), findsNothing);
+  });
+
+  testWidgets(
+    'Activity detail hides package ID and uses the activity-card icon size',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 1000);
+      tester.view.devicePixelRatio = 1;
+      const channel = MethodChannel('com.notificationhandler/bridge');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      final timestamp = DateTime(2026, 9, 12, 23, 40).millisecondsSinceEpoch;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'getActivityLog') {
+          return jsonEncode([
+            {
+              'id': 'detail-event',
+              'packageName': 'com.example.notiflow',
+              'appName': 'Notiflow',
+              'subText': 'A sender',
+              'timestampMs': timestamp,
+              'isBlocked': false,
+              'title': 'A notification',
+              'message': 'Notification content',
+            },
+          ]);
+        }
+        return null;
+      });
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+        messenger.setMockMethodCallHandler(channel, null);
+      });
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme,
+          home: Scaffold(body: ActivityScreen(repository: repository)),
+        ),
+      );
+      await flushFontsAndSettle(tester);
+      await tester.tap(find.text('A notification').first);
+      await flushFontsAndSettle(tester);
+
+      expect(find.text('com.example.notiflow'), findsNothing);
+      expect(find.text('A sender'), findsOneWidget);
+      expect(
+        tester.getSize(find.byKey(const ValueKey('activity-detail-app-icon'))),
+        const Size(42, 42),
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  for (final scenario in [
+    (mode: ThemeMode.light, scale: 1.0),
+    (mode: ThemeMode.dark, scale: 1.5),
+  ]) {
+    testWidgets(
+      'Activity detail scrolls long notifications within the height limit '
+      '(${scenario.mode}, ${scenario.scale}x)',
+      (tester) async {
+        tester.view.physicalSize = const Size(390, 844);
+        tester.view.devicePixelRatio = 1;
+        const channel = MethodChannel('com.notificationhandler/bridge');
+        final messenger =
+            TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+        final message = List.filled(
+          100,
+          'A long notification message.',
+        ).join(' ');
+        messenger.setMockMethodCallHandler(channel, (call) async {
+          if (call.method == 'getActivityLog') {
+            return jsonEncode([
+              {
+                'id': 'long-detail-event',
+                'packageName': 'com.example.mail',
+                'appName': 'Mail',
+                'timestampMs': 1795000000000,
+                'isBlocked': false,
+                'title': 'Long message',
+                'message': message,
+              },
+            ]);
+          }
+          return null;
+        });
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+          messenger.setMockMethodCallHandler(channel, null);
+        });
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AppTheme.lightTheme,
+            darkTheme: AppTheme.darkTheme,
+            themeMode: scenario.mode,
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(context)
+                  .copyWith(textScaler: TextScaler.linear(scenario.scale)),
+              child: child!,
+            ),
+            home: Scaffold(body: ActivityScreen(repository: repository)),
+          ),
+        );
+        await flushFontsAndSettle(tester);
+        await tester.tap(find.text('Long message').first);
+        await flushFontsAndSettle(tester);
+
+        final scroll = find.byKey(const ValueKey('activity-detail-scroll'));
+        expect(scroll, findsOneWidget);
+        expect(find.byType(Scrollbar), findsWidgets);
+        expect(
+          tester.getSize(find.byType(BottomSheet)).height,
+          lessThanOrEqualTo(844 * 0.85),
+        );
+        expect(
+          find.descendant(of: scroll, matching: find.text(message)),
+          findsOneWidget,
+        );
+        expect(tester.takeException(), isNull);
+        await tester.ensureVisible(find.text('Delete'));
+        await tester.pumpAndSettle();
+        final button = tester.getRect(find.text('Delete'));
+        final viewport = tester.getRect(scroll);
+        expect(button.top, greaterThanOrEqualTo(viewport.top));
+        expect(button.bottom, lessThanOrEqualTo(viewport.bottom));
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
+  testWidgets('Uninstalled apps sheet fits and scrolls on a short screen', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 540);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+    final apps = List.generate(
+      8,
+      (i) => ManagedApp(
+        id: '$i',
+        packageName: 'com.example.$i',
+        displayName: 'An example app with a long name $i',
+        createdAt: DateTime(2026),
+        updatedAt: DateTime(2026),
+      ),
+    );
+    String? choice;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.lightTheme,
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: TextButton(
+              onPressed: () async {
+                choice = await showUninstalledBackupChoiceSheet(context, apps);
+              },
+              child: const Text('Open sheet'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await flushFontsAndSettle(tester);
+    await tester.tap(find.text('Open sheet'));
+    await flushFontsAndSettle(tester);
+    expect(
+      tester.getSize(find.byType(BottomSheet)).height,
+      lessThanOrEqualTo(459),
+    );
+    expect(tester.takeException(), isNull);
+    await tester.ensureVisible(find.text('Exclude These Apps'));
+    await tester.tap(find.text('Exclude These Apps'));
+    await flushFontsAndSettle(tester);
+    expect(choice, 'exclude');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Dashboard opens the Insights report and returns', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    const channel = MethodChannel('com.notificationhandler/bridge');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'getInsights') {
+        return jsonEncode({
+          'enabled': true,
+          'coverage': [
+            {'startMs': DateTime.now().millisecondsSinceEpoch},
+          ],
+          'buckets': [],
+        });
+      }
+      return null;
+    });
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+      messenger.setMockMethodCallHandler(channel, null);
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.lightTheme,
+        home: DashboardScreen(repository: repository, view: DashboardView.home),
+      ),
+    );
+    await flushFontsAndSettle(tester);
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey('dashboard-insights')),
+      250,
+    );
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('dashboard-insights')),
+    );
+    await tester.tap(find.byKey(const ValueKey('dashboard-insights')));
+    await flushFontsAndSettle(tester);
+    expect(find.byType(InsightsScreen), findsOneWidget);
+    expect(find.byType(StitchHeader), findsOneWidget);
+    expect(find.byType(StitchThemeSwitch), findsOneWidget);
+    expect(find.byType(BackButton), findsNothing);
+    await tester.binding.handlePopRoute();
+    await flushFontsAndSettle(tester);
+    expect(find.byType(InsightsScreen), findsNothing);
+  });
+
+  for (final scenario in [
+    (size: const Size(390, 844), mode: ThemeMode.light, scale: 1.0),
+    (size: const Size(390, 844), mode: ThemeMode.dark, scale: 1.0),
+    (size: const Size(1024, 1100), mode: ThemeMode.light, scale: 1.0),
+    (size: const Size(1024, 1100), mode: ThemeMode.dark, scale: 1.0),
+    (size: const Size(390, 844), mode: ThemeMode.light, scale: 2.0),
+  ]) {
+    testWidgets('Insights follows app theme and header ($scenario)', (
+      tester,
+    ) async {
+      tester.view.physicalSize = scenario.size;
+      tester.view.devicePixelRatio = 1;
+      themeModeNotifier.value = scenario.mode;
+      const channel = MethodChannel('com.notificationhandler/bridge');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'getInsights') {
+          return jsonEncode({'enabled': true, 'coverage': [], 'buckets': []});
+        }
+        return null;
+      });
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+        themeModeNotifier.value = ThemeMode.light;
+        messenger.setMockMethodCallHandler(channel, null);
+      });
+      await tester.pumpWidget(
+        ValueListenableBuilder<ThemeMode>(
+          valueListenable: themeModeNotifier,
+          builder: (context, mode, _) => MaterialApp(
+            theme: AppTheme.lightTheme,
+            darkTheme: AppTheme.darkTheme,
+            themeMode: mode,
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(context)
+                  .copyWith(textScaler: TextScaler.linear(scenario.scale)),
+              child: child!,
+            ),
+            home: const InsightsScreen(),
+          ),
+        ),
+      );
+      await flushFontsAndSettle(tester);
+      final header = tester.widget<StitchHeader>(find.byType(StitchHeader));
+      expect(header.title, 'Weekly Insights');
+      expect(find.byType(BackButton), findsNothing);
+      expect(find.byType(StitchThemeSwitch), findsOneWidget);
+      expect(find.text('Last one week'), findsOneWidget);
+      expect(find.textContaining('Counts stay on this device'), findsNothing);
+      for (final name in ['recorded', 'silenced']) {
+        expect(
+          find.descendant(
+            of: find.byKey(ValueKey('insights-metric-$name')),
+            matching: find.text('0'),
+          ),
+          findsOneWidget,
+        );
+      }
+      expect(find.text('DAILY ACTIVITY'), findsOneWidget);
+      expect(
+        find.text('No recorded activity in this period yet.'),
+        findsOneWidget,
+      );
+      final chart = find.byKey(const ValueKey('insights-daily-chart'));
+      expect(chart, findsOneWidget);
+      expect(
+        find.descendant(of: chart, matching: find.text('Today')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: chart, matching: find.byType(Semantics)),
+        findsNWidgets(7),
+      );
+      expect(find.text('Silenced'), findsOneWidget);
+      expect(find.text('Allowed'), findsOneWidget);
+      expect(find.text('Silenced: 0'), findsNothing);
+      expect(find.text('Allowed: 0'), findsNothing);
+      final context = tester.element(find.byType(InsightsScreen));
+      expect(
+        Theme.of(context).brightness,
+        scenario.mode == ThemeMode.dark ? Brightness.dark : Brightness.light,
+      );
+      await tester.tap(find.byType(StitchThemeSwitch));
+      await flushFontsAndSettle(tester);
+      expect(
+        Theme.of(tester.element(find.byType(InsightsScreen))).brightness,
+        scenario.mode == ThemeMode.dark ? Brightness.light : Brightness.dark,
+      );
+      for (final section in [
+        (title: 'DAILY ACTIVITY', icon: Icons.bar_chart_rounded),
+        (title: 'BUSIEST APPS', icon: Icons.apps_rounded),
+        (title: 'QUIET HOURS', icon: Icons.bedtime_rounded),
+        (title: 'PREVIOUS WEEK', icon: Icons.history_rounded),
+      ]) {
+        await tester.scrollUntilVisible(find.text(section.title), 200);
+        final heading = find
+            .ancestor(of: find.text(section.title), matching: find.byType(Row))
+            .first;
+        expect(
+          find.descendant(of: heading, matching: find.byIcon(section.icon)),
+          findsOneWidget,
+        );
+      }
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   setUp(() async {
     GoogleFonts.config.allowRuntimeFetching = false;
     SharedPreferences.setMockInitialValues({});
@@ -175,41 +965,68 @@ void main() {
     );
   }
 
-  testWidgets('OnboardingScreen displays Step 1 value pillars and advances to Step 2', (WidgetTester tester) async {
-    tester.view.physicalSize = const Size(800, 1400);
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(() {
-      tester.view.resetPhysicalSize();
-      tester.view.resetDevicePixelRatio();
-    });
+  testWidgets(
+    'OnboardingScreen displays Step 1 value pillars and advances to Step 2',
+    (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(800, 1400);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
 
-    await tester.pumpWidget(wrapWithTheme(OnboardingScreen(repository: repository)));
-    await flushFontsAndSettle(tester);
+      await tester.pumpWidget(
+        wrapWithTheme(OnboardingScreen(repository: repository)),
+      );
+      await flushFontsAndSettle(tester);
 
-    // Verify Step 1 title and pillars
-    expect(find.text('Take back control of your attention'), findsOneWidget);
-    expect(find.text('Precision Scheduling'), findsOneWidget);
-    expect(find.text('100% On-Device Privacy'), findsOneWidget);
-    expect(find.text('Unmanaged Apps Untouched'), findsOneWidget);
+      // Verify Step 1 title and pillars
+      expect(find.text('Take back control of your attention'), findsOneWidget);
+      expect(find.text('Precision Scheduling'), findsOneWidget);
+      expect(find.text('100% On-Device Privacy'), findsOneWidget);
+      expect(find.text('Unmanaged Apps Untouched'), findsOneWidget);
 
-    // Tap Get Started
-    final getStartedButton = find.text('Get Started');
-    expect(getStartedButton, findsOneWidget);
-    await tester.tap(getStartedButton);
-    await flushFontsAndSettle(tester);
+      // Tap Get Started
+      final getStartedButton = find.text('Get Started');
+      expect(getStartedButton, findsOneWidget);
+      await tester.tap(getStartedButton);
+      await flushFontsAndSettle(tester);
 
-    // Verify Step 2 Notification Access requirement
-    expect(find.text('Notification Access is required'), findsOneWidget);
-    expect(find.text('Open Android Settings'), findsAtLeastNWidgets(1));
-  });
+      // Verify Step 2 Notification Access requirement
+      expect(find.text('Notification Access is required'), findsOneWidget);
+      expect(find.text('Open Android Settings'), findsAtLeastNWidgets(1));
+    },
+  );
 
   for (final scenario in [
-    (name: 'light phone', size: const Size(390, 844), mode: ThemeMode.light, tablet: false),
-    (name: 'dark phone', size: const Size(390, 844), mode: ThemeMode.dark, tablet: false),
-    (name: 'light tablet', size: const Size(800, 1100), mode: ThemeMode.light, tablet: true),
-    (name: 'dark tablet', size: const Size(800, 1100), mode: ThemeMode.dark, tablet: true),
+    (
+      name: 'light phone',
+      size: const Size(390, 844),
+      mode: ThemeMode.light,
+      tablet: false,
+    ),
+    (
+      name: 'dark phone',
+      size: const Size(390, 844),
+      mode: ThemeMode.dark,
+      tablet: false,
+    ),
+    (
+      name: 'light tablet',
+      size: const Size(800, 1100),
+      mode: ThemeMode.light,
+      tablet: true,
+    ),
+    (
+      name: 'dark tablet',
+      size: const Size(800, 1100),
+      mode: ThemeMode.dark,
+      tablet: true,
+    ),
   ]) {
-    testWidgets('Onboarding import page supports ${scenario.name}', (WidgetTester tester) async {
+    testWidgets('Onboarding import page supports ${scenario.name}', (
+      WidgetTester tester,
+    ) async {
       tester.view.physicalSize = scenario.size;
       tester.view.devicePixelRatio = 1.0;
       addTearDown(() {
@@ -217,14 +1034,14 @@ void main() {
         tester.view.resetDevicePixelRatio();
       });
 
-      await tester.pumpWidget(MaterialApp(
-        theme: AppTheme.lightTheme,
-        darkTheme: AppTheme.darkTheme,
-        themeMode: scenario.mode,
-        home: ImportRulesScreen(
-          repository: repository,
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme,
+          darkTheme: AppTheme.darkTheme,
+          themeMode: scenario.mode,
+          home: ImportRulesScreen(repository: repository),
         ),
-      ));
+      );
       await flushFontsAndSettle(tester);
 
       expect(find.text('Notiflow'), findsOneWidget);
@@ -232,6 +1049,20 @@ void main() {
       expect(find.textContaining('STEP 3 OF 3'), findsOneWidget);
       expect(find.text('Import .notiflow Backup File'), findsOneWidget);
       expect(find.text('Done'), findsOneWidget);
+
+      final cardRect = tester.getRect(
+        find.byKey(const ValueKey('onboarding-import-card')),
+      );
+      expect(cardRect.center.dx, closeTo(scenario.size.width / 2, 1));
+      expect(cardRect.width, closeTo(scenario.tablet ? 624 : 314, 1));
+      expect(cardRect.left, greaterThan(0));
+      expect(cardRect.top, greaterThan(0));
+      expect(cardRect.right, lessThan(scenario.size.width));
+      expect(cardRect.bottom, lessThan(scenario.size.height));
+      final importTitle = tester.widget<Text>(
+        find.text('Import .notiflow Backup File'),
+      );
+      expect(importTitle.style?.fontSize, scenario.tablet ? 20 : 15.5);
 
       final scaffold = tester.widget<Scaffold>(find.byType(Scaffold).first);
       expect(
@@ -254,280 +1085,490 @@ void main() {
     });
   }
 
-  testWidgets('PermissionScreen displays paused status, reconnection steps, and battery guide', (WidgetTester tester) async {
-    tester.view.physicalSize = const Size(800, 1400);
-    tester.view.devicePixelRatio = 1.0;
+  testWidgets('Paste backup dialog stays usable above the keyboard', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1024, 700);
+    tester.view.devicePixelRatio = 1;
     addTearDown(() {
       tester.view.resetPhysicalSize();
       tester.view.resetDevicePixelRatio();
+      tester.view.resetViewInsets();
     });
-
-    mockPlatform.permissionGranted = false;
-
-    await tester.pumpWidget(wrapWithTheme(PermissionScreen(
-      repository: repository,
-      isInitialSetup: false,
-    )));
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.lightTheme,
+        home: ImportRulesScreen(repository: repository),
+      ),
+    );
     await flushFontsAndSettle(tester);
-
-    expect(find.textContaining('ACTION REQUIRED'), findsOneWidget);
-    expect(find.text('Notification Access is paused'), findsOneWidget);
-    expect(find.text('Quick Reconnection'), findsOneWidget);
-    expect(find.text('Using Samsung, Xiaomi, or OnePlus?'), findsOneWidget);
-    expect(find.widgetWithText(ElevatedButton, 'Open Android Settings'), findsOneWidget);
+    await tester.tap(find.text('Or Paste Backup JSON'));
+    await flushFontsAndSettle(tester);
+    tester.view.viewInsets = const FakeViewPadding(bottom: 250);
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), '{"example": true}');
+    expect(tester.takeException(), isNull);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(find.text('Paste Backup JSON'), findsNothing);
   });
 
-  testWidgets('DashboardScreen displays Focus Shield Online banner when restored', (WidgetTester tester) async {
-    await tester.pumpWidget(wrapWithTheme(DashboardScreen(
-      repository: repository,
-      view: DashboardView.home,
-      initialShowRestorationBanner: true,
-    )));
-    await flushFontsAndSettle(tester);
-
-    expect(find.text('Focus Shield Online'), findsOneWidget);
-    expect(find.text('ACCESS RESTORED'), findsOneWidget);
-    expect(find.text('Audit Health'), findsOneWidget);
-  });
-
-  for (final scenario in [
-    (name: 'light phone', size: const Size(390, 1600), mode: ThemeMode.light, tablet: false),
-    (name: 'dark phone', size: const Size(390, 1600), mode: ThemeMode.dark, tablet: false),
-    (name: 'light tablet', size: const Size(800, 1600), mode: ThemeMode.light, tablet: true),
-    (name: 'dark tablet', size: const Size(800, 1600), mode: ThemeMode.dark, tablet: true),
-  ]) {
-    testWidgets('DashboardScreen overrides section matches design on ${scenario.name}', (WidgetTester tester) async {
-      tester.view.physicalSize = scenario.size;
+  testWidgets(
+    'PermissionScreen displays paused status, reconnection steps, and battery guide',
+    (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(800, 1400);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(() {
         tester.view.resetPhysicalSize();
         tester.view.resetDevicePixelRatio();
       });
 
-      await tester.pumpWidget(MaterialApp(
-        theme: AppTheme.lightTheme,
-        darkTheme: AppTheme.darkTheme,
-        themeMode: scenario.mode,
-        home: DashboardScreen(repository: repository, view: DashboardView.home),
-      ));
+      mockPlatform.permissionGranted = false;
+
+      await tester.pumpWidget(
+        wrapWithTheme(
+          PermissionScreen(repository: repository, isInitialSetup: false),
+        ),
+      );
       await flushFontsAndSettle(tester);
 
-      expect(find.textContaining('Botanical Calm'), findsNothing);
-      expect(find.text('MANAGED APPS'), findsNothing);
-      expect(find.text('All caught up'), findsOneWidget);
-      expect(find.textContaining(RegExp(r'^Good (morning|afternoon|evening|night)$')), findsOneWidget);
-      expect(find.text('MUTED'), findsOneWidget);
-      expect(find.text('ALERTS'), findsOneWidget);
-      if (scenario.tablet) {
-        expect(find.text('Intercepted'), findsOneWidget);
-        expect(find.text('Permitted'), findsOneWidget);
-      } else {
-        expect(find.text('INTERCEPTED'), findsOneWidget);
-        expect(find.text('PERMITTED'), findsOneWidget);
-        expect(find.textContaining(RegExp(r'^(item|items)$')), findsOneWidget);
-        expect(find.textContaining(RegExp(r'^(pass|passes)$')), findsOneWidget);
-      }
+      expect(find.textContaining('ACTION REQUIRED'), findsOneWidget);
+      expect(find.text('Notification Access is paused'), findsOneWidget);
+      expect(find.text('Quick Reconnection'), findsOneWidget);
+      expect(find.text('Using Samsung, Xiaomi, or OnePlus?'), findsOneWidget);
+      expect(
+        find.widgetWithText(ElevatedButton, 'Open Android Settings'),
+        findsOneWidget,
+      );
+    },
+  );
+
+  testWidgets(
+    'DashboardScreen displays Focus Shield Online banner when restored',
+    (WidgetTester tester) async {
+      await tester.pumpWidget(
+        wrapWithTheme(
+          DashboardScreen(
+            repository: repository,
+            view: DashboardView.home,
+            initialShowRestorationBanner: true,
+          ),
+        ),
+      );
+      await flushFontsAndSettle(tester);
+
+      expect(find.text('Focus Shield Online'), findsOneWidget);
+      expect(find.text('ACCESS RESTORED'), findsOneWidget);
+      expect(find.text('Audit Health'), findsOneWidget);
+    },
+  );
+
+  for (final scenario in [
+    (
+      name: 'light phone',
+      size: const Size(390, 1600),
+      mode: ThemeMode.light,
+      tablet: false,
+    ),
+    (
+      name: 'dark phone',
+      size: const Size(390, 1600),
+      mode: ThemeMode.dark,
+      tablet: false,
+    ),
+    (
+      name: 'light tablet',
+      size: const Size(800, 1600),
+      mode: ThemeMode.light,
+      tablet: true,
+    ),
+    (
+      name: 'dark tablet',
+      size: const Size(800, 1600),
+      mode: ThemeMode.dark,
+      tablet: true,
+    ),
+  ]) {
+    testWidgets(
+      'DashboardScreen overrides section matches design on ${scenario.name}',
+      (WidgetTester tester) async {
+        tester.view.physicalSize = scenario.size;
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AppTheme.lightTheme,
+            darkTheme: AppTheme.darkTheme,
+            themeMode: scenario.mode,
+            home: DashboardScreen(
+              repository: repository,
+              view: DashboardView.home,
+            ),
+          ),
+        );
+        await flushFontsAndSettle(tester);
+
+        expect(find.textContaining('Botanical Calm'), findsNothing);
+        expect(find.text('MANAGED APPS'), findsNothing);
+        expect(find.text('All caught up'), findsOneWidget);
+        expect(
+          find.textContaining(
+            RegExp(r'^Good (morning|afternoon|evening|night)$'),
+          ),
+          findsOneWidget,
+        );
+        expect(find.text('MUTED'), findsOneWidget);
+        expect(find.text('ALERTS'), findsOneWidget);
+        if (scenario.tablet) {
+          expect(find.text('Intercepted'), findsOneWidget);
+          expect(find.text('Permitted'), findsOneWidget);
+        } else {
+          expect(find.text('INTERCEPTED'), findsOneWidget);
+          expect(find.text('PERMITTED'), findsOneWidget);
+          expect(
+            find.textContaining(RegExp(r'^(item|items)$')),
+            findsOneWidget,
+          );
+          expect(
+            find.textContaining(RegExp(r'^(pass|passes)$')),
+            findsOneWidget,
+          );
+        }
+
+        expect(find.text('QUICK MUTE · ALL APPS'), findsOneWidget);
+        expect(find.text('QUICK SESSION OVERRIDES'), findsNothing);
+        expect(find.text('OVERRIDES'), findsNothing);
+        expect(find.text('Mute All (15m)'), findsNothing);
+
+        await tester.tap(find.byKey(const Key('quick_mute_all_30')));
+        await flushFontsAndSettle(tester);
+        expect(
+          repository.getActiveOverride('global_mute')?.durationMinutes,
+          30,
+        );
+        expect(find.text('All apps muted'), findsOneWidget);
+      },
+    );
+  }
+
+  testWidgets(
+    'QuickMuteAllCard mutes all apps, shows live status, extends and ends',
+    (WidgetTester tester) async {
+      await tester.pumpWidget(
+        wrapWithTheme(Scaffold(body: QuickMuteAllCard(repository: repository))),
+      );
+      await flushFontsAndSettle(tester);
 
       expect(find.text('QUICK MUTE · ALL APPS'), findsOneWidget);
-      expect(find.text('QUICK SESSION OVERRIDES'), findsNothing);
-      expect(find.text('OVERRIDES'), findsNothing);
-      expect(find.text('Mute All (15m)'), findsNothing);
+      expect(find.text('All apps muted'), findsNothing);
 
       await tester.tap(find.byKey(const Key('quick_mute_all_30')));
       await flushFontsAndSettle(tester);
       expect(repository.getActiveOverride('global_mute')?.durationMinutes, 30);
       expect(find.text('All apps muted'), findsOneWidget);
-    });
-  }
+      expect(find.byKey(const Key('quick_mute_all_15')), findsNothing);
+      expect(
+        tester
+            .widget<Text>(find.byKey(const Key('quick_mute_all_remaining')))
+            .data,
+        startsWith('30 min left · until '),
+      );
 
-  testWidgets('QuickMuteAllCard mutes all apps, shows live status, extends and ends', (WidgetTester tester) async {
-    await tester.pumpWidget(wrapWithTheme(Scaffold(
-      body: QuickMuteAllCard(repository: repository),
-    )));
-    await flushFontsAndSettle(tester);
+      await tester.tap(find.byKey(const Key('quick_mute_all_extend')));
+      await flushFontsAndSettle(tester);
+      expect(repository.getActiveOverride('global_mute')?.durationMinutes, 45);
 
-    expect(find.text('QUICK MUTE · ALL APPS'), findsOneWidget);
-    expect(find.text('All apps muted'), findsNothing);
+      await tester.tap(find.byKey(const Key('quick_mute_all_end')));
+      await flushFontsAndSettle(tester);
+      expect(repository.getActiveOverride('global_mute'), isNull);
+      expect(find.byKey(const Key('quick_mute_all_15')), findsOneWidget);
 
-    await tester.tap(find.byKey(const Key('quick_mute_all_30')));
-    await flushFontsAndSettle(tester);
-    expect(repository.getActiveOverride('global_mute')?.durationMinutes, 30);
-    expect(find.text('All apps muted'), findsOneWidget);
-    expect(find.byKey(const Key('quick_mute_all_15')), findsNothing);
-    expect(
-      tester.widget<Text>(find.byKey(const Key('quick_mute_all_remaining'))).data,
-      startsWith('30 min left · until '),
-    );
+      expect(
+        find.byKey(const Key('quick_mute_all_repeat_callers')),
+        findsNothing,
+      );
+      expect(
+        find.text(
+          'Silences notifications for a while. Calls are not controlled.',
+        ),
+        findsOneWidget,
+      );
+    },
+  );
 
-    await tester.tap(find.byKey(const Key('quick_mute_all_extend')));
-    await flushFontsAndSettle(tester);
-    expect(repository.getActiveOverride('global_mute')?.durationMinutes, 45);
+  testWidgets(
+    'SettingsScreen displays Engine status, Zero Telemetry card, and Triage preferences',
+    (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(800, 2600);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
 
-    await tester.tap(find.byKey(const Key('quick_mute_all_end')));
-    await flushFontsAndSettle(tester);
-    expect(repository.getActiveOverride('global_mute'), isNull);
-    expect(find.byKey(const Key('quick_mute_all_15')), findsOneWidget);
+      await tester.pumpWidget(
+        wrapWithTheme(
+          SettingsScreen(repository: repository, showBackButton: true),
+        ),
+      );
+      await flushFontsAndSettle(tester);
 
-    expect(find.byKey(const Key('quick_mute_all_repeat_callers')), findsNothing);
-    expect(find.text('Silences notifications for a while. Calls are not controlled.'), findsOneWidget);
-  });
+      expect(find.text('Settings'), findsOneWidget);
+      expect(find.byType(StitchThemeSwitch), findsOneWidget);
+      expect(find.text('ENGINE & BACKGROUND SERVICES'), findsOneWidget);
+      expect(find.textContaining('ON-DEVICE INTEGRITY'), findsOneWidget);
+      expect(find.text('TRIAGE & AUTOMATION PREFERENCES'), findsOneWidget);
+      expect(find.text('Reset All'), findsAtLeastNWidgets(1));
+    },
+  );
 
-  testWidgets('SettingsScreen displays Engine status, Zero Telemetry card, and Triage preferences', (WidgetTester tester) async {
-    tester.view.physicalSize = const Size(800, 2600);
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(() {
-      tester.view.resetPhysicalSize();
-      tester.view.resetDevicePixelRatio();
-    });
+  testWidgets(
+    'Reset All supports cancellation, failure, and retry in Settings',
+    (tester) async {
+      const channel = MethodChannel('com.notificationhandler/bridge');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      var resets = 0;
+      var fail = true;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        switch (call.method) {
+          case 'resetAllData':
+            resets++;
+            if (fail) throw PlatformException(code: 'RESET_ERROR');
+            return null;
+          case 'getInsights':
+            return jsonEncode({'enabled': true, 'buckets': [], 'coverage': []});
+          case 'getDigestSettings':
+            return {'enabled': true, 'permissionGranted': true};
+          default:
+            return null;
+        }
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      tester.view.physicalSize = const Size(800, 2600);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+        themeModeNotifier.value = ThemeMode.system;
+      });
+      await repository.addApp(
+        ManagedApp(
+          id: 'reset-app',
+          packageName: 'com.example.reset',
+          displayName: 'Example',
+          createdAt: DateTime.now(),
+          updatedAt: DateTime.now(),
+        ),
+      );
+      await tester.pumpWidget(
+        wrapWithTheme(
+          SettingsScreen(repository: repository, showBackButton: true),
+        ),
+      );
+      await flushFontsAndSettle(tester);
+      await tester.ensureVisible(find.byKey(const Key('settings-reset')));
+      await tester.tap(find.byKey(const Key('settings-reset')));
+      await tester.pumpAndSettle();
+      expect(find.text('Reset All?'), findsOneWidget);
+      expect(
+        find.textContaining(
+          '\u2022 APPS\n\u2022 SCHEDULES\n\u2022 SAVED RULES\n'
+          '\u2022 OVERRIDES\n\u2022 ACTIVITY\n\u2022 DIGEST\n\u2022 INSIGHTS',
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining('exported backups are not affected'),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('Cancel').last);
+      await tester.pumpAndSettle();
+      expect(resets, 0);
+      expect(repository.managedApps, hasLength(1));
 
-    await tester.pumpWidget(wrapWithTheme(SettingsScreen(
-      repository: repository,
-      showBackButton: true,
-    )));
-    await flushFontsAndSettle(tester);
+      await tester.tap(find.byKey(const Key('settings-reset')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Reset All').last);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(resets, 1);
+      expect(repository.managedApps, hasLength(1));
+      expect(
+        find.textContaining('Some data may already be cleared'),
+        findsOneWidget,
+      );
 
-    expect(find.text('Settings'), findsOneWidget);
-    expect(find.byType(StitchThemeSwitch), findsOneWidget);
-    expect(find.text('ENGINE & BACKGROUND SERVICES'), findsOneWidget);
-    expect(find.textContaining('ON-DEVICE INTEGRITY'), findsOneWidget);
-    expect(find.text('TRIAGE & AUTOMATION PREFERENCES'), findsOneWidget);
-    expect(find.textContaining('Reset All Rules'), findsAtLeastNWidgets(1));
-  });
+      fail = false;
+      await tester.tap(find.byKey(const Key('settings-reset')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Reset All').last);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(resets, 2);
+      expect(repository.managedApps, isEmpty);
+      expect(repository.savedTemplates, isEmpty);
+      expect(find.text('Settings'), findsOneWidget);
+      expect(find.text('App data cleared and settings reset.'), findsOneWidget);
+    },
+  );
 
-  testWidgets('DashboardScreen rules view lists managed apps and handles multi-select delete', (WidgetTester tester) async {
-    tester.view.physicalSize = const Size(800, 2000);
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(() {
-      tester.view.resetPhysicalSize();
-      tester.view.resetDevicePixelRatio();
-    });
+  testWidgets(
+    'DashboardScreen rules view lists managed apps and handles multi-select delete',
+    (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(800, 2000);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
 
-    final now = DateTime.now();
-    final testApp = ManagedApp(
-      id: 'app_test_chat',
-      packageName: 'com.test.chat',
-      displayName: 'Test Chat',
-      enabled: true,
-      createdAt: now,
-      updatedAt: now,
-    );
-    await repository.addApp(testApp);
+      final now = DateTime.now();
+      final testApp = ManagedApp(
+        id: 'app_test_chat',
+        packageName: 'com.test.chat',
+        displayName: 'Test Chat',
+        enabled: true,
+        createdAt: now,
+        updatedAt: now,
+      );
+      await repository.addApp(testApp);
 
-    await tester.pumpWidget(wrapWithTheme(DashboardScreen(
-      repository: repository,
-    )));
-    await flushFontsAndSettle(tester);
+      await tester.pumpWidget(
+        wrapWithTheme(DashboardScreen(repository: repository)),
+      );
+      await flushFontsAndSettle(tester);
 
-    // Rules view shows only the managed apps catalog, not the dashboard cards
-    expect(find.textContaining('Good '), findsNothing);
-    expect(find.text('INTERCEPTED'), findsNothing);
-    expect(find.text('Test Chat'), findsOneWidget);
+      // Rules view shows only the managed apps catalog, not the dashboard cards
+      expect(find.textContaining('Good '), findsNothing);
+      expect(find.text('INTERCEPTED'), findsNothing);
+      expect(find.text('Test Chat'), findsOneWidget);
 
-    // Long press on app card to trigger selection mode
-    await tester.longPress(find.text('Test Chat'));
-    await flushFontsAndSettle(tester);
+      // Long press on app card to trigger selection mode
+      await tester.longPress(find.text('Test Chat'));
+      await flushFontsAndSettle(tester);
 
-    // Verify selection bar is displayed with Checkbox and NO Select/Deselect All text
-    expect(find.text('1 Selected'), findsOneWidget);
-    expect(find.text('Select All'), findsNothing);
-    expect(find.text('Deselect All'), findsNothing);
-    expect(find.byKey(const Key('select_all_checkbox')), findsOneWidget);
-    final deleteIcon = find.byKey(const ValueKey('rules-delete-selected'));
-    expect(deleteIcon, findsOneWidget);
-    expect(find.text('Delete'), findsNothing);
-    expect(
-      tester.widget<Icon>(find.descendant(of: deleteIcon, matching: find.byType(Icon))).color,
-      anyOf(AppTheme.lightError, AppTheme.darkError),
-    );
+      // Verify selection bar is displayed with Checkbox and NO Select/Deselect All text
+      expect(find.text('1 Selected'), findsOneWidget);
+      expect(find.text('Select All'), findsNothing);
+      expect(find.text('Deselect All'), findsNothing);
+      expect(find.byKey(const Key('select_all_checkbox')), findsOneWidget);
+      final deleteIcon = find.byKey(const ValueKey('rules-delete-selected'));
+      expect(deleteIcon, findsOneWidget);
+      expect(find.text('Delete'), findsNothing);
+      expect(
+        tester
+            .widget<Icon>(
+              find.descendant(of: deleteIcon, matching: find.byType(Icon)),
+            )
+            .color,
+        anyOf(AppTheme.lightError, AppTheme.darkError),
+      );
 
-    // Tap the red delete icon
-    await tester.tap(deleteIcon);
-    await flushFontsAndSettle(tester);
+      // Tap the red delete icon
+      await tester.tap(deleteIcon);
+      await flushFontsAndSettle(tester);
 
-    // Dialog confirmation
-    expect(find.text('Delete 1 Rule?'), findsOneWidget);
-    // Tap Delete inside dialog
-    await tester.tap(find.widgetWithText(ElevatedButton, 'Delete').last);
-    await flushFontsAndSettle(tester);
+      // Dialog confirmation
+      expect(find.text('Delete 1 Rule?'), findsOneWidget);
+      // Tap Delete inside dialog
+      await tester.tap(find.widgetWithText(FilledButton, 'Delete').last);
+      await flushFontsAndSettle(tester);
 
-    // Verify app was deleted
-    expect(repository.managedApps.any((a) => a.id == 'app_test_chat'), isFalse);
-  });
+      // Verify app was deleted
+      expect(
+        repository.managedApps.any((a) => a.id == 'app_test_chat'),
+        isFalse,
+      );
+    },
+  );
 
   for (final mode in [ThemeMode.light, ThemeMode.dark]) {
     for (final size in [const Size(390, 844), const Size(800, 1100)]) {
-      testWidgets('Header transition softens only scrolled content ($mode, $size)', (tester) async {
-        tester.view.physicalSize = size;
-        tester.view.devicePixelRatio = 1;
-        final controller = ScrollController();
-        addTearDown(() {
-          controller.dispose();
-          tester.view.resetPhysicalSize();
-          tester.view.resetDevicePixelRatio();
-        });
-        var tappedItem = -1;
-        var headerTaps = 0;
-        await tester.pumpWidget(MaterialApp(
-          theme: AppTheme.lightTheme,
-          darkTheme: AppTheme.darkTheme,
-          themeMode: mode,
-          home: Scaffold(
-            appBar: StitchHeader(
-              title: 'Settings',
-              showThemeToggle: false,
-              actions: [
-                IconButton(
-                  key: const ValueKey('header-action'),
-                  onPressed: () => headerTaps++,
-                  icon: const Icon(Icons.settings),
+      testWidgets(
+        'Header transition softens only scrolled content ($mode, $size)',
+        (tester) async {
+          tester.view.physicalSize = size;
+          tester.view.devicePixelRatio = 1;
+          final controller = ScrollController();
+          addTearDown(() {
+            controller.dispose();
+            tester.view.resetPhysicalSize();
+            tester.view.resetDevicePixelRatio();
+          });
+          var tappedItem = -1;
+          var headerTaps = 0;
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: AppTheme.lightTheme,
+              darkTheme: AppTheme.darkTheme,
+              themeMode: mode,
+              home: Scaffold(
+                appBar: StitchHeader(
+                  title: 'Settings',
+                  showThemeToggle: false,
+                  actions: [
+                    IconButton(
+                      key: const ValueKey('header-action'),
+                      onPressed: () => headerTaps++,
+                      icon: const Icon(Icons.settings),
+                    ),
+                  ],
                 ),
-              ],
-            ),
-            body: HeaderScrollTransition(
-              child: ListView.builder(
-                controller: controller,
-                itemExtent: 64,
-                itemCount: 40,
-                itemBuilder: (_, i) => GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: () => tappedItem = i,
-                  child: Text('Item $i'),
+                body: HeaderScrollTransition(
+                  child: ListView.builder(
+                    controller: controller,
+                    itemExtent: 64,
+                    itemCount: 40,
+                    itemBuilder: (_, i) => GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () => tappedItem = i,
+                      child: Text('Item $i'),
+                    ),
+                  ),
                 ),
               ),
             ),
-          ),
-        ));
-        await flushFontsAndSettle(tester);
-        final fade = find.byKey(const ValueKey('header-scroll-fade'));
-        double opacity() => tester.renderObject<RenderAnimatedOpacity>(fade).opacity.value;
-        final headerRect = tester.getRect(find.byType(StitchHeader));
-        final listRect = tester.getRect(find.byType(ListView));
-        final firstRect = tester.getRect(find.text('Item 0'));
-        expect(opacity(), 0);
+          );
+          await flushFontsAndSettle(tester);
+          final fade = find.byKey(const ValueKey('header-scroll-fade'));
+          double opacity() =>
+              tester.renderObject<RenderAnimatedOpacity>(fade).opacity.value;
+          final headerRect = tester.getRect(find.byType(StitchHeader));
+          final listRect = tester.getRect(find.byType(ListView));
+          final firstRect = tester.getRect(find.text('Item 0'));
+          expect(opacity(), 0);
 
-        controller.jumpTo(140);
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 75));
-        expect(opacity(), inExclusiveRange(0, 1));
-        await tester.pumpAndSettle();
-        expect(opacity(), 1);
-        expect(tester.getRect(fade).height, 24);
-        expect(tester.getRect(fade).top, listRect.top);
-        expect(tester.getRect(find.byType(StitchHeader)), headerRect);
-        // The softened strip must not intercept taps on the list underneath.
-        await tester.tapAt(Offset(listRect.left + 20, listRect.top + 18));
-        expect(tappedItem, 2);
-        await tester.tap(find.byKey(const ValueKey('header-action')));
-        expect(headerTaps, 1);
+          controller.jumpTo(140);
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 75));
+          expect(opacity(), inExclusiveRange(0, 1));
+          await tester.pumpAndSettle();
+          expect(opacity(), 1);
+          expect(tester.getRect(fade).height, 24);
+          expect(tester.getRect(fade).top, listRect.top);
+          expect(tester.getRect(find.byType(StitchHeader)), headerRect);
+          // The softened strip must not intercept taps on the list underneath.
+          await tester.tapAt(Offset(listRect.left + 20, listRect.top + 18));
+          expect(tappedItem, 2);
+          await tester.tap(find.byKey(const ValueKey('header-action')));
+          expect(headerTaps, 1);
 
-        controller.jumpTo(0);
-        await tester.pumpAndSettle();
-        expect(opacity(), 0);
-        expect(tester.getRect(find.text('Item 0')), firstRect);
-        expect(tester.takeException(), isNull);
-      });
+          controller.jumpTo(0);
+          await tester.pumpAndSettle();
+          expect(opacity(), 0);
+          expect(tester.getRect(find.text('Item 0')), firstRect);
+          expect(tester.takeException(), isNull);
+        },
+      );
 
-      testWidgets('Add app sheet follows the app theme ($mode, $size)', (tester) async {
+      testWidgets('Add app sheet follows the app theme ($mode, $size)', (
+        tester,
+      ) async {
         tester.view.physicalSize = size;
         tester.view.devicePixelRatio = 1;
         addTearDown(() {
@@ -537,33 +1578,44 @@ void main() {
         mockPlatform.installedApps = const [
           DiscoveredAppInfo(packageName: 'com.fresh', displayName: 'Fresh App'),
         ];
-        await tester.pumpWidget(MaterialApp(
-          theme: AppTheme.lightTheme,
-          darkTheme: AppTheme.darkTheme,
-          themeMode: mode,
-          home: AddAppsScreen(repository: repository),
-        ));
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AppTheme.lightTheme,
+            darkTheme: AppTheme.darkTheme,
+            themeMode: mode,
+            home: AddAppsScreen(repository: repository),
+          ),
+        );
         await flushFontsAndSettle(tester);
         await tester.tap(find.byKey(const ValueKey('add-app-com.fresh')));
         await flushFontsAndSettle(tester);
 
         final sheet = find.byKey(const ValueKey('app-action-sheet'));
-        final decoration = tester.widget<Container>(sheet).decoration! as BoxDecoration;
+        final decoration =
+            tester.widget<Container>(sheet).decoration! as BoxDecoration;
         final isDark = mode == ThemeMode.dark;
-        expect(decoration.color, isDark
-            ? AppTheme.darkSurfaceContainerLow : AppTheme.lightSurfaceContainerLow);
-        final title = tester.widget<Text>(find.descendant(
-          of: sheet, matching: find.text('Fresh App'),
-        ));
+        expect(
+          decoration.color,
+          isDark
+              ? AppTheme.darkSurfaceContainerLow
+              : AppTheme.lightSurfaceContainerLow,
+        );
+        final title = tester.widget<Text>(
+          find.descendant(of: sheet, matching: find.text('Fresh App')),
+        );
         expect(title.style!.fontFamily, contains('Newsreader'));
-        expect(title.style!.color,
-            isDark ? AppTheme.darkOnSurface : AppTheme.lightOnSurface);
+        expect(
+          title.style!.color,
+          isDark ? AppTheme.darkOnSurface : AppTheme.lightOnSurface,
+        );
         final label = tester.widget<Text>(find.text('Set up rules'));
         expect(label.style!.fontFamily, contains('PlusJakartaSans'));
         expect(label.style!.color, title.style!.color);
         expect(tester.getSize(sheet).width, lessThanOrEqualTo(560));
-        expect(tester.getRect(find.text('Record history only')).bottom,
-            lessThanOrEqualTo(size.height));
+        expect(
+          tester.getRect(find.text('Record history only')).bottom,
+          lessThanOrEqualTo(size.height),
+        );
 
         await tester.tap(find.byKey(const ValueKey('history-action-rules')));
         await tester.pump();
@@ -577,135 +1629,511 @@ void main() {
   }
 
   for (final size in [const Size(390, 844), const Size(1024, 1100)]) {
-    testWidgets('Settings uses installed app version metadata ($size)', (tester) async {
+    testWidgets('Settings uses installed app version metadata ($size)', (
+      tester,
+    ) async {
       tester.view.physicalSize = size;
       tester.view.devicePixelRatio = 1;
       const channel = MethodChannel('com.notificationhandler/bridge');
       final metadata = Completer<Map<String, String>>();
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .setMockMethodCallHandler(channel, (call) async {
-        if (call.method == 'getAppVersion') return metadata.future;
-        return null;
-      });
+            if (call.method == 'getAppVersion') return metadata.future;
+            return null;
+          });
       addTearDown(() {
         tester.view.resetPhysicalSize();
         tester.view.resetDevicePixelRatio();
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
             .setMockMethodCallHandler(channel, null);
       });
-      await tester.pumpWidget(wrapWithTheme(SettingsScreen(repository: repository)));
+      await tester.pumpWidget(
+        wrapWithTheme(SettingsScreen(repository: repository)),
+      );
       await flushFontsAndSettle(tester);
       final isTablet = size.width >= 600;
       await tester.scrollUntilVisible(
-        find.text(isTablet ? 'Notiflow Loading version...' : 'Loading version...'),
+        find.text(
+          isTablet ? 'Notiflow Loading version...' : 'Loading version...',
+        ),
         400,
       );
       metadata.complete({'version': '9.8.7', 'buildNumber': '321'});
       await flushFontsAndSettle(tester);
-      expect(find.text(isTablet ? 'Notiflow v9.8.7' : 'v9.8.7'), findsOneWidget);
+      expect(
+        find.text(isTablet ? 'Notiflow v9.8.7' : 'v9.8.7'),
+        findsOneWidget,
+      );
       expect(find.textContaining('1.6.0'), findsNothing);
       if (isTablet) {
         expect(find.textContaining('Build 321 '), findsOneWidget);
-        await tester.ensureVisible(find.byKey(const ValueKey('settings-licenses')));
+        await tester.ensureVisible(
+          find.byKey(const ValueKey('settings-licenses')),
+        );
         await tester.tap(find.byKey(const ValueKey('settings-licenses')));
         await tester.pump();
         await flushFontsAndSettle(tester);
-        expect(tester.widget<LicensePage>(find.byType(LicensePage)).applicationVersion, 'v9.8.7');
+        expect(
+          tester
+              .widget<LicensePage>(find.byType(LicensePage))
+              .applicationVersion,
+          'v9.8.7',
+        );
       }
       expect(tester.takeException(), isNull);
     });
   }
 
   for (final malformed in [false, true]) {
-    testWidgets('Settings reports unavailable version instead of stale data (malformed: $malformed)', (tester) async {
+    testWidgets(
+      'Settings reports unavailable version instead of stale data (malformed: $malformed)',
+      (tester) async {
+        tester.view.physicalSize = const Size(390, 844);
+        tester.view.devicePixelRatio = 1;
+        const channel = MethodChannel('com.notificationhandler/bridge');
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(channel, (call) async {
+              if (call.method == 'getAppVersion') {
+                if (malformed) return {'version': '9.8.7'};
+                throw PlatformException(code: 'APP_VERSION_UNAVAILABLE');
+              }
+              return null;
+            });
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+              .setMockMethodCallHandler(channel, null);
+        });
+        await tester.pumpWidget(
+          wrapWithTheme(SettingsScreen(repository: repository)),
+        );
+        await flushFontsAndSettle(tester);
+        await tester.scrollUntilVisible(find.text('Version unavailable'), 400);
+        expect(find.text('Version unavailable'), findsOneWidget);
+        expect(find.textContaining('v1.6.'), findsNothing);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
+  for (final scenario in [
+    (
+      size: const Size(390, 844),
+      availability: 1,
+      versionAvailable: true,
+      message: 'Notiflow is up to date (v9.8.7).',
+    ),
+    (
+      size: const Size(1024, 1100),
+      availability: 1,
+      versionAvailable: false,
+      message: 'Notiflow is up to date.',
+    ),
+    (
+      size: const Size(390, 844),
+      availability: -1,
+      versionAvailable: true,
+      message: 'Unable to check for updates. Please try again later.',
+    ),
+    (
+      size: const Size(390, 844),
+      availability: 0,
+      versionAvailable: true,
+      message: 'Unable to check for updates. Please try again later.',
+    ),
+  ]) {
+    testWidgets('Update check reports actual status and version: $scenario', (
+      tester,
+    ) async {
+      tester.view.physicalSize = scenario.size;
+      tester.view.devicePixelRatio = 1;
+      const bridge = MethodChannel('com.notificationhandler/bridge');
+      const updates = MethodChannel('com.notificationhandler/app_updates');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(bridge, (call) async {
+        if (call.method == 'getAppVersion') {
+          if (!scenario.versionAvailable) {
+            throw PlatformException(code: 'APP_VERSION_UNAVAILABLE');
+          }
+          return {'version': '9.8.7', 'buildNumber': '321'};
+        }
+        return null;
+      });
+      messenger.setMockMethodCallHandler(updates, (call) async {
+        if (scenario.availability == -1) {
+          throw PlatformException(code: 'PLAY_UNAVAILABLE');
+        }
+        return {
+          'updateAvailability': scenario.availability,
+          'immediateAllowed': false,
+          'flexibleAllowed': false,
+          'availableVersionCode': null,
+          'installStatus': 0,
+          'packageName': 'com.notificationhandler.notification_handler',
+          'clientVersionStalenessDays': null,
+          'updatePriority': 0,
+        };
+      });
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+        messenger.setMockMethodCallHandler(bridge, null);
+        messenger.setMockMethodCallHandler(updates, null);
+      });
+      await tester.pumpWidget(
+        wrapWithTheme(SettingsScreen(repository: repository)),
+      );
+      await flushFontsAndSettle(tester);
+      final check = find.byKey(
+        ValueKey(
+          scenario.size.width >= 600
+              ? 'settings-check-updates'
+              : 'settings-version-footer',
+        ),
+      );
+      await tester.scrollUntilVisible(check, 400);
+      await tester.tap(check);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text(scenario.message), findsOneWidget);
+      expect(find.textContaining('v1.6.1'), findsNothing);
+      await pumpFor(tester, const Duration(seconds: 5));
+    });
+  }
+
+  for (final scenario in [
+    (size: const Size(390, 844), mode: ThemeMode.light),
+    (size: const Size(390, 844), mode: ThemeMode.dark),
+    (size: const Size(1024, 1100), mode: ThemeMode.light),
+    (size: const Size(1024, 1100), mode: ThemeMode.dark),
+  ]) {
+    testWidgets(
+      "Settings opens What's New and navigates to History: $scenario",
+      (tester) async {
+        tester.view.physicalSize = scenario.size;
+        tester.view.devicePixelRatio = 1;
+        const channel = MethodChannel('com.notificationhandler/bridge');
+        final messenger =
+            TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+        messenger.setMockMethodCallHandler(channel, (call) async {
+          if (call.method == 'getAppVersion')
+            return {'version': '1.6.3', 'buildNumber': '13'};
+          return null;
+        });
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+          messenger.setMockMethodCallHandler(channel, null);
+        });
+        WhatsNewDestination? destination;
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AppTheme.lightTheme,
+            darkTheme: AppTheme.darkTheme,
+            themeMode: scenario.mode,
+            home: SettingsScreen(
+              repository: repository,
+              onWhatsNewDestination: (value) => destination = value,
+            ),
+          ),
+        );
+        await flushFontsAndSettle(tester);
+        await tester.tap(find.byKey(const ValueKey('settings-whats-new')));
+        await flushFontsAndSettle(tester);
+        final sheet = find.byKey(const ValueKey('whats-new-sheet'));
+        expect(sheet, findsOneWidget);
+        expect(tester.getSize(sheet).width, lessThanOrEqualTo(560));
+        expect(find.text('Version 1.6.3'), findsOneWidget);
+        expect(find.text('Call-control options removed'), findsOneWidget);
+        await tester.tap(find.byKey(const ValueKey('whats-new-history')).first);
+        await flushFontsAndSettle(tester);
+        expect(destination, WhatsNewDestination.history);
+        expect(sheet, findsNothing);
+        await tester.tap(find.byKey(const ValueKey('settings-whats-new')));
+        await flushFontsAndSettle(tester);
+        expect(sheet, findsOneWidget);
+        await tester.tap(find.byKey(const ValueKey('whats-new-close')));
+        await flushFontsAndSettle(tester);
+      },
+    );
+  }
+
+  testWidgets(
+    "What's New waits for version metadata when opened from Settings",
+    (tester) async {
       tester.view.physicalSize = const Size(390, 844);
       tester.view.devicePixelRatio = 1;
       const channel = MethodChannel('com.notificationhandler/bridge');
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(channel, (call) async {
-        if (call.method == 'getAppVersion') {
-          if (malformed) return {'version': '9.8.7'};
-          throw PlatformException(code: 'APP_VERSION_UNAVAILABLE');
-        }
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      final version = Completer<Map<String, String>>();
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'getAppVersion') return version.future;
         return null;
       });
       addTearDown(() {
         tester.view.resetPhysicalSize();
         tester.view.resetDevicePixelRatio();
-        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-            .setMockMethodCallHandler(channel, null);
+        messenger.setMockMethodCallHandler(channel, null);
       });
-      await tester.pumpWidget(wrapWithTheme(SettingsScreen(repository: repository)));
+      await tester.pumpWidget(
+        wrapWithTheme(SettingsScreen(repository: repository)),
+      );
       await flushFontsAndSettle(tester);
-      await tester.scrollUntilVisible(find.text('Version unavailable'), 400);
-      expect(find.text('Version unavailable'), findsOneWidget);
-      expect(find.textContaining('v1.6.'), findsNothing);
-      expect(tester.takeException(), isNull);
-    });
-  }
+      await tester.tap(find.byKey(const ValueKey('settings-whats-new')));
+      await tester.tap(find.byKey(const ValueKey('settings-whats-new')));
+      await tester.pump();
+      expect(find.byKey(const ValueKey('whats-new-sheet')), findsNothing);
+      version.complete({'version': '1.6.3', 'buildNumber': '13'});
+      await flushFontsAndSettle(tester);
+      expect(find.text('Version 1.6.3'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('whats-new-close')));
+      await flushFontsAndSettle(tester);
+      expect(find.byKey(const ValueKey('whats-new-sheet')), findsNothing);
+    },
+  );
 
-  testWidgets('Header transition restores scroll state, respects reduced motion and clears after resize', (tester) async {
-    final controller = ScrollController(initialScrollOffset: 140);
-    final count = ValueNotifier(40);
-    addTearDown(controller.dispose);
-    addTearDown(count.dispose);
-    await tester.pumpWidget(MaterialApp(
-      home: MediaQuery(
-        data: const MediaQueryData(disableAnimations: true),
-        child: Scaffold(
-          body: HeaderScrollTransition(
-            child: ValueListenableBuilder<int>(
-              valueListenable: count,
-              builder: (_, items, _) => ListView.builder(
-                controller: controller,
-                itemCount: items,
-                itemExtent: 64,
-                itemBuilder: (_, i) => Text('Item $i'),
+  testWidgets(
+    "What's New waits for startup permission and shows once per version",
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      const channel = MethodChannel('com.notificationhandler/bridge');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      final permission = Completer<bool>();
+      var version = '1.6.3';
+      var buildNumber = '13';
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'getAppVersion')
+          return {'version': version, 'buildNumber': buildNumber};
+        if (call.method == 'requestNotificationPermissionOnStartup')
+          return permission.future;
+        if (call.method == 'consumePendingDigestOpen') return false;
+        return null;
+      });
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+        messenger.setMockMethodCallHandler(channel, null);
+      });
+      Widget shell() => MaterialApp(
+        theme: AppTheme.lightTheme,
+        home: MainNavigationShell(repository: repository),
+      );
+      await tester.pumpWidget(shell());
+      await flushFontsAndSettle(tester);
+      expect(find.byKey(const ValueKey('whats-new-sheet')), findsNothing);
+      permission.complete(false);
+      await flushFontsAndSettle(tester);
+      expect(find.text('Version 1.6.3'), findsOneWidget);
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getString(whatsNewSeenVersionKey), '1.6.3');
+      await tester.tap(find.byKey(const ValueKey('whats-new-close')));
+      await flushFontsAndSettle(tester);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpWidget(shell());
+      await flushFontsAndSettle(tester);
+      expect(find.byKey(const ValueKey('whats-new-sheet')), findsNothing);
+      buildNumber = '14';
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpWidget(shell());
+      await flushFontsAndSettle(tester);
+      expect(find.byKey(const ValueKey('whats-new-sheet')), findsNothing);
+      version = '1.6.4';
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpWidget(shell());
+      await flushFontsAndSettle(tester);
+      expect(find.text('Version 1.6.4'), findsOneWidget);
+      expect(
+        find.text('Release notes are not available for this version.'),
+        findsOneWidget,
+      );
+      expect(find.text('Call-control options removed'), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('whats-new-close')));
+      await flushFontsAndSettle(tester);
+    },
+  );
+
+  testWidgets("What's New opens History in the existing navigation shell", (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    const channel = MethodChannel('com.notificationhandler/bridge');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'getAppVersion')
+        return {'version': '1.6.3', 'buildNumber': '13'};
+      if (call.method == 'consumePendingDigestOpen') return false;
+      return null;
+    });
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+      messenger.setMockMethodCallHandler(channel, null);
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.lightTheme,
+        home: MainNavigationShell(repository: repository),
+      ),
+    );
+    await flushFontsAndSettle(tester);
+    await tester.tap(find.byKey(const ValueKey('whats-new-history')).first);
+    await flushFontsAndSettle(tester);
+    expect(find.byKey(const ValueKey('whats-new-sheet')), findsNothing);
+    expect(
+      find.byKey(const ValueKey('history-manage-apps-fab')),
+      findsOneWidget,
+    );
+    expect(find.byType(MainNavigationShell), findsOneWidget);
+  });
+
+  testWidgets("What's New previous highlights open Digest", (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    const channel = MethodChannel('com.notificationhandler/bridge');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'getAppVersion')
+        return {'version': '1.6.3', 'buildNumber': '13'};
+      if (call.method == 'consumePendingDigestOpen') return false;
+      return null;
+    });
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+      messenger.setMockMethodCallHandler(channel, null);
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.lightTheme,
+        home: MainNavigationShell(repository: repository),
+      ),
+    );
+    await flushFontsAndSettle(tester);
+    await tester.tap(find.byKey(const ValueKey('whats-new-previous')));
+    await flushFontsAndSettle(tester);
+    final digest = find.byKey(const ValueKey('whats-new-digest'));
+    await tester.ensureVisible(digest);
+    await tester.tap(digest);
+    await flushFontsAndSettle(tester);
+    expect(find.textContaining('Nothing to catch up on'), findsOneWidget);
+    expect(find.byType(MainNavigationShell), findsOneWidget);
+  });
+
+  testWidgets("What's New defers to a pending Digest destination", (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    const channel = MethodChannel('com.notificationhandler/bridge');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'getAppVersion')
+        return {'version': '1.6.3', 'buildNumber': '13'};
+      if (call.method == 'consumePendingDigestOpen') return true;
+      return null;
+    });
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+      messenger.setMockMethodCallHandler(channel, null);
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.lightTheme,
+        home: MainNavigationShell(repository: repository),
+      ),
+    );
+    await flushFontsAndSettle(tester);
+    expect(find.textContaining('Nothing to catch up on'), findsOneWidget);
+    expect(find.byKey(const ValueKey('whats-new-sheet')), findsNothing);
+    await tester.tap(find.text('Dashboard').last);
+    await flushFontsAndSettle(tester);
+    expect(find.byKey(const ValueKey('whats-new-sheet')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('whats-new-close')));
+    await flushFontsAndSettle(tester);
+  });
+
+  testWidgets(
+    'Header transition restores scroll state, respects reduced motion and clears after resize',
+    (tester) async {
+      final controller = ScrollController(initialScrollOffset: 140);
+      final count = ValueNotifier(40);
+      addTearDown(controller.dispose);
+      addTearDown(count.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: MediaQuery(
+            data: const MediaQueryData(disableAnimations: true),
+            child: Scaffold(
+              body: HeaderScrollTransition(
+                child: ValueListenableBuilder<int>(
+                  valueListenable: count,
+                  builder: (_, items, _) => ListView.builder(
+                    controller: controller,
+                    itemCount: items,
+                    itemExtent: 64,
+                    itemBuilder: (_, i) => Text('Item $i'),
+                  ),
+                ),
               ),
             ),
           ),
         ),
-      ),
-    ));
-    await tester.pump();
-    final fade = find.byKey(const ValueKey('header-scroll-fade'));
-    double opacity() => tester.renderObject<RenderAnimatedOpacity>(fade).opacity.value;
-    expect(opacity(), 1);
-    controller.jumpTo(0);
-    await tester.pump();
-    expect(opacity(), 0);
-    controller.jumpTo(140);
-    await tester.pump();
-    expect(opacity(), 1);
-    count.value = 2;
-    await tester.pumpAndSettle();
-    expect(controller.offset, 0);
-    expect(opacity(), 0);
-    expect(tester.takeException(), isNull);
-  });
+      );
+      await tester.pump();
+      final fade = find.byKey(const ValueKey('header-scroll-fade'));
+      double opacity() =>
+          tester.renderObject<RenderAnimatedOpacity>(fade).opacity.value;
+      expect(opacity(), 1);
+      controller.jumpTo(0);
+      await tester.pump();
+      expect(opacity(), 0);
+      controller.jumpTo(140);
+      await tester.pump();
+      expect(opacity(), 1);
+      count.value = 2;
+      await tester.pumpAndSettle();
+      expect(controller.offset, 0);
+      expect(opacity(), 0);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
-  testWidgets('Header transition ignores horizontal filter scrolling', (tester) async {
-    await tester.pumpWidget(MaterialApp(
-      home: Scaffold(
-        body: HeaderScrollTransition(
-          child: ListView(
-            children: [
-              SizedBox(
-                height: 100,
-                child: ListView(
-                  scrollDirection: Axis.horizontal,
-                  children: [
-                    for (var i = 0; i < 20; i++)
-                      SizedBox(width: 120, child: Text('Filter $i')),
-                  ],
+  testWidgets('Header transition ignores horizontal filter scrolling', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: HeaderScrollTransition(
+            child: ListView(
+              children: [
+                SizedBox(
+                  height: 100,
+                  child: ListView(
+                    scrollDirection: Axis.horizontal,
+                    children: [
+                      for (var i = 0; i < 20; i++)
+                        SizedBox(width: 120, child: Text('Filter $i')),
+                    ],
+                  ),
                 ),
-              ),
-              const SizedBox(height: 1400),
-            ],
+                const SizedBox(height: 1400),
+              ],
+            ),
           ),
         ),
       ),
-    ));
+    );
     await tester.drag(find.text('Filter 0'), const Offset(-300, 0));
     await tester.pumpAndSettle();
     final fade = find.byKey(const ValueKey('header-scroll-fade'));
@@ -714,254 +2142,422 @@ void main() {
   });
 
   for (final size in [const Size(390, 1000), const Size(800, 1100)]) {
-    testWidgets('History source replaces delivery status in its badge ($size)', (tester) async {
-      tester.view.physicalSize = size;
-      tester.view.devicePixelRatio = 1;
-      const channel = MethodChannel('com.notificationhandler/bridge');
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(channel, (call) async {
-        if (call.method != 'getActivityLog') return null;
-        return jsonEncode([
-          for (var i = 0; i < 3; i++)
-            {
-              'id': '$i',
-              'packageName': 'com.example.history',
-              'appName': 'History App',
-              'timestampMs': 1795000000000 - i * 60000,
-              'isBlocked': i == 1,
-              'isHistoryOnly': i < 2,
-              'title': ['History allowed', 'History silenced', 'Rules allowed'][i],
-              'message': 'Message $i',
-            },
-        ]);
-      });
-      addTearDown(() {
-        tester.view.resetPhysicalSize();
-        tester.view.resetDevicePixelRatio();
+    testWidgets(
+      'History grouping respects intervening recorded activity ($size)',
+      (tester) async {
+        tester.view.physicalSize = size;
+        tester.view.devicePixelRatio = 1;
+        const channel = MethodChannel('com.notificationhandler/bridge');
+        final messenger =
+            TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+        const timestamp = 1795000000000;
+        messenger.setMockMethodCallHandler(channel, (call) async {
+          if (call.method != 'getActivityLog') return null;
+          return jsonEncode([
+            for (var i = 0; i < 4; i++)
+              {
+                'id': '$i',
+                'packageName': i == 2
+                    ? 'com.example.other'
+                    : 'com.example.chat',
+                'appName': i == 2 ? 'Other app' : 'Chat app',
+                'timestampMs': timestamp - i * 60000,
+                'isBlocked': false,
+                'isHistoryOnly': i != 2,
+                'title': 'Same chat',
+                'message': 'Message $i',
+              },
+          ]);
+        });
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+          messenger.setMockMethodCallHandler(channel, null);
+        });
+        final activityKey = GlobalKey<ActivityScreenState>();
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AppTheme.lightTheme,
+            home: Scaffold(
+              body: ActivityScreen(key: activityKey, repository: repository),
+            ),
+          ),
+        );
+        await flushFontsAndSettle(tester);
+        activityKey.currentState!.showHistory();
+        await flushFontsAndSettle(tester);
+        expect(
+          find.byKey(ValueKey('log-com.example.chat|${timestamp - 60000}')),
+          findsWidgets,
+        );
+        expect(
+          find.byKey(ValueKey('log-com.example.chat|${timestamp - 3 * 60000}')),
+          findsWidgets,
+        );
+        expect(find.textContaining('2 messages'), findsOneWidget);
+        expect(find.text('Other app'), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'History source replaces delivery status in its badge ($size)',
+      (tester) async {
+        tester.view.physicalSize = size;
+        tester.view.devicePixelRatio = 1;
+        const channel = MethodChannel('com.notificationhandler/bridge');
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-            .setMockMethodCallHandler(channel, null);
-      });
-      await repository.startHistoryOnly(
-          packageName: 'com.example.history', displayName: 'History App');
-      await tester.pumpWidget(wrapWithTheme(ActivityScreen(repository: repository)));
-      await flushFontsAndSettle(tester);
+            .setMockMethodCallHandler(channel, (call) async {
+              if (call.method != 'getActivityLog') return null;
+              return jsonEncode([
+                for (var i = 0; i < 3; i++)
+                  {
+                    'id': '$i',
+                    'packageName': 'com.example.history',
+                    'appName': 'History App',
+                    'timestampMs': 1795000000000 - i * 60000,
+                    'isBlocked': i == 1,
+                    if (i < 2) 'isHistoryOnly': true,
+                    'title': [
+                      'History allowed',
+                      'History silenced',
+                      'Rules allowed',
+                    ][i],
+                    'message': 'Message $i',
+                  },
+              ]);
+            });
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+              .setMockMethodCallHandler(channel, null);
+        });
+        await repository.startHistoryOnly(
+          packageName: 'com.example.history',
+          displayName: 'History App',
+        );
+        await tester.pumpWidget(
+          wrapWithTheme(ActivityScreen(repository: repository)),
+        );
+        await flushFontsAndSettle(tester);
 
-      expect(find.text('HISTORY'), findsNWidgets(2));
-      expect(find.byKey(const ValueKey('history-manage-apps-fab')), findsNothing);
-      final all = find.byKey(const ValueKey('activity-filter-all'));
-      final digest = find.byKey(const ValueKey('activity-filter-digest'));
-      final history = find.byKey(const ValueKey('activity-filter-history'));
-      final silenced = find.byKey(const ValueKey('activity-filter-silenced'));
-      final allowed = find.byKey(const ValueKey('activity-filter-allowed'));
-      expect(tester.getTopLeft(all).dx, lessThan(tester.getTopLeft(digest).dx));
-      expect(tester.getTopLeft(digest).dx, lessThan(tester.getTopLeft(history).dx));
-      expect(tester.getTopLeft(history).dx, lessThan(tester.getTopLeft(silenced).dx));
-      expect(tester.getTopLeft(silenced).dx, lessThan(tester.getTopLeft(allowed).dx));
+        expect(find.text('HISTORY'), findsNWidgets(2));
+        expect(
+          find.byKey(const ValueKey('history-manage-apps-fab')),
+          findsNothing,
+        );
+        final all = find.byKey(const ValueKey('activity-filter-all'));
+        final digest = find.byKey(const ValueKey('activity-filter-digest'));
+        final history = find.byKey(const ValueKey('activity-filter-history'));
+        final silenced = find.byKey(const ValueKey('activity-filter-silenced'));
+        final allowed = find.byKey(const ValueKey('activity-filter-allowed'));
+        expect(
+          tester.getTopLeft(all).dx,
+          lessThan(tester.getTopLeft(digest).dx),
+        );
+        expect(
+          tester.getTopLeft(digest).dx,
+          lessThan(tester.getTopLeft(history).dx),
+        );
+        expect(
+          tester.getTopLeft(history).dx,
+          lessThan(tester.getTopLeft(silenced).dx),
+        );
+        expect(
+          tester.getTopLeft(silenced).dx,
+          lessThan(tester.getTopLeft(allowed).dx),
+        );
+        expect(
+          find.descendant(
+            of: allowed,
+            matching: find.text(size.width < 600 ? 'Allowed 1' : '1'),
+          ),
+          findsOneWidget,
+        );
+        await tester.ensureVisible(allowed);
+        await tester.tap(allowed);
+        await flushFontsAndSettle(tester);
+        expect(find.textContaining('Rules allowed'), findsOneWidget);
+        expect(find.textContaining('History allowed'), findsNothing);
+        expect(find.text('HISTORY'), findsNothing);
 
-      await tester.tap(history);
-      await flushFontsAndSettle(tester);
-      expect(find.textContaining('Rules allowed'), findsNothing);
-      expect(find.textContaining('History allowed'), findsOneWidget);
-      expect(find.textContaining('History silenced'), findsOneWidget);
-      expect(find.text('HISTORY'), findsNWidgets(2));
-      expect(find.byKey(const ValueKey('history-manage-apps-fab')), findsOneWidget);
-      await repository.stopHistoryOnly(repository.historyApps.single.id);
-      await flushFontsAndSettle(tester);
-      expect(find.text('HISTORY'), findsNWidgets(2));
+        await tester.ensureVisible(history);
+        await tester.tap(history);
+        await flushFontsAndSettle(tester);
+        expect(find.textContaining('Rules allowed'), findsNothing);
+        expect(find.textContaining('History allowed'), findsOneWidget);
+        expect(find.textContaining('History silenced'), findsOneWidget);
+        expect(find.text('HISTORY'), findsNWidgets(2));
+        expect(
+          find.byKey(const ValueKey('history-manage-apps-fab')),
+          findsOneWidget,
+        );
+        await repository.stopHistoryOnly(repository.historyApps.single.id);
+        await flushFontsAndSettle(tester);
+        expect(find.text('HISTORY'), findsNWidgets(2));
 
-      await tester.ensureVisible(silenced);
-      await tester.tap(silenced);
-      await flushFontsAndSettle(tester);
-      expect(find.textContaining('History silenced'), findsOneWidget);
-      expect(find.textContaining('History allowed'), findsNothing);
-      expect(find.text('HISTORY'), findsOneWidget);
-      expect(find.byKey(const ValueKey('history-manage-apps-fab')), findsNothing);
-      expect(tester.takeException(), isNull);
-    });
+        await tester.ensureVisible(silenced);
+        await tester.tap(silenced);
+        await flushFontsAndSettle(tester);
+        expect(find.textContaining('History silenced'), findsOneWidget);
+        expect(find.textContaining('History allowed'), findsNothing);
+        expect(find.text('HISTORY'), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('history-manage-apps-fab')),
+          findsNothing,
+        );
+        expect(tester.takeException(), isNull);
+      },
+    );
 
-    testWidgets('History Manage apps button animates and opens the picker ($size)', (tester) async {
-      tester.view.physicalSize = size;
-      tester.view.devicePixelRatio = 1;
-      const channel = MethodChannel('com.notificationhandler/bridge');
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(channel, (call) async {
-        if (call.method != 'getActivityLog') return null;
-        return jsonEncode([
-          for (var i = 0; i < 40; i++)
-            {
-              'id': '$i', 'packageName': 'com.example.history', 'appName': 'History App',
-              'timestampMs': 1795000000000 - i * 60000,
-              'isBlocked': false, 'isHistoryOnly': true, 'title': 'Message $i',
-            },
-        ]);
-      });
-      addTearDown(() {
-        tester.view.resetPhysicalSize();
-        tester.view.resetDevicePixelRatio();
+    testWidgets(
+      'History Manage apps button animates and opens the picker ($size)',
+      (tester) async {
+        tester.view.physicalSize = size;
+        tester.view.devicePixelRatio = 1;
+        const channel = MethodChannel('com.notificationhandler/bridge');
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-            .setMockMethodCallHandler(channel, null);
-      });
-      await tester.pumpWidget(wrapWithTheme(ActivityScreen(repository: repository)));
-      await flushFontsAndSettle(tester);
-      await tester.tap(find.byKey(const ValueKey('activity-filter-history')));
-      await flushFontsAndSettle(tester);
-      final fab = find.byKey(const ValueKey('history-manage-apps-fab'));
-      final original = tester.getRect(fab);
-      final scroll = find.byType(ListView).last;
-      await tester.drag(scroll, const Offset(0, -180));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 100));
-      expect(tester.getSize(fab).width, inExclusiveRange(60, original.width));
-      expect(tester.getRect(fab).right, closeTo(original.right, 0.01));
-      await tester.pumpAndSettle();
-      expect(tester.getSize(fab).width, closeTo(60, 0.01));
-      await tester.drag(scroll, const Offset(0, 100));
-      await tester.pumpAndSettle();
-      expect(tester.getSize(fab).width, closeTo(original.width, 0.01));
-      await tester.tap(fab);
-      await flushFontsAndSettle(tester);
-      expect(find.text('Manage history apps'), findsOneWidget);
-      expect(tester.widget<AddAppsScreen>(find.byType(AddAppsScreen)).historyManagement, isTrue);
-      expect(tester.takeException(), isNull);
-    });
+            .setMockMethodCallHandler(channel, (call) async {
+              if (call.method != 'getActivityLog') return null;
+              return jsonEncode([
+                for (var i = 0; i < 40; i++)
+                  {
+                    'id': '$i',
+                    'packageName': 'com.example.history',
+                    'appName': 'History App',
+                    'timestampMs': 1795000000000 - i * 60000,
+                    'isBlocked': false,
+                    'isHistoryOnly': true,
+                    'title': 'Message $i',
+                  },
+              ]);
+            });
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+              .setMockMethodCallHandler(channel, null);
+        });
+        await tester.pumpWidget(
+          wrapWithTheme(ActivityScreen(repository: repository)),
+        );
+        await flushFontsAndSettle(tester);
+        await tester.tap(find.byKey(const ValueKey('activity-filter-history')));
+        await flushFontsAndSettle(tester);
+        final fab = find.byKey(const ValueKey('history-manage-apps-fab'));
+        final original = tester.getRect(fab);
+        final scroll = find.byType(ListView).last;
+        await tester.drag(scroll, const Offset(0, -180));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(tester.getSize(fab).width, inExclusiveRange(60, original.width));
+        expect(tester.getRect(fab).right, closeTo(original.right, 0.01));
+        await tester.pumpAndSettle();
+        expect(tester.getSize(fab).width, closeTo(60, 0.01));
+        await tester.drag(scroll, const Offset(0, 100));
+        await tester.pumpAndSettle();
+        expect(tester.getSize(fab).width, closeTo(original.width, 0.01));
+        await tester.tap(fab);
+        await flushFontsAndSettle(tester);
+        expect(find.text('Manage history apps'), findsOneWidget);
+        expect(
+          tester
+              .widget<AddAppsScreen>(find.byType(AddAppsScreen))
+              .historyManagement,
+          isTrue,
+        );
+        expect(tester.takeException(), isNull);
+      },
+    );
 
-    testWidgets('History Add choice and cancelled promotion keep recording ($size)', (tester) async {
-      tester.view.physicalSize = size;
-      tester.view.devicePixelRatio = 1;
-      addTearDown(() {
-        tester.view.resetPhysicalSize();
-        tester.view.resetDevicePixelRatio();
-      });
-      mockPlatform.installedApps = const [
-        DiscoveredAppInfo(packageName: 'com.example.history', displayName: 'History App'),
-      ];
-      await tester.pumpWidget(wrapWithTheme(AddAppsScreen(repository: repository)));
-      await flushFontsAndSettle(tester);
-      await tester.tap(find.byKey(const ValueKey('add-app-com.example.history')));
-      await flushFontsAndSettle(tester);
-      expect(repository.allManagedApps, isEmpty);
-      expect(find.text('Set up rules'), findsOneWidget);
-      await tester.tap(find.byKey(const ValueKey('history-action-history')));
-      await flushFontsAndSettle(tester);
-      expect(repository.managedApps, isEmpty);
-      final id = repository.historyApps.single.id;
-      expect(find.text('History on'), findsOneWidget);
-      await tester.tap(find.byKey(const ValueKey('history-manage-com.example.history')));
-      await flushFontsAndSettle(tester);
-      await tester.tap(find.byKey(const ValueKey('history-action-add-rules')));
-      await flushFontsAndSettle(tester);
-      expect(find.byType(ScheduleEditorScreen), findsOneWidget);
-      expect(repository.historyApps.single.id, id);
-      Navigator.of(tester.element(find.byType(ScheduleEditorScreen))).pop();
-      await flushFontsAndSettle(tester);
-      expect(repository.historyApps.single.id, id);
-      expect(repository.schedules, isEmpty);
-      expect(tester.takeException(), isNull);
-    });
+    testWidgets(
+      'History Add choice and cancelled promotion keep recording ($size)',
+      (tester) async {
+        tester.view.physicalSize = size;
+        tester.view.devicePixelRatio = 1;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+        mockPlatform.installedApps = const [
+          DiscoveredAppInfo(
+            packageName: 'com.example.history',
+            displayName: 'History App',
+          ),
+        ];
+        await tester.pumpWidget(
+          wrapWithTheme(AddAppsScreen(repository: repository)),
+        );
+        await flushFontsAndSettle(tester);
+        await tester.tap(
+          find.byKey(const ValueKey('add-app-com.example.history')),
+        );
+        await flushFontsAndSettle(tester);
+        expect(repository.allManagedApps, isEmpty);
+        expect(find.text('Set up rules'), findsOneWidget);
+        await tester.tap(find.byKey(const ValueKey('history-action-history')));
+        await flushFontsAndSettle(tester);
+        expect(repository.managedApps, isEmpty);
+        final id = repository.historyApps.single.id;
+        expect(find.text('History on'), findsOneWidget);
+        await tester.tap(
+          find.byKey(const ValueKey('history-manage-com.example.history')),
+        );
+        await flushFontsAndSettle(tester);
+        await tester.tap(
+          find.byKey(const ValueKey('history-action-add-rules')),
+        );
+        await flushFontsAndSettle(tester);
+        expect(find.byType(ScheduleEditorScreen), findsOneWidget);
+        expect(repository.historyApps.single.id, id);
+        Navigator.of(tester.element(find.byType(ScheduleEditorScreen))).pop();
+        await flushFontsAndSettle(tester);
+        expect(repository.historyApps.single.id, id);
+        expect(repository.schedules, isEmpty);
+        expect(tester.takeException(), isNull);
+      },
+    );
   }
 
-  testWidgets('History checkboxes add recording without changing existing paused rules apps', (tester) async {
-    mockPlatform.installedApps = const [
-      DiscoveredAppInfo(packageName: 'com.fresh', displayName: 'Fresh'),
-      DiscoveredAppInfo(packageName: 'com.rules', displayName: 'Rules App'),
-    ];
-    await repository.addApp(ManagedApp(
-      id: 'rules', packageName: 'com.rules', displayName: 'Rules App',
-      enabled: false, createdAt: DateTime(2026), updatedAt: DateTime(2026),
-    ));
-    await tester.pumpWidget(wrapWithTheme(AddAppsScreen(
-      repository: repository, historyManagement: true,
-    )));
-    await flushFontsAndSettle(tester);
-    expect(find.text('Using rules'), findsOneWidget);
-    expect(find.byKey(const ValueKey('history-toggle-com.rules')), findsNothing);
-    await tester.tap(find.byKey(const ValueKey('history-toggle-com.fresh')));
-    await flushFontsAndSettle(tester);
-    expect(repository.historyApps.single.packageName, 'com.fresh');
-    expect(repository.managedApps.single.enabled, isFalse);
-    expect(repository.schedules, isEmpty);
-    expect(tester.takeException(), isNull);
-  });
+  testWidgets(
+    'History checkboxes add recording without changing existing paused rules apps',
+    (tester) async {
+      mockPlatform.installedApps = const [
+        DiscoveredAppInfo(packageName: 'com.fresh', displayName: 'Fresh'),
+        DiscoveredAppInfo(packageName: 'com.rules', displayName: 'Rules App'),
+      ];
+      await repository.addApp(
+        ManagedApp(
+          id: 'rules',
+          packageName: 'com.rules',
+          displayName: 'Rules App',
+          enabled: false,
+          createdAt: DateTime(2026),
+          updatedAt: DateTime(2026),
+        ),
+      );
+      await tester.pumpWidget(
+        wrapWithTheme(
+          AddAppsScreen(repository: repository, historyManagement: true),
+        ),
+      );
+      await flushFontsAndSettle(tester);
+      expect(find.text('Using rules'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('history-toggle-com.rules')),
+        findsNothing,
+      );
+      await tester.tap(find.byKey(const ValueKey('history-toggle-com.fresh')));
+      await flushFontsAndSettle(tester);
+      expect(repository.historyApps.single.packageName, 'com.fresh');
+      expect(repository.managedApps.single.enabled, isFalse);
+      expect(repository.schedules, isEmpty);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
-  testWidgets('History manager separates stop from confirmed deletion and reports errors', (tester) async {
-    tester.view.physicalSize = const Size(390, 1000);
-    tester.view.devicePixelRatio = 1;
-    const channel = MethodChannel('com.notificationhandler/bridge');
-    final deletes = <String>[];
-    var failDeletion = true;
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(channel, (call) async {
-      if (call.method == 'deleteHistoryForApp') {
-        if (failDeletion) throw PlatformException(code: 'FAILED', message: 'History could not be deleted');
-        deletes.add((call.arguments as Map)['packageName'] as String);
-      }
-      return null;
-    });
-    addTearDown(() {
-      tester.view.resetPhysicalSize();
-      tester.view.resetDevicePixelRatio();
+  testWidgets(
+    'History manager separates stop from confirmed deletion and reports errors',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 1000);
+      tester.view.devicePixelRatio = 1;
+      const channel = MethodChannel('com.notificationhandler/bridge');
+      final deletes = <String>[];
+      var failDeletion = true;
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(channel, null);
-    });
-    // Missing from the installed list: still removable in the manager.
-    await repository.startHistoryOnly(
-        packageName: 'com.example.history', displayName: 'History App');
-    await tester.pumpWidget(wrapWithTheme(AddAppsScreen(
-      repository: repository, historyManagement: true,
-    )));
-    await flushFontsAndSettle(tester);
-    final manage = find.byKey(const ValueKey('history-manage-com.example.history'));
-    Future<void> requestDeletion() async {
-      await tester.tap(manage);
+          .setMockMethodCallHandler(channel, (call) async {
+            if (call.method == 'deleteHistoryForApp') {
+              if (failDeletion)
+                throw PlatformException(
+                  code: 'FAILED',
+                  message: 'History could not be deleted',
+                );
+              deletes.add((call.arguments as Map)['packageName'] as String);
+            }
+            return null;
+          });
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(channel, null);
+      });
+      // Missing from the installed list: still removable in the manager.
+      await repository.startHistoryOnly(
+        packageName: 'com.example.history',
+        displayName: 'History App',
+      );
+      await tester.pumpWidget(
+        wrapWithTheme(
+          AddAppsScreen(repository: repository, historyManagement: true),
+        ),
+      );
       await flushFontsAndSettle(tester);
-      await tester.tap(find.byKey(const ValueKey('history-action-delete')));
+      final manage = find.byKey(
+        const ValueKey('history-manage-com.example.history'),
+      );
+      Future<void> requestDeletion() async {
+        await tester.tap(manage);
+        await flushFontsAndSettle(tester);
+        await tester.tap(find.byKey(const ValueKey('history-action-delete')));
+        await flushFontsAndSettle(tester);
+        expect(deletes, isEmpty);
+        await tester.tap(find.byKey(const ValueKey('history-delete-confirm')));
+        await tester.pump();
+        await pumpFor(tester, const Duration(milliseconds: 350));
+      }
+
+      await requestDeletion();
+      expect(find.text('History could not be deleted'), findsOneWidget);
+      expect(repository.historyApps, hasLength(1));
+      failDeletion = false;
+      await requestDeletion();
+      expect(deletes, ['com.example.history']);
+      expect(repository.historyApps, hasLength(1));
+      await tester.tap(
+        find.byKey(const ValueKey('history-toggle-com.example.history')),
+      );
       await flushFontsAndSettle(tester);
-      expect(deletes, isEmpty);
-      await tester.tap(find.byKey(const ValueKey('history-delete-confirm')));
-      await tester.pump();
-      await pumpFor(tester, const Duration(milliseconds: 350));
-    }
-    await requestDeletion();
-    expect(find.text('History could not be deleted'), findsOneWidget);
-    expect(repository.historyApps, hasLength(1));
-    failDeletion = false;
-    await requestDeletion();
-    expect(deletes, ['com.example.history']);
-    expect(repository.historyApps, hasLength(1));
-    await tester.tap(find.byKey(const ValueKey('history-toggle-com.example.history')));
-    await flushFontsAndSettle(tester);
-    expect(repository.historyApps, isEmpty);
-    expect(deletes, hasLength(1));
-    expect(tester.takeException(), isNull);
-  });
+      expect(repository.historyApps, isEmpty);
+      expect(deletes, hasLength(1));
+      expect(tester.takeException(), isNull);
+    },
+  );
 
-  testWidgets('ActivityScreen displays Clear Log button in events section and handles empty state', (WidgetTester tester) async {
-    tester.view.physicalSize = const Size(800, 1400);
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(() {
-      tester.view.resetPhysicalSize();
-      tester.view.resetDevicePixelRatio();
-    });
+  testWidgets(
+    'ActivityScreen displays Clear Log button in events section and handles empty state',
+    (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(800, 1400);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
 
-    await tester.pumpWidget(wrapWithTheme(ActivityScreen(repository: repository)));
-    await flushFontsAndSettle(tester);
+      await tester.pumpWidget(
+        wrapWithTheme(ActivityScreen(repository: repository)),
+      );
+      await flushFontsAndSettle(tester);
 
-    // Verify exactly one Clear Log button exists (in Events section)
-    expect(find.text('Clear Log'), findsOneWidget);
-    expect(find.text('Privacy Node'), findsNothing);
-    expect(find.text('LOCAL'), findsNothing);
+      // Verify exactly one Clear Log button exists (in Events section)
+      expect(find.text('Clear Log'), findsOneWidget);
+      expect(find.text('Privacy Node'), findsNothing);
+      expect(find.text('LOCAL'), findsNothing);
 
-    // Tap Clear Log button when empty
-    await tester.tap(find.text('Clear Log'));
-    await pumpFor(tester, const Duration(milliseconds: 500));
+      // Tap Clear Log button when empty
+      await tester.tap(find.text('Clear Log'));
+      await pumpFor(tester, const Duration(milliseconds: 500));
 
-    // Verify empty state toast
-    expect(find.text('Activity log is already empty.'), findsOneWidget);
-    await tester.pumpAndSettle();
-  });
+      // Verify empty state toast
+      expect(find.text('Activity log is already empty.'), findsOneWidget);
+      await tester.pumpAndSettle();
+    },
+  );
 
   for (final mode in [ThemeMode.light, ThemeMode.dark]) {
-    testWidgets('ActivityScreen phone layout matches design ($mode)', (WidgetTester tester) async {
+    testWidgets('ActivityScreen phone layout matches design ($mode)', (
+      WidgetTester tester,
+    ) async {
       tester.view.physicalSize = const Size(390, 1600);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(() {
@@ -969,12 +2565,14 @@ void main() {
         tester.view.resetDevicePixelRatio();
       });
 
-      await tester.pumpWidget(MaterialApp(
-        theme: AppTheme.lightTheme,
-        darkTheme: AppTheme.darkTheme,
-        themeMode: mode,
-        home: Scaffold(body: ActivityScreen(repository: repository)),
-      ));
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme,
+          darkTheme: AppTheme.darkTheme,
+          themeMode: mode,
+          home: Scaffold(body: ActivityScreen(repository: repository)),
+        ),
+      );
       await flushFontsAndSettle(tester);
 
       expect(find.textContaining('Recorded'), findsOneWidget);
@@ -986,74 +2584,159 @@ void main() {
   }
 
   for (final use24h in [false, true]) {
-    testWidgets('ActivityScreen record card uses compact text and date-time (24h: $use24h)', (WidgetTester tester) async {
+    testWidgets(
+      'ActivityScreen record card uses compact text and date-time (24h: $use24h)',
+      (WidgetTester tester) async {
+        tester.view.physicalSize = const Size(390, 1600);
+        tester.view.devicePixelRatio = 1.0;
+        const channel = MethodChannel('com.notificationhandler/bridge');
+        final ts = DateTime(2026, 9, 12, 23, 40);
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(channel, (call) async {
+              if (call.method == 'getActivityLog') {
+                return jsonEncode([
+                  {
+                    'packageName': 'com.whatsapp',
+                    'appName': 'WhatsApp',
+                    'timestampMs': ts.millisecondsSinceEpoch,
+                    'isBlocked': true,
+                    'title': 'Sunil AP 401',
+                    'message': 'Hii',
+                  },
+                ]);
+              }
+              return null;
+            });
+        addTearDown(() {
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+              .setMockMethodCallHandler(channel, null);
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+        await repository.setUse24HourFormat(use24h);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AppTheme.lightTheme,
+            home: Scaffold(body: ActivityScreen(repository: repository)),
+          ),
+        );
+        await flushFontsAndSettle(tester);
+
+        expect(
+          find.text(use24h ? '12 Sept, 23:40' : '12 Sept, 11:40 PM'),
+          findsOneWidget,
+        );
+        double size(String t) =>
+            tester.widget<Text>(find.text(t)).style!.fontSize!;
+        FontWeight? weight(String t) =>
+            tester.widget<Text>(find.text(t)).style!.fontWeight;
+        for (final t in ['WhatsApp', 'Sunil AP 401', 'Hii']) {
+          expect(size(t), 13);
+        }
+        expect(weight('Sunil AP 401'), FontWeight.w700);
+        expect(weight('Hii'), FontWeight.w400);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
+  testWidgets(
+    'Activity displays updated legacy reasons without changing notification text',
+    (tester) async {
       tester.view.physicalSize = const Size(390, 1600);
-      tester.view.devicePixelRatio = 1.0;
+      tester.view.devicePixelRatio = 1;
       const channel = MethodChannel('com.notificationhandler/bridge');
-      final ts = DateTime(2026, 9, 12, 23, 40);
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .setMockMethodCallHandler(channel, (call) async {
-        if (call.method == 'getActivityLog') {
-          return jsonEncode([
-            {
-              'packageName': 'com.whatsapp',
-              'appName': 'WhatsApp',
-              'timestampMs': ts.millisecondsSinceEpoch,
-              'isBlocked': true,
-              'title': 'Sunil AP 401',
-              'message': 'Hii',
+            if (call.method == 'getActivityLog') {
+              return jsonEncode([
+                {
+                  'id': 'legacy-history',
+                  'packageName': 'com.chat',
+                  'appName': 'Chat',
+                  'timestampMs': DateTime.now().millisecondsSinceEpoch,
+                  'isBlocked': false,
+                  'isHistoryOnly': true,
+                  'message': 'Hello; goodbye',
+                  'reason': 'Recorded for history; no app-specific rules',
+                },
+              ]);
             }
-          ]);
-        }
-        return null;
-      });
+            return null;
+          });
       addTearDown(() {
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
             .setMockMethodCallHandler(channel, null);
         tester.view.resetPhysicalSize();
         tester.view.resetDevicePixelRatio();
       });
-      await repository.setUse24HourFormat(use24h);
-
-      await tester.pumpWidget(MaterialApp(
-        theme: AppTheme.lightTheme,
-        home: Scaffold(body: ActivityScreen(repository: repository)),
-      ));
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme,
+          home: Scaffold(body: ActivityScreen(repository: repository)),
+        ),
+      );
       await flushFontsAndSettle(tester);
-
-      expect(find.text(use24h ? '12 Sept, 23:40' : '12 Sept, 11:40 PM'), findsOneWidget);
-      double size(String t) => tester.widget<Text>(find.text(t)).style!.fontSize!;
-      FontWeight? weight(String t) => tester.widget<Text>(find.text(t)).style!.fontWeight;
-      for (final t in ['WhatsApp', 'Sunil AP 401', 'Hii']) {
-        expect(size(t), 13);
-      }
-      expect(weight('Sunil AP 401'), FontWeight.w700);
-      expect(weight('Hii'), FontWeight.w400);
+      await tester.tap(find.text('Hello; goodbye'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Recorded for history, no app-specific rules'),
+        findsOneWidget,
+      );
+      expect(
+        find.text('Recorded for history; no app-specific rules'),
+        findsNothing,
+      );
+      expect(find.text('Hello; goodbye'), findsWidgets);
+      await tester.binding.handlePopRoute();
+      await flushFontsAndSettle(tester);
+      final allowed = find.byKey(const ValueKey('activity-filter-allowed'));
+      expect(
+        find.descendant(of: allowed, matching: find.text('Allowed 0')),
+        findsOneWidget,
+      );
+      await tester.ensureVisible(allowed);
+      await tester.tap(allowed);
+      await flushFontsAndSettle(tester);
+      expect(find.text('Hello; goodbye'), findsNothing);
+      expect(find.text('HISTORY'), findsNothing);
+      final history = find.byKey(const ValueKey('activity-filter-history'));
+      await tester.ensureVisible(history);
+      await tester.tap(history);
+      await flushFontsAndSettle(tester);
+      expect(find.text('Hello; goodbye'), findsOneWidget);
       expect(tester.takeException(), isNull);
-    });
-  }
+    },
+  );
 
-  testWidgets('Activity log groups messages from one person into one card', (tester) async {
+  testWidgets('Activity log groups messages from one person into one card', (
+    tester,
+  ) async {
     tester.view.physicalSize = const Size(390, 1600);
     tester.view.devicePixelRatio = 1.0;
     const channel = MethodChannel('com.notificationhandler/bridge');
     final ts = DateTime(2026, 9, 12, 23, 40).millisecondsSinceEpoch;
     Map<String, dynamic> msg(int minutesAgo, String text) => {
-          'packageName': 'com.whatsapp',
-          'appName': 'WhatsApp',
-          'timestampMs': ts - minutesAgo * 60000,
-          'isBlocked': true,
-          'title': 'Sunil',
-          'message': text,
-          'conversationKey': 'sunil@lid',
-        };
+      'packageName': 'com.whatsapp',
+      'appName': 'WhatsApp',
+      'timestampMs': ts - minutesAgo * 60000,
+      'isBlocked': true,
+      'title': 'Sunil',
+      'message': text,
+      'conversationKey': 'sunil@lid',
+    };
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(channel, (call) async {
-      if (call.method == 'getActivityLog') {
-        return jsonEncode([msg(0, 'Third'), msg(5, 'Second'), msg(10, 'First')]);
-      }
-      return null;
-    });
+          if (call.method == 'getActivityLog') {
+            return jsonEncode([
+              msg(0, 'Third'),
+              msg(5, 'Second'),
+              msg(10, 'First'),
+            ]);
+          }
+          return null;
+        });
     addTearDown(() {
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .setMockMethodCallHandler(channel, null);
@@ -1062,10 +2745,12 @@ void main() {
     });
     await repository.setUse24HourFormat(true);
 
-    await tester.pumpWidget(MaterialApp(
-      theme: AppTheme.lightTheme,
-      home: Scaffold(body: ActivityScreen(repository: repository)),
-    ));
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.lightTheme,
+        home: Scaffold(body: ActivityScreen(repository: repository)),
+      ),
+    );
     await flushFontsAndSettle(tester);
 
     expect(find.text('12 Sept, 23:40 · 3 messages'), findsOneWidget);
@@ -1078,7 +2763,10 @@ void main() {
     // The arrow expands the card in place, oldest message first.
     await tester.tap(find.byIcon(Icons.expand_more_rounded));
     await tester.pumpAndSettle();
-    final dy = [for (final t in ['First', 'Second', 'Third']) tester.getTopLeft(find.text(t)).dy];
+    final dy = [
+      for (final t in ['First', 'Second', 'Third'])
+        tester.getTopLeft(find.text(t)).dy,
+    ];
     expect(dy[0] < dy[1] && dy[1] < dy[2], isTrue);
     expect(find.text('23:30'), findsNothing);
 
@@ -1100,167 +2788,221 @@ void main() {
     (name: 'light tablet', size: const Size(1024, 1300), mode: ThemeMode.light),
     (name: 'dark tablet', size: const Size(1024, 1300), mode: ThemeMode.dark),
   ]) {
-    testWidgets('Activity log resolves original icons and displays allowed and silenced events (${scenario.name})', (tester) async {
-      tester.view.physicalSize = scenario.size;
-      tester.view.devicePixelRatio = 1.0;
-      const channel = MethodChannel('com.notificationhandler/bridge');
-      final icon = base64Decode(
-        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGMAAQAABQABDQottAAAAABJRU5ErkJggg==',
-      );
-      mockPlatform.installedApps = [
-        DiscoveredAppInfo(
-          packageName: 'com.whatsapp',
-          displayName: 'WhatsApp',
-          iconBytes: icon,
-        ),
-      ];
-      final now = DateTime.now();
-      await repository.addApp(ManagedApp(
-        id: 'whatsapp',
-        packageName: 'com.whatsapp',
-        displayName: 'WhatsApp',
-        enabled: false,
-        createdAt: now,
-        updatedAt: now,
-      ));
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(channel, (call) async {
-        if (call.method == 'getActivityLog') {
-          return jsonEncode([
-            for (final blocked in [false, true])
-              {
-                'packageName': 'com.whatsapp',
-                'timestampMs': now.millisecondsSinceEpoch,
-                'isBlocked': blocked,
-                'title': blocked ? 'Muted message' : 'Paused app message',
-                'message': 'Notification body',
-              },
-          ]);
-        }
-        return null;
-      });
-      addTearDown(() {
+    testWidgets(
+      'Activity log resolves original icons and displays allowed and silenced events (${scenario.name})',
+      (tester) async {
+        tester.view.physicalSize = scenario.size;
+        tester.view.devicePixelRatio = 1.0;
+        const channel = MethodChannel('com.notificationhandler/bridge');
+        final icon = base64Decode(
+          'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGMAAQAABQABDQottAAAAABJRU5ErkJggg==',
+        );
+        mockPlatform.installedApps = [
+          DiscoveredAppInfo(
+            packageName: 'com.whatsapp',
+            displayName: 'WhatsApp',
+            iconBytes: icon,
+          ),
+        ];
+        final now = DateTime.now();
+        await repository.addApp(
+          ManagedApp(
+            id: 'whatsapp',
+            packageName: 'com.whatsapp',
+            displayName: 'WhatsApp',
+            enabled: false,
+            createdAt: now,
+            updatedAt: now,
+          ),
+        );
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-            .setMockMethodCallHandler(channel, null);
-        tester.view.resetPhysicalSize();
-        tester.view.resetDevicePixelRatio();
-      });
+            .setMockMethodCallHandler(channel, (call) async {
+              if (call.method == 'getActivityLog') {
+                return jsonEncode([
+                  for (final blocked in [false, true])
+                    {
+                      'packageName': 'com.whatsapp',
+                      'timestampMs': now.millisecondsSinceEpoch,
+                      'isBlocked': blocked,
+                      'title': blocked ? 'Muted message' : 'Paused app message',
+                      'message': 'Notification body',
+                    },
+                ]);
+              }
+              return null;
+            });
+        addTearDown(() {
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+              .setMockMethodCallHandler(channel, null);
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
 
-      await tester.pumpWidget(MaterialApp(
-        theme: AppTheme.lightTheme,
-        darkTheme: AppTheme.darkTheme,
-        themeMode: scenario.mode,
-        home: Scaffold(body: ActivityScreen(repository: repository)),
-      ));
-      await flushFontsAndSettle(tester);
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AppTheme.lightTheme,
+            darkTheme: AppTheme.darkTheme,
+            themeMode: scenario.mode,
+            home: Scaffold(body: ActivityScreen(repository: repository)),
+          ),
+        );
+        await flushFontsAndSettle(tester);
 
-      expect(find.textContaining('Paused app message'), findsOneWidget);
-      expect(find.textContaining('Muted message'), findsOneWidget);
-      final images = tester.widgetList<Image>(find.byType(Image)).toList();
-      expect(images, hasLength(2));
-      for (final image in images) {
-        expect((image.image as MemoryImage).bytes, icon);
-        expect(image.width, scenario.size.width < 600 ? 34 : 42);
-        expect(image.height, scenario.size.width < 600 ? 34 : 42);
-      }
-      expect(tester.takeException(), isNull);
-      await tester.pumpWidget(const SizedBox.shrink());
-      await flushFontsAndSettle(tester);
-    });
+        expect(find.textContaining('Paused app message'), findsOneWidget);
+        expect(find.textContaining('Muted message'), findsOneWidget);
+        final images = tester.widgetList<Image>(find.byType(Image)).toList();
+        expect(images, hasLength(2));
+        for (final image in images) {
+          expect((image.image as MemoryImage).bytes, icon);
+          expect(image.width, scenario.size.width < 600 ? 34 : 42);
+          expect(image.height, scenario.size.width < 600 ? 34 : 42);
+        }
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox.shrink());
+        await flushFontsAndSettle(tester);
+      },
+    );
   }
 
   for (final scenario in [
-    (name: 'light phone', size: const Size(390, 900), mode: ThemeMode.light, tablet: false),
-    (name: 'dark phone', size: const Size(390, 900), mode: ThemeMode.dark, tablet: false),
-    (name: 'light tablet', size: const Size(1024, 900), mode: ThemeMode.light, tablet: true),
-    (name: 'dark tablet', size: const Size(1024, 900), mode: ThemeMode.dark, tablet: true),
+    (
+      name: 'light phone',
+      size: const Size(390, 900),
+      mode: ThemeMode.light,
+      tablet: false,
+    ),
+    (
+      name: 'dark phone',
+      size: const Size(390, 900),
+      mode: ThemeMode.dark,
+      tablet: false,
+    ),
+    (
+      name: 'light tablet',
+      size: const Size(1024, 900),
+      mode: ThemeMode.light,
+      tablet: true,
+    ),
+    (
+      name: 'dark tablet',
+      size: const Size(1024, 900),
+      mode: ThemeMode.dark,
+      tablet: true,
+    ),
   ]) {
-    testWidgets('MainNavigationShell nav icons match design on ${scenario.name}', (WidgetTester tester) async {
-      tester.view.physicalSize = scenario.size;
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(() {
-        tester.view.resetPhysicalSize();
-        tester.view.resetDevicePixelRatio();
-      });
+    testWidgets(
+      'MainNavigationShell nav icons match design on ${scenario.name}',
+      (WidgetTester tester) async {
+        tester.view.physicalSize = scenario.size;
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
 
-      await tester.pumpWidget(MaterialApp(
-        theme: AppTheme.lightTheme,
-        darkTheme: AppTheme.darkTheme,
-        themeMode: scenario.mode,
-        home: MainNavigationShell(repository: repository),
-      ));
-      await flushFontsAndSettle(tester);
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AppTheme.lightTheme,
+            darkTheme: AppTheme.darkTheme,
+            themeMode: scenario.mode,
+            home: MainNavigationShell(repository: repository),
+          ),
+        );
+        await flushFontsAndSettle(tester);
 
-      for (final label in ['Dashboard', 'Rules', 'Activity', 'Settings']) {
-        expect(find.text(label), findsWidgets);
-      }
-      // Dashboard is the start tab.
-      expect(find.byKey(const Key('digest_overview_card')), findsOneWidget);
-      final labels = tester
-          .widgetList<Text>(find.byType(Text))
-          .map((t) => t.data)
-          .where((d) => const ['Dashboard', 'Rules', 'Apps', 'Activity', 'Settings'].contains(d))
-          .toList();
-      expect(labels, ['Dashboard', 'Rules', 'Activity', 'Settings']);
-      if (scenario.tablet) {
-        expect(find.byType(SvgPicture), findsNothing);
-        expect(find.byIcon(Icons.dashboard_outlined), findsOneWidget);
-        expect(find.byIcon(Icons.tune), findsOneWidget);
-        expect(find.byIcon(Icons.notifications_active_outlined), findsOneWidget);
-      } else {
-        expect(find.byType(SvgPicture), findsNWidgets(4));
-        expect(find.byIcon(Icons.tune_rounded), findsNothing);
-      }
+        for (final label in ['Dashboard', 'Rules', 'Activity', 'Settings']) {
+          expect(find.text(label), findsWidgets);
+        }
+        // Dashboard is the start tab.
+        expect(find.byKey(const Key('digest_overview_card')), findsOneWidget);
+        final labels = tester
+            .widgetList<Text>(find.byType(Text))
+            .map((t) => t.data)
+            .where(
+              (d) => const [
+                'Dashboard',
+                'Rules',
+                'Apps',
+                'Activity',
+                'Settings',
+              ].contains(d),
+            )
+            .toList();
+        expect(labels, ['Dashboard', 'Rules', 'Activity', 'Settings']);
+        if (scenario.tablet) {
+          expect(find.byType(SvgPicture), findsNothing);
+          expect(find.byIcon(Icons.dashboard_outlined), findsOneWidget);
+          expect(find.byIcon(Icons.tune), findsOneWidget);
+          expect(
+            find.byIcon(Icons.notifications_active_outlined),
+            findsOneWidget,
+          );
+        } else {
+          expect(find.byType(SvgPicture), findsNWidgets(4));
+          expect(find.byIcon(Icons.tune_rounded), findsNothing);
+        }
 
-      await tester.tap(find.text('Settings').last);
-      await flushFontsAndSettle(tester);
-      expect(find.text('Settings'), findsWidgets);
+        await tester.tap(find.text('Settings').last);
+        await flushFontsAndSettle(tester);
+        expect(find.text('Settings'), findsWidgets);
 
-      await tester.tap(find.text('Rules').last);
-      await flushFontsAndSettle(tester);
-      expect(find.text('MANAGED APPS'), findsOneWidget);
+        await tester.tap(find.text('Rules').last);
+        await flushFontsAndSettle(tester);
+        expect(find.text('MANAGED APPS'), findsOneWidget);
 
-      // Add Apps opens as its own page from Rules.
-      await tester.tap(find.text('Add Apps').first);
-      await flushFontsAndSettle(tester);
-      expect(find.byType(AddAppsScreen), findsOneWidget);
-      final navigator = tester.state<NavigatorState>(find.byType(Navigator).first);
-      navigator.pop();
-      await flushFontsAndSettle(tester);
-      expect(find.byType(AddAppsScreen), findsNothing);
-      expect(find.text('MANAGED APPS'), findsOneWidget);
-      expect(tester.takeException(), isNull);
-    });
+        // Add Apps opens as its own page from Rules.
+        await tester.tap(find.text('Add Apps').first);
+        await flushFontsAndSettle(tester);
+        expect(find.byType(AddAppsScreen), findsOneWidget);
+        final navigator = tester.state<NavigatorState>(
+          find.byType(Navigator).first,
+        );
+        navigator.pop();
+        await flushFontsAndSettle(tester);
+        expect(find.byType(AddAppsScreen), findsNothing);
+        expect(find.text('MANAGED APPS'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
   }
 
-  String digestJson(DateTime now, {bool reviewed = false, bool running = false}) => jsonEncode([
-        {
-          'id': 7,
-          'packageName': 'com.whatsapp',
-          'appName': 'WhatsApp',
-          'ruleName': 'Work hours',
-          'startMs': now.subtract(const Duration(hours: 8)).millisecondsSinceEpoch,
-          'endMs': (running ? now.add(const Duration(hours: 1)) : now.subtract(const Duration(minutes: 5)))
+  String digestJson(
+    DateTime now, {
+    bool reviewed = false,
+    bool running = false,
+  }) => jsonEncode([
+    {
+      'id': 7,
+      'packageName': 'com.whatsapp',
+      'appName': 'WhatsApp',
+      'ruleName': 'Work hours',
+      'startMs': now.subtract(const Duration(hours: 8)).millisecondsSinceEpoch,
+      'endMs':
+          (running
+                  ? now.add(const Duration(hours: 1))
+                  : now.subtract(const Duration(minutes: 5)))
               .millisecondsSinceEpoch,
-          'reviewed': reviewed,
-          'isPriority': true,
-          'count': 3,
-          'events': [
-            for (var i = 1; i <= 3; i++)
-              {
-                'id': '$i',
-                'packageName': 'com.whatsapp',
-                'appName': 'WhatsApp',
-                'title': 'Chat $i',
-                'message': 'Message $i',
-                'timestampMs': now.subtract(Duration(hours: i)).millisecondsSinceEpoch,
-                'isBlocked': true,
-                'reason': 'Scheduled quiet time',
-                'windowId': 7,
-              },
-          ],
-        },
-      ]);
+      'reviewed': reviewed,
+      'isPriority': true,
+      'count': 3,
+      'events': [
+        for (var i = 1; i <= 3; i++)
+          {
+            'id': '$i',
+            'packageName': 'com.whatsapp',
+            'appName': 'WhatsApp',
+            'title': 'Chat $i',
+            'message': 'Message $i',
+            'timestampMs': now
+                .subtract(Duration(hours: i))
+                .millisecondsSinceEpoch,
+            'isBlocked': true,
+            'reason': 'Scheduled quiet time',
+            'windowId': 7,
+          },
+      ],
+    },
+  ]);
 
   for (final scenario in [
     (name: 'light phone', size: const Size(390, 1400), mode: ThemeMode.light),
@@ -1268,27 +3010,102 @@ void main() {
     (name: 'light tablet', size: const Size(1024, 1300), mode: ThemeMode.light),
     (name: 'dark tablet', size: const Size(1024, 1300), mode: ThemeMode.dark),
   ]) {
-    testWidgets('Dashboard digest card opens the Activity Digest and marks it reviewed (${scenario.name})', (tester) async {
-      tester.view.physicalSize = scenario.size;
+    testWidgets(
+      'Dashboard digest card opens the Activity Digest and marks it reviewed (${scenario.name})',
+      (tester) async {
+        tester.view.physicalSize = scenario.size;
+        tester.view.devicePixelRatio = 1.0;
+        const channel = MethodChannel('com.notificationhandler/bridge');
+        final now = DateTime.now();
+        var reviewed = false;
+        final markedIds = <List<Object?>>[];
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(channel, (call) async {
+              switch (call.method) {
+                case 'getDigest':
+                  return digestJson(now, reviewed: reviewed);
+                case 'getActivityLog':
+                  return '[]';
+                case 'markDigestReviewed':
+                  markedIds.add(
+                    (call.arguments as Map)['ids'] as List<Object?>,
+                  );
+                  reviewed = true;
+                  return null;
+              }
+              return null;
+            });
+        addTearDown(() {
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+              .setMockMethodCallHandler(channel, null);
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AppTheme.lightTheme,
+            darkTheme: AppTheme.darkTheme,
+            themeMode: scenario.mode,
+            home: MainNavigationShell(repository: repository),
+          ),
+        );
+        await flushFontsAndSettle(tester);
+
+        expect(find.text('3 silenced notifications'), findsOneWidget);
+        expect(find.text('Review now'), findsOneWidget);
+
+        await tester.tap(find.byKey(const Key('digest_overview_card')));
+        await flushFontsAndSettle(tester);
+
+        expect(find.text('Activity Log'), findsOneWidget);
+        expect(find.byKey(const ValueKey('digest_window_7')), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('digest_unreviewed_7')),
+          findsOneWidget,
+        );
+        expect(find.text('3 silenced'), findsOneWidget);
+        expect(find.text('WhatsApp'), findsWidgets);
+
+        await tester.tap(find.byKey(const ValueKey('digest_window_7')));
+        await flushFontsAndSettle(tester);
+
+        expect(markedIds, [
+          [7],
+        ]);
+        expect(find.byKey(const ValueKey('digest_unreviewed_7')), findsNothing);
+        expect(find.textContaining('Chat 1'), findsOneWidget);
+        expect(find.textContaining('Chat 3'), findsOneWidget);
+
+        await tester.tap(find.text('Dashboard').last);
+        await flushFontsAndSettle(tester);
+        expect(find.text('All caught up'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
+  testWidgets(
+    'Opening a digest window that is still running does not mark it reviewed',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 1400);
       tester.view.devicePixelRatio = 1.0;
       const channel = MethodChannel('com.notificationhandler/bridge');
       final now = DateTime.now();
-      var reviewed = false;
-      final markedIds = <List<Object?>>[];
+      final markedIds = <Object?>[];
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .setMockMethodCallHandler(channel, (call) async {
-        switch (call.method) {
-          case 'getDigest':
-            return digestJson(now, reviewed: reviewed);
-          case 'getActivityLog':
-            return '[]';
-          case 'markDigestReviewed':
-            markedIds.add((call.arguments as Map)['ids'] as List<Object?>);
-            reviewed = true;
+            switch (call.method) {
+              case 'getDigest':
+                return digestJson(now, running: true);
+              case 'getActivityLog':
+                return '[]';
+              case 'markDigestReviewed':
+                markedIds.add(call.arguments);
+                return null;
+            }
             return null;
-        }
-        return null;
-      });
+          });
       addTearDown(() {
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
             .setMockMethodCallHandler(channel, null);
@@ -1296,94 +3113,42 @@ void main() {
         tester.view.resetDevicePixelRatio();
       });
 
-      await tester.pumpWidget(MaterialApp(
-        theme: AppTheme.lightTheme,
-        darkTheme: AppTheme.darkTheme,
-        themeMode: scenario.mode,
-        home: MainNavigationShell(repository: repository),
-      ));
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme,
+          home: MainNavigationShell(repository: repository),
+        ),
+      );
       await flushFontsAndSettle(tester);
-
-      expect(find.text('3 silenced notifications'), findsOneWidget);
-      expect(find.text('Review now'), findsOneWidget);
-
       await tester.tap(find.byKey(const Key('digest_overview_card')));
       await flushFontsAndSettle(tester);
-
-      expect(find.text('Activity Log'), findsOneWidget);
-      expect(find.byKey(const ValueKey('digest_window_7')), findsOneWidget);
-      expect(find.byKey(const ValueKey('digest_unreviewed_7')), findsOneWidget);
-      expect(find.text('3 silenced'), findsOneWidget);
-      expect(find.text('WhatsApp'), findsWidgets);
 
       await tester.tap(find.byKey(const ValueKey('digest_window_7')));
       await flushFontsAndSettle(tester);
 
-      expect(markedIds, [
-        [7]
-      ]);
-      expect(find.byKey(const ValueKey('digest_unreviewed_7')), findsNothing);
       expect(find.textContaining('Chat 1'), findsOneWidget);
-      expect(find.textContaining('Chat 3'), findsOneWidget);
+      expect(markedIds, isEmpty);
+      expect(find.byKey(const ValueKey('digest_unreviewed_7')), findsOneWidget);
+    },
+  );
 
-      await tester.tap(find.text('Dashboard').last);
-      await flushFontsAndSettle(tester);
-      expect(find.text('All caught up'), findsOneWidget);
-      expect(tester.takeException(), isNull);
-    });
-  }
-
-  testWidgets('Opening a digest window that is still running does not mark it reviewed', (tester) async {
-    tester.view.physicalSize = const Size(390, 1400);
-    tester.view.devicePixelRatio = 1.0;
-    const channel = MethodChannel('com.notificationhandler/bridge');
-    final now = DateTime.now();
-    final markedIds = <Object?>[];
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(channel, (call) async {
-      switch (call.method) {
-        case 'getDigest':
-          return digestJson(now, running: true);
-        case 'getActivityLog':
-          return '[]';
-        case 'markDigestReviewed':
-          markedIds.add(call.arguments);
-          return null;
-      }
-      return null;
-    });
-    addTearDown(() {
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(channel, null);
-      tester.view.resetPhysicalSize();
-      tester.view.resetDevicePixelRatio();
-    });
-
-    await tester.pumpWidget(MaterialApp(
-      theme: AppTheme.lightTheme,
-      home: MainNavigationShell(repository: repository),
-    ));
-    await flushFontsAndSettle(tester);
-    await tester.tap(find.byKey(const Key('digest_overview_card')));
-    await flushFontsAndSettle(tester);
-
-    await tester.tap(find.byKey(const ValueKey('digest_window_7')));
-    await flushFontsAndSettle(tester);
-
-    expect(find.textContaining('Chat 1'), findsOneWidget);
-    expect(markedIds, isEmpty);
-    expect(find.byKey(const ValueKey('digest_unreviewed_7')), findsOneWidget);
-  });
-
-  testWidgets('AppToast closes on ×, on timeout, and when replaced', (tester) async {
+  testWidgets('AppToast closes on ×, on timeout, and when replaced', (
+    tester,
+  ) async {
     late BuildContext ctx;
-    await tester.pumpWidget(MaterialApp(
-      theme: AppTheme.lightTheme,
-      home: Scaffold(body: Builder(builder: (c) {
-        ctx = c;
-        return const SizedBox();
-      })),
-    ));
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.lightTheme,
+        home: Scaffold(
+          body: Builder(
+            builder: (c) {
+              ctx = c;
+              return const SizedBox();
+            },
+          ),
+        ),
+      ),
+    );
 
     final first = AppToast.show(ctx, message: 'Saved', type: AppToastType.info);
     await pumpFor(tester, const Duration(milliseconds: 500));
@@ -1395,13 +3160,20 @@ void main() {
     expect(find.text('Saved'), findsNothing);
 
     final timed = AppToast.show(ctx, message: 'Timed');
-    await pumpFor(tester, AppToast.defaultDuration + const Duration(milliseconds: 400));
+    await pumpFor(
+      tester,
+      AppToast.defaultDuration + const Duration(milliseconds: 400),
+    );
     expect(await timed, AppToastClosedReason.timeout);
     expect(find.text('Timed'), findsNothing);
 
     final old = AppToast.show(ctx, message: 'Old', actionLabel: 'Undo');
     await pumpFor(tester, const Duration(milliseconds: 500));
-    final replacement = AppToast.show(ctx, message: 'New', type: AppToastType.error);
+    final replacement = AppToast.show(
+      ctx,
+      message: 'New',
+      type: AppToastType.error,
+    );
     await pumpFor(tester, const Duration(milliseconds: 500));
     expect(await old, AppToastClosedReason.replaced);
     expect(find.text('Old'), findsNothing);
@@ -1418,34 +3190,53 @@ void main() {
       tester.view.resetDevicePixelRatio();
     });
     late BuildContext ctx;
-    await tester.pumpWidget(MaterialApp(
-      theme: AppTheme.lightTheme,
-      home: Scaffold(
-        body: Builder(builder: (c) {
-          ctx = c;
-          return const SizedBox();
-        }),
-        bottomNavigationBar: const AppToastBottomBar(child: SizedBox(height: 80)),
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.lightTheme,
+        home: Scaffold(
+          body: Builder(
+            builder: (c) {
+              ctx = c;
+              return const SizedBox();
+            },
+          ),
+          bottomNavigationBar: const AppToastBottomBar(
+            child: SizedBox(height: 80),
+          ),
+        ),
       ),
-    ));
+    );
     AppToast.show(ctx, message: 'Above nav');
     await pumpFor(tester, const Duration(milliseconds: 500));
-    final rect = tester.getRect(find.ancestor(of: find.text('Above nav'), matching: find.byType(Material)).first);
+    final rect = tester.getRect(
+      find
+          .ancestor(of: find.text('Above nav'), matching: find.byType(Material))
+          .first,
+    );
     expect(rect.bottom, lessThanOrEqualTo(800 - 80 - 12));
     await tester.pumpAndSettle();
   });
 
   testWidgets('AppToast floats above dialogs', (tester) async {
     late BuildContext ctx;
-    await tester.pumpWidget(MaterialApp(
-      theme: AppTheme.lightTheme,
-      builder: (context, child) => AppToastHost(child: child!),
-      home: Scaffold(body: Builder(builder: (c) {
-        ctx = c;
-        return const SizedBox();
-      })),
-    ));
-    showDialog<void>(context: ctx, builder: (_) => const AlertDialog(title: Text('Open dialog')));
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.lightTheme,
+        builder: (context, child) => AppToastHost(child: child!),
+        home: Scaffold(
+          body: Builder(
+            builder: (c) {
+              ctx = c;
+              return const SizedBox();
+            },
+          ),
+        ),
+      ),
+    );
+    showDialog<void>(
+      context: ctx,
+      builder: (_) => const AlertDialog(title: Text('Open dialog')),
+    );
     await tester.pumpAndSettle();
     final closed = AppToast.show(ctx, message: 'On top');
     await pumpFor(tester, const Duration(milliseconds: 500));
@@ -1470,79 +3261,96 @@ void main() {
     (name: 'phone', size: const Size(390, 1400)),
     (name: 'tablet', size: const Size(1024, 1300)),
   ]) {
-    testWidgets('Swiping an Activity log card deletes it with Undo (${scenario.name})', (tester) async {
-      tester.view.physicalSize = scenario.size;
-      tester.view.devicePixelRatio = 1.0;
-      const channel = MethodChannel('com.notificationhandler/bridge');
-      final now = DateTime.now();
-      final deleted = <String>{};
-      final deleteCalls = <List<Object?>>[];
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(channel, (call) async {
-        switch (call.method) {
-          case 'getActivityLog':
-            return jsonEncode([
-              for (final (id, pkg, title, hours) in [
-                ('10', 'com.slack', 'Slack ping', 1),
-                ('11', 'com.gmail', 'Mail in', 5),
-              ])
-                if (!deleted.contains(id))
-                  {
-                    'id': id,
-                    'packageName': pkg,
-                    'title': title,
-                    'message': 'Body',
-                    'timestampMs': now.subtract(Duration(hours: hours)).millisecondsSinceEpoch,
-                    'isBlocked': true,
-                  },
-            ]);
-          case 'deleteActivityEvents':
-            final ids = (call.arguments as Map)['ids'] as List<Object?>;
-            deleteCalls.add(ids);
-            deleted.addAll(ids.cast<String>());
-            return null;
-        }
-        return null;
-      });
-      addTearDown(() {
+    testWidgets(
+      'Swiping an Activity log card deletes it with Undo (${scenario.name})',
+      (tester) async {
+        tester.view.physicalSize = scenario.size;
+        tester.view.devicePixelRatio = 1.0;
+        const channel = MethodChannel('com.notificationhandler/bridge');
+        final now = DateTime.now();
+        final deleted = <String>{};
+        final deleteCalls = <List<Object?>>[];
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-            .setMockMethodCallHandler(channel, null);
-        tester.view.resetPhysicalSize();
-        tester.view.resetDevicePixelRatio();
-      });
+            .setMockMethodCallHandler(channel, (call) async {
+              switch (call.method) {
+                case 'getActivityLog':
+                  return jsonEncode([
+                    for (final (id, pkg, title, hours) in [
+                      ('10', 'com.slack', 'Slack ping', 1),
+                      ('11', 'com.gmail', 'Mail in', 5),
+                    ])
+                      if (!deleted.contains(id))
+                        {
+                          'id': id,
+                          'packageName': pkg,
+                          'title': title,
+                          'message': 'Body',
+                          'timestampMs': now
+                              .subtract(Duration(hours: hours))
+                              .millisecondsSinceEpoch,
+                          'isBlocked': true,
+                        },
+                  ]);
+                case 'deleteActivityEvents':
+                  final ids = (call.arguments as Map)['ids'] as List<Object?>;
+                  deleteCalls.add(ids);
+                  deleted.addAll(ids.cast<String>());
+                  return null;
+              }
+              return null;
+            });
+        addTearDown(() {
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+              .setMockMethodCallHandler(channel, null);
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
 
-      await tester.pumpWidget(MaterialApp(
-        theme: AppTheme.lightTheme,
-        home: Scaffold(body: ActivityScreen(repository: repository)),
-      ));
-      await flushFontsAndSettle(tester);
-      expect(find.textContaining('Slack ping'), findsOneWidget);
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AppTheme.lightTheme,
+            home: Scaffold(body: ActivityScreen(repository: repository)),
+          ),
+        );
+        await flushFontsAndSettle(tester);
+        expect(find.textContaining('Slack ping'), findsOneWidget);
 
-      await tester.fling(find.textContaining('Slack ping'), const Offset(600, 0), 2000);
-      await pumpFor(tester, const Duration(seconds: 1));
-      expect(find.textContaining('Slack ping'), findsNothing);
-      expect(find.text('Message deleted'), findsOneWidget);
+        await tester.fling(
+          find.textContaining('Slack ping'),
+          const Offset(600, 0),
+          2000,
+        );
+        await pumpFor(tester, const Duration(seconds: 1));
+        expect(find.textContaining('Slack ping'), findsNothing);
+        expect(find.text('Message deleted'), findsOneWidget);
 
-      await tester.tap(find.text('Undo'));
-      await pumpFor(tester, const Duration(milliseconds: 500));
-      await tester.pumpAndSettle();
-      expect(find.textContaining('Slack ping'), findsOneWidget);
-      expect(deleteCalls, isEmpty);
+        await tester.tap(find.text('Undo'));
+        await pumpFor(tester, const Duration(milliseconds: 500));
+        await tester.pumpAndSettle();
+        expect(find.textContaining('Slack ping'), findsOneWidget);
+        expect(deleteCalls, isEmpty);
 
-      await tester.fling(find.textContaining('Slack ping'), const Offset(600, 0), 2000);
-      await tester.pumpAndSettle();
-      await tester.pump(const Duration(seconds: 5));
-      await flushFontsAndSettle(tester);
-      expect(deleteCalls, [
-        ['10']
-      ]);
-      expect(find.textContaining('Slack ping'), findsNothing);
-      expect(find.textContaining('Mail in'), findsOneWidget);
-      expect(tester.takeException(), isNull);
-    });
+        await tester.fling(
+          find.textContaining('Slack ping'),
+          const Offset(600, 0),
+          2000,
+        );
+        await tester.pumpAndSettle();
+        await tester.pump(const Duration(seconds: 5));
+        await flushFontsAndSettle(tester);
+        expect(deleteCalls, [
+          ['10'],
+        ]);
+        expect(find.textContaining('Slack ping'), findsNothing);
+        expect(find.textContaining('Mail in'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
   }
 
-  testWidgets('Swiping a digest card deletes the window and its log messages', (tester) async {
+  testWidgets('Swiping a digest card deletes the window and its log messages', (
+    tester,
+  ) async {
     tester.view.physicalSize = const Size(390, 1400);
     tester.view.devicePixelRatio = 1.0;
     const channel = MethodChannel('com.notificationhandler/bridge');
@@ -1551,20 +3359,20 @@ void main() {
     final deleteCalls = <List<Object?>>[];
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(channel, (call) async {
-      switch (call.method) {
-        case 'getDigest':
-          return windowDeleted ? '[]' : digestJson(now, reviewed: true);
-        case 'getActivityLog':
-          if (windowDeleted) return '[]';
-          final window = (jsonDecode(digestJson(now)) as List).first as Map;
-          return jsonEncode(window['events']);
-        case 'deleteDigestWindows':
-          deleteCalls.add((call.arguments as Map)['ids'] as List<Object?>);
-          windowDeleted = true;
+          switch (call.method) {
+            case 'getDigest':
+              return windowDeleted ? '[]' : digestJson(now, reviewed: true);
+            case 'getActivityLog':
+              if (windowDeleted) return '[]';
+              final window = (jsonDecode(digestJson(now)) as List).first as Map;
+              return jsonEncode(window['events']);
+            case 'deleteDigestWindows':
+              deleteCalls.add((call.arguments as Map)['ids'] as List<Object?>);
+              windowDeleted = true;
+              return null;
+          }
           return null;
-      }
-      return null;
-    });
+        });
     addTearDown(() {
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .setMockMethodCallHandler(channel, null);
@@ -1572,16 +3380,22 @@ void main() {
       tester.view.resetDevicePixelRatio();
     });
 
-    await tester.pumpWidget(MaterialApp(
-      theme: AppTheme.lightTheme,
-      home: Scaffold(body: ActivityScreen(repository: repository)),
-    ));
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.lightTheme,
+        home: Scaffold(body: ActivityScreen(repository: repository)),
+      ),
+    );
     await flushFontsAndSettle(tester);
     expect(find.textContaining('Chat 1'), findsWidgets);
 
     await tester.tap(find.textContaining('Digest').first);
     await flushFontsAndSettle(tester);
-    await tester.fling(find.byKey(const ValueKey('digest_window_7')), const Offset(600, 0), 2000);
+    await tester.fling(
+      find.byKey(const ValueKey('digest_window_7')),
+      const Offset(600, 0),
+      2000,
+    );
     await pumpFor(tester, const Duration(seconds: 1));
     expect(find.byKey(const ValueKey('digest_window_7')), findsNothing);
     expect(find.text('Digest deleted · 3 messages'), findsOneWidget);
@@ -1595,36 +3409,43 @@ void main() {
     await tester.pump(const Duration(seconds: 5));
     await flushFontsAndSettle(tester);
     expect(deleteCalls, [
-      [7]
+      [7],
     ]);
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('Activity Digest filter shows an empty state when nothing was silenced', (tester) async {
-    tester.view.physicalSize = const Size(390, 900);
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(() {
-      tester.view.resetPhysicalSize();
-      tester.view.resetDevicePixelRatio();
-    });
+  testWidgets(
+    'Activity Digest filter shows an empty state when nothing was silenced',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
 
-    await tester.pumpWidget(MaterialApp(
-      theme: AppTheme.lightTheme,
-      home: Scaffold(body: ActivityScreen(repository: repository)),
-    ));
-    await flushFontsAndSettle(tester);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme,
+          home: Scaffold(body: ActivityScreen(repository: repository)),
+        ),
+      );
+      await flushFontsAndSettle(tester);
 
-    await tester.tap(find.textContaining('Digest').first);
-    await flushFontsAndSettle(tester);
-    expect(find.textContaining('Nothing to catch up on'), findsOneWidget);
-    expect(tester.takeException(), isNull);
-  });
+      await tester.tap(find.textContaining('Digest').first);
+      await flushFontsAndSettle(tester);
+      expect(find.textContaining('Nothing to catch up on'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   for (final scenario in [
     (name: 'phone', size: const Size(390, 800), tablet: false),
     (name: 'tablet', size: const Size(1024, 800), tablet: true),
   ]) {
-    testWidgets('StitchThemeSwitch matches design toggle on ${scenario.name}', (WidgetTester tester) async {
+    testWidgets('StitchThemeSwitch matches design toggle on ${scenario.name}', (
+      WidgetTester tester,
+    ) async {
       tester.view.physicalSize = scenario.size;
       tester.view.devicePixelRatio = 1.0;
       themeModeNotifier.value = ThemeMode.light;
@@ -1635,7 +3456,9 @@ void main() {
       });
 
       await tester.pumpWidget(
-        const MaterialApp(home: Scaffold(body: Center(child: StitchThemeSwitch()))),
+        const MaterialApp(
+          home: Scaffold(body: Center(child: StitchThemeSwitch())),
+        ),
       );
       await flushFontsAndSettle(tester);
 
@@ -1644,7 +3467,10 @@ void main() {
 
       expect(find.text('Light'), findsOneWidget);
       expect(find.byIcon(moon), findsNothing);
-      expect(dx(find.byIcon(Icons.light_mode_outlined)), lessThan(dx(find.text('Light'))));
+      expect(
+        dx(find.byIcon(Icons.light_mode_outlined)),
+        lessThan(dx(find.text('Light'))),
+      );
 
       await tester.tap(find.byType(StitchThemeSwitch));
       await flushFontsAndSettle(tester);
@@ -1663,91 +3489,113 @@ void main() {
     });
   }
 
-  testWidgets('DashboardScreen renders "+ Add App" with single plus and no leading add icon', (WidgetTester tester) async {
-    tester.view.physicalSize = const Size(800, 2000);
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(() {
-      tester.view.resetPhysicalSize();
-      tester.view.resetDevicePixelRatio();
-    });
-
-    final now = DateTime.now();
-    await repository.addApp(ManagedApp(
-      id: 'com.example.test',
-      packageName: 'com.example.test',
-      displayName: 'Test App',
-      createdAt: now,
-      updatedAt: now,
-    ));
-
-    await tester.pumpWidget(wrapWithTheme(DashboardScreen(repository: repository)));
-    await flushFontsAndSettle(tester);
-
-    final addAppFab = find.byKey(const ValueKey('rules-add-app-fab'));
-    final applyFab = find.byKey(const ValueKey('rules-apply-fab'));
-    expect(addAppFab, findsOneWidget);
-    expect(find.text('+ Add App'), findsNothing);
-    expect(find.text('Add Apps'), findsNothing);
-    expect(tester.getCenter(addAppFab).dy, lessThan(tester.getCenter(applyFab).dy));
-    await tester.tap(addAppFab);
-    await flushFontsAndSettle(tester);
-    expect(find.byType(AddAppsScreen), findsOneWidget);
-  });
-
-  testWidgets('DashboardScreen shows only the big Add Apps button when no apps are managed', (WidgetTester tester) async {
-    tester.view.physicalSize = const Size(390, 2400);
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(() {
-      tester.view.resetPhysicalSize();
-      tester.view.resetDevicePixelRatio();
-    });
-
-    await tester.pumpWidget(wrapWithTheme(DashboardScreen(repository: repository)));
-    await flushFontsAndSettle(tester);
-
-    expect(find.text('No apps managed yet'), findsOneWidget);
-    expect(find.text('Add Apps'), findsOneWidget);
-    expect(find.byKey(const ValueKey('rules-add-app-fab')), findsNothing);
-  });
-
-  for (final mode in [ThemeMode.light, ThemeMode.dark]) {
-    testWidgets('App Details Done matches the Rules Add app colors and text ($mode)', (tester) async {
-      tester.view.physicalSize = const Size(390, 2400);
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
+  testWidgets(
+    'DashboardScreen renders "+ Add App" with single plus and no leading add icon',
+    (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(800, 2000);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
 
       final now = DateTime.now();
-      final app = ManagedApp(
-        id: 'matching-fab-app',
-        packageName: 'com.example.matchingfab',
-        displayName: 'Example',
-        createdAt: now,
-        updatedAt: now,
+      await repository.addApp(
+        ManagedApp(
+          id: 'com.example.test',
+          packageName: 'com.example.test',
+          displayName: 'Test App',
+          createdAt: now,
+          updatedAt: now,
+        ),
       );
-      await repository.addApp(app);
-      Widget themed(Widget home) => MaterialApp(
-        theme: AppTheme.lightTheme,
-        darkTheme: AppTheme.darkTheme,
-        themeMode: mode,
-        home: home,
-      );
-      await tester.pumpWidget(themed(DashboardScreen(repository: repository)));
-      await flushFontsAndSettle(tester);
-      final add = tester.widget<FloatingActionButton>(
-        find.byKey(const ValueKey('rules-add-app-fab')),
-      );
-      final addTextStyle = tester.widget<Text>(find.text('Add app')).style;
 
-      await tester.pumpWidget(themed(AppDetailsScreen(app: app, repository: repository)));
-      await flushFontsAndSettle(tester);
-      final done = tester.widget<FloatingActionButton>(
-        find.byKey(const ValueKey('app-details-done-fab')),
+      await tester.pumpWidget(
+        wrapWithTheme(DashboardScreen(repository: repository)),
       );
-      expect(done.backgroundColor, add.backgroundColor);
-      expect(done.foregroundColor, add.foregroundColor);
-      expect(tester.widget<Text>(find.text('Done')).style, addTextStyle);
-    });
+      await flushFontsAndSettle(tester);
+
+      final addAppFab = find.byKey(const ValueKey('rules-add-app-fab'));
+      final applyFab = find.byKey(const ValueKey('rules-apply-fab'));
+      expect(addAppFab, findsOneWidget);
+      expect(find.text('+ Add App'), findsNothing);
+      expect(find.text('Add Apps'), findsNothing);
+      expect(
+        tester.getCenter(addAppFab).dy,
+        lessThan(tester.getCenter(applyFab).dy),
+      );
+      await tester.tap(addAppFab);
+      await flushFontsAndSettle(tester);
+      expect(find.byType(AddAppsScreen), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'DashboardScreen shows only the big Add Apps button when no apps are managed',
+    (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(390, 2400);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      await tester.pumpWidget(
+        wrapWithTheme(DashboardScreen(repository: repository)),
+      );
+      await flushFontsAndSettle(tester);
+
+      expect(find.text('No apps managed yet'), findsOneWidget);
+      expect(find.text('Add Apps'), findsOneWidget);
+      expect(find.byKey(const ValueKey('rules-add-app-fab')), findsNothing);
+    },
+  );
+
+  for (final mode in [ThemeMode.light, ThemeMode.dark]) {
+    testWidgets(
+      'App Details Done matches the Rules Add app colors and text ($mode)',
+      (tester) async {
+        tester.view.physicalSize = const Size(390, 2400);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        final now = DateTime.now();
+        final app = ManagedApp(
+          id: 'matching-fab-app',
+          packageName: 'com.example.matchingfab',
+          displayName: 'Example',
+          createdAt: now,
+          updatedAt: now,
+        );
+        await repository.addApp(app);
+        Widget themed(Widget home) => MaterialApp(
+          theme: AppTheme.lightTheme,
+          darkTheme: AppTheme.darkTheme,
+          themeMode: mode,
+          home: home,
+        );
+        await tester.pumpWidget(
+          themed(DashboardScreen(repository: repository)),
+        );
+        await flushFontsAndSettle(tester);
+        final add = tester.widget<FloatingActionButton>(
+          find.byKey(const ValueKey('rules-add-app-fab')),
+        );
+        final addTextStyle = tester.widget<Text>(find.text('Add app')).style;
+
+        await tester.pumpWidget(
+          themed(AppDetailsScreen(app: app, repository: repository)),
+        );
+        await flushFontsAndSettle(tester);
+        final done = tester.widget<FloatingActionButton>(
+          find.byKey(const ValueKey('app-details-done-fab')),
+        );
+        expect(done.backgroundColor, add.backgroundColor);
+        expect(done.foregroundColor, add.foregroundColor);
+        expect(tester.widget<Text>(find.text('Done')).style, addTextStyle);
+      },
+    );
   }
 
   for (final scenario in [
@@ -1756,8 +3604,65 @@ void main() {
     (name: 'light tablet', size: const Size(1024, 2000), mode: ThemeMode.light),
     (name: 'dark tablet', size: const Size(1024, 2000), mode: ThemeMode.dark),
   ]) {
-    testWidgets('AppDetailsScreen section headers and Remove button placement on ${scenario.name}', (WidgetTester tester) async {
-      tester.view.physicalSize = scenario.size;
+    testWidgets(
+      'AppDetailsScreen section headers and Remove button placement on ${scenario.name}',
+      (WidgetTester tester) async {
+        tester.view.physicalSize = scenario.size;
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        final now = DateTime.now();
+        final testApp = ManagedApp(
+          id: 'com.example.test2',
+          packageName: 'com.example.test2',
+          displayName: 'Test App 2',
+          createdAt: now,
+          updatedAt: now,
+        );
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AppTheme.lightTheme,
+            darkTheme: AppTheme.darkTheme,
+            themeMode: scenario.mode,
+            home: AppDetailsScreen(app: testApp, repository: repository),
+          ),
+        );
+        await flushFontsAndSettle(tester);
+
+        expect(find.byIcon(Icons.arrow_back_rounded), findsNothing);
+        expect(find.text('+ Add Schedule'), findsNothing);
+        expect(find.text('ACTIVE SCHEDULE RULES (0)'), findsOneWidget);
+        expect(find.text('QUICK TEMPORARY BLOCK'), findsOneWidget);
+
+        double top(String t) => tester.getTopLeft(find.text(t)).dy;
+        expect(
+          top('Remove from Rules Page'),
+          greaterThan(top('Add Schedule Rule')),
+        );
+        final done = find.byKey(const ValueKey('app-details-done-fab'));
+        expect(done.hitTestable(), findsOneWidget);
+        expect(find.text('Save Changes'), findsNothing);
+        expect(
+          tester.getBottomLeft(find.text('Remove from Rules Page')).dy,
+          lessThan(tester.getTopLeft(done).dy),
+        );
+        await tester.tap(done);
+        await tester.pump();
+        await flushFontsAndSettle(tester);
+        expect(find.byType(MainNavigationShell), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
+  testWidgets(
+    'AppDetailsScreen schedule card edit/delete icons are right-aligned with the switch',
+    (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(390, 2400);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(() {
         tester.view.resetPhysicalSize();
@@ -1766,363 +3671,470 @@ void main() {
 
       final now = DateTime.now();
       final testApp = ManagedApp(
-        id: 'com.example.test2',
-        packageName: 'com.example.test2',
-        displayName: 'Test App 2',
+        id: 'com.example.rules',
+        packageName: 'com.example.rules',
+        displayName: 'Rules App',
         createdAt: now,
         updatedAt: now,
       );
+      await repository.addApp(testApp);
+      await repository.saveRule(
+        ScheduleRule(
+          id: 'r1',
+          appId: testApp.id,
+          name: 'Work Focus Hours',
+          mode: ScheduleMode.blockDuring,
+          startTime: const TimeOfDayValue(hour: 9, minute: 0),
+          endTime: const TimeOfDayValue(hour: 17, minute: 0),
+          daysOfWeek: {1, 2, 3, 4, 5},
+          createdAt: now,
+          updatedAt: now,
+        ),
+        autoSaveTemplate: false,
+      );
 
-      await tester.pumpWidget(MaterialApp(
-        theme: AppTheme.lightTheme,
-        darkTheme: AppTheme.darkTheme,
-        themeMode: scenario.mode,
-        home: AppDetailsScreen(app: testApp, repository: repository),
-      ));
+      await tester.pumpWidget(
+        wrapWithTheme(AppDetailsScreen(app: testApp, repository: repository)),
+      );
       await flushFontsAndSettle(tester);
 
-      expect(find.byIcon(Icons.arrow_back_rounded), findsNothing);
-      expect(find.text('+ Add Schedule'), findsNothing);
-      expect(find.text('ACTIVE SCHEDULE RULES (0)'), findsOneWidget);
+      final deleteRight = tester
+          .getTopRight(find.byIcon(Icons.delete_outline_rounded))
+          .dx;
+      final switchRight = tester
+          .getTopRight(find.byType(StitchSwitch).first)
+          .dx;
+      expect((deleteRight - switchRight).abs(), lessThanOrEqualTo(2));
+      expect(
+        tester.getTopRight(find.byIcon(Icons.edit_outlined)).dx,
+        lessThan(
+          tester.getTopLeft(find.byIcon(Icons.delete_outline_rounded)).dx,
+        ),
+      );
+    },
+  );
+
+  testWidgets(
+    'AppDetailsScreen displays Quick Temporary Block section, mutes on tap, and toggles off',
+    (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(800, 2000);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      final now = DateTime.now();
+      final testApp = ManagedApp(
+        id: 'com.example.quicktest',
+        packageName: 'com.example.quicktest',
+        displayName: 'Quick Test App',
+        createdAt: now,
+        updatedAt: now,
+      );
+      await repository.addApp(testApp);
+
+      await tester.pumpWidget(
+        wrapWithTheme(AppDetailsScreen(app: testApp, repository: repository)),
+      );
+      await flushFontsAndSettle(tester);
+
+      // Verify section header exists
       expect(find.text('QUICK TEMPORARY BLOCK'), findsOneWidget);
+      expect(find.text('15m Mute'), findsOneWidget);
+      expect(find.text('30m Mute'), findsOneWidget);
+      expect(find.text('1h Mute'), findsOneWidget);
+      expect(find.text('+ Custom'), findsOneWidget);
+      expect(find.byIcon(Icons.add_rounded), findsNothing);
+      final pillHeights = ['15m Mute', '30m Mute', '1h Mute', '+ Custom']
+          .map(
+            (t) => tester
+                .getSize(
+                  find
+                      .ancestor(
+                        of: find.text(t),
+                        matching: find.byType(Container),
+                      )
+                      .first,
+                )
+                .height,
+          )
+          .toSet();
+      expect(pillHeights, {48.0});
+      expect(find.text('Clear Temporary Override'), findsNothing);
 
-      double top(String t) => tester.getTopLeft(find.text(t)).dy;
-      expect(top('Remove from Rules Page'), greaterThan(top('Add Schedule Rule')));
-      final done = find.byKey(const ValueKey('app-details-done-fab'));
-      expect(done.hitTestable(), findsOneWidget);
-      expect(find.text('Save Changes'), findsNothing);
-      expect(tester.getBottomLeft(find.text('Remove from Rules Page')).dy,
-          lessThan(tester.getTopLeft(done).dy));
-      await tester.tap(done);
-      await tester.pump();
+      // Tap 15m Mute pill
+      await tester.tap(find.text('15m Mute'));
       await flushFontsAndSettle(tester);
-      expect(find.byType(MainNavigationShell), findsOneWidget);
-      expect(tester.takeException(), isNull);
-    });
-  }
 
-  testWidgets('AppDetailsScreen schedule card edit/delete icons are right-aligned with the switch', (WidgetTester tester) async {
-    tester.view.physicalSize = const Size(390, 2400);
-    tester.view.devicePixelRatio = 1.0;
+      // Override should now be active
+      expect(repository.getActiveOverride(testApp.id), isNotNull);
+      expect(find.text('Clear Temporary Override'), findsOneWidget);
+      expect(find.textContaining('LEFT'), findsOneWidget);
+
+      // Tap 15m Mute again to toggle off
+      await tester.tap(find.text('15m Mute'));
+      await flushFontsAndSettle(tester);
+
+      // Override should be cleared
+      expect(repository.getActiveOverride(testApp.id), isNull);
+      expect(find.text('Clear Temporary Override'), findsNothing);
+
+      // Tap + Custom pill to open custom mute dialog
+      await tester.tap(find.text('+ Custom'));
+      await flushFontsAndSettle(tester);
+
+      // Dialog should be open
+      expect(find.text('Custom mute'), findsOneWidget);
+      expect(find.textContaining('Silence notifications for'), findsNothing);
+      expect(find.text('QUICK SELECT'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.byIcon(Icons.do_not_disturb_on_rounded),
+        ),
+        findsNothing,
+      );
+      final dialogContent = find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.byType(SingleChildScrollView),
+      );
+      expect(
+        tester.getTopLeft(find.text('QUICK SELECT')).dx,
+        tester.getTopLeft(dialogContent).dx,
+      );
+      expect(find.text('3h'), findsOneWidget);
+      expect(
+        tester.getCenter(find.text('Cancel')).dy,
+        tester.getCenter(find.text('Mute for 3 hrs')).dy,
+      );
+
+      // Select 3h preset and confirm
+      await tester.tap(find.text('3h'));
+      await flushFontsAndSettle(tester);
+      await tester.tap(find.text('Mute for 3 hrs'));
+      await flushFontsAndSettle(tester);
+
+      // Override should now be active for 3 hours and pill should dynamically display '3h Mute'
+      expect(repository.getActiveOverride(testApp.id), isNotNull);
+      expect(repository.getActiveOverride(testApp.id)!.durationMinutes, 180);
+      expect(find.text('3h Mute'), findsOneWidget);
+      expect(find.text('+ Custom'), findsNothing);
+      expect(find.text('Clear Temporary Override'), findsOneWidget);
+
+      // Tap Clear Temporary Override button
+      await tester.tap(find.text('Clear Temporary Override'));
+      await flushFontsAndSettle(tester);
+
+      // Custom timer should now be cleared and pill should reset back to + Custom
+      expect(repository.getActiveOverride(testApp.id), isNull);
+      expect(find.text('Clear Temporary Override'), findsNothing);
+      expect(find.text('+ Custom'), findsOneWidget);
+      expect(find.text('3h Mute'), findsNothing);
+    },
+  );
+
+  testWidgets('Custom mute dialog remains usable with enlarged text', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
     addTearDown(() {
       tester.view.resetPhysicalSize();
       tester.view.resetDevicePixelRatio();
     });
-
-    final now = DateTime.now();
-    final testApp = ManagedApp(
-      id: 'com.example.rules',
-      packageName: 'com.example.rules',
-      displayName: 'Rules App',
-      createdAt: now,
-      updatedAt: now,
+    final app = ManagedApp(
+      id: 'large-text-app',
+      packageName: 'com.example.large',
+      displayName: 'Example App',
+      createdAt: DateTime(2026),
+      updatedAt: DateTime(2026),
     );
-    await repository.addApp(testApp);
-    await repository.saveRule(ScheduleRule(
-      id: 'r1',
-      appId: testApp.id,
-      name: 'Work Focus Hours',
-      mode: ScheduleMode.blockDuring,
-      startTime: const TimeOfDayValue(hour: 9, minute: 0),
-      endTime: const TimeOfDayValue(hour: 17, minute: 0),
-      daysOfWeek: {1, 2, 3, 4, 5},
-      createdAt: now,
-      updatedAt: now,
-    ), autoSaveTemplate: false);
-
-    await tester.pumpWidget(wrapWithTheme(AppDetailsScreen(app: testApp, repository: repository)));
-    await flushFontsAndSettle(tester);
-
-    final deleteRight = tester.getTopRight(find.byIcon(Icons.delete_outline_rounded)).dx;
-    final switchRight = tester.getTopRight(find.byType(StitchSwitch).first).dx;
-    expect((deleteRight - switchRight).abs(), lessThanOrEqualTo(2));
-    expect(
-      tester.getTopRight(find.byIcon(Icons.edit_outlined)).dx,
-      lessThan(tester.getTopLeft(find.byIcon(Icons.delete_outline_rounded)).dx),
+    await repository.addApp(app);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.lightTheme,
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context)
+              .copyWith(textScaler: const TextScaler.linear(1.5)),
+          child: child!,
+        ),
+        home: AppDetailsScreen(app: app, repository: repository),
+      ),
     );
-  });
-
-  testWidgets('AppDetailsScreen displays Quick Temporary Block section, mutes on tap, and toggles off', (WidgetTester tester) async {
-    tester.view.physicalSize = const Size(800, 2000);
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(() {
-      tester.view.resetPhysicalSize();
-      tester.view.resetDevicePixelRatio();
-    });
-
-    final now = DateTime.now();
-    final testApp = ManagedApp(
-      id: 'com.example.quicktest',
-      packageName: 'com.example.quicktest',
-      displayName: 'Quick Test App',
-      createdAt: now,
-      updatedAt: now,
-    );
-    await repository.addApp(testApp);
-
-    await tester.pumpWidget(wrapWithTheme(AppDetailsScreen(
-      app: testApp,
-      repository: repository,
-    )));
     await flushFontsAndSettle(tester);
-
-    // Verify section header exists
-    expect(find.text('QUICK TEMPORARY BLOCK'), findsOneWidget);
-    expect(find.text('15m Mute'), findsOneWidget);
-    expect(find.text('30m Mute'), findsOneWidget);
-    expect(find.text('1h Mute'), findsOneWidget);
-    expect(find.text('+ Custom'), findsOneWidget);
-    expect(find.byIcon(Icons.add_rounded), findsNothing);
-    final pillHeights = ['15m Mute', '30m Mute', '1h Mute', '+ Custom']
-        .map((t) => tester.getSize(find.ancestor(of: find.text(t), matching: find.byType(Container)).first).height)
-        .toSet();
-    expect(pillHeights, {48.0});
-    expect(find.text('Clear Temporary Override'), findsNothing);
-
-    // Tap 15m Mute pill
-    await tester.tap(find.text('15m Mute'));
-    await flushFontsAndSettle(tester);
-
-    // Override should now be active
-    expect(repository.getActiveOverride(testApp.id), isNotNull);
-    expect(find.text('Clear Temporary Override'), findsOneWidget);
-    expect(find.textContaining('LEFT'), findsOneWidget);
-
-    // Tap 15m Mute again to toggle off
-    await tester.tap(find.text('15m Mute'));
-    await flushFontsAndSettle(tester);
-
-    // Override should be cleared
-    expect(repository.getActiveOverride(testApp.id), isNull);
-    expect(find.text('Clear Temporary Override'), findsNothing);
-
-    // Tap + Custom pill to open custom mute dialog
+    await tester.ensureVisible(find.text('+ Custom'));
     await tester.tap(find.text('+ Custom'));
     await flushFontsAndSettle(tester);
-
-    // Dialog should be open
-    expect(find.text('Custom Mute Duration'), findsOneWidget);
-    expect(find.text('QUICK SELECT'), findsOneWidget);
-    expect(find.text('3h'), findsOneWidget);
-
-    // Select 3h preset and confirm
-    await tester.tap(find.text('3h'));
+    expect(find.text('Custom mute'), findsOneWidget);
+    expect(
+      tester.getCenter(find.text('Cancel')).dy,
+      tester.getCenter(find.text('Mute for 3 hrs')).dy,
+    );
+    await tester.tap(find.text('24h Day'));
+    await tester.pumpAndSettle();
+    expect(
+      tester.getCenter(find.text('Cancel')).dy,
+      tester.getCenter(find.text('Mute for 24 hrs')).dy,
+    );
+    expect(tester.takeException(), isNull);
+    await tester.tap(find.text('Cancel'));
     await flushFontsAndSettle(tester);
-    await tester.tap(find.text('Mute for 3 hrs'));
-    await flushFontsAndSettle(tester);
-
-    // Override should now be active for 3 hours and pill should dynamically display '3h Mute'
-    expect(repository.getActiveOverride(testApp.id), isNotNull);
-    expect(repository.getActiveOverride(testApp.id)!.durationMinutes, 180);
-    expect(find.text('3h Mute'), findsOneWidget);
-    expect(find.text('+ Custom'), findsNothing);
-    expect(find.text('Clear Temporary Override'), findsOneWidget);
-
-    // Tap Clear Temporary Override button
-    await tester.tap(find.text('Clear Temporary Override'));
-    await flushFontsAndSettle(tester);
-
-    // Custom timer should now be cleared and pill should reset back to + Custom
-    expect(repository.getActiveOverride(testApp.id), isNull);
-    expect(find.text('Clear Temporary Override'), findsNothing);
-    expect(find.text('+ Custom'), findsOneWidget);
-    expect(find.text('3h Mute'), findsNothing);
+    expect(repository.getActiveOverride(app.id), isNull);
   });
 
-  testWidgets('AddAppsScreen shows Manage for managed apps and opens app details', (WidgetTester tester) async {
-    tester.view.physicalSize = const Size(390, 1600);
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(() {
-      tester.view.resetPhysicalSize();
-      tester.view.resetDevicePixelRatio();
-    });
-    mockPlatform.installedApps = const [
-      DiscoveredAppInfo(packageName: 'com.example.managed', displayName: 'Managed App'),
-      DiscoveredAppInfo(packageName: 'com.example.fresh', displayName: 'Fresh App'),
-    ];
-    final now = DateTime.now();
-    await repository.addApp(ManagedApp(
-      id: 'com.example.managed',
-      packageName: 'com.example.managed',
-      displayName: 'Managed App',
-      createdAt: now,
-      updatedAt: now,
-    ));
+  testWidgets(
+    'AddAppsScreen shows Manage for managed apps and opens app details',
+    (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(390, 1600);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+      mockPlatform.installedApps = const [
+        DiscoveredAppInfo(
+          packageName: 'com.example.managed',
+          displayName: 'Managed App',
+        ),
+        DiscoveredAppInfo(
+          packageName: 'com.example.fresh',
+          displayName: 'Fresh App',
+        ),
+      ];
+      final now = DateTime.now();
+      await repository.addApp(
+        ManagedApp(
+          id: 'com.example.managed',
+          packageName: 'com.example.managed',
+          displayName: 'Managed App',
+          createdAt: now,
+          updatedAt: now,
+        ),
+      );
 
-    await tester.pumpWidget(MaterialApp(
-      theme: AppTheme.lightTheme,
-      home: AddAppsScreen(repository: repository),
-    ));
-    await flushFontsAndSettle(tester);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme,
+          home: AddAppsScreen(repository: repository),
+        ),
+      );
+      await flushFontsAndSettle(tester);
 
-    expect(find.text('Auto-synced'), findsNothing);
-    expect(find.text('Active'), findsNothing);
-    expect(find.text('Manage'), findsOneWidget);
-    expect(find.byKey(const ValueKey('add-app-com.example.fresh')), findsOneWidget);
-    expect(find.text('Add'), findsOneWidget);
-    expect(tester.getTopRight(find.textContaining('AVAILABLE')).dx, greaterThan(390 - 40));
+      expect(find.text('Auto-synced'), findsNothing);
+      expect(find.text('Active'), findsNothing);
+      expect(find.text('Manage'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('add-app-com.example.fresh')),
+        findsOneWidget,
+      );
+      expect(find.text('Add'), findsOneWidget);
+      expect(
+        tester.getTopRight(find.textContaining('AVAILABLE')).dx,
+        greaterThan(390 - 40),
+      );
 
-    await repository.removeApp('com.example.managed');
-    await tester.pump();
-    expect(find.text('Manage'), findsNothing);
-    expect(find.text('Add'), findsNWidgets(2));
+      await repository.removeApp('com.example.managed');
+      await tester.pump();
+      expect(find.text('Manage'), findsNothing);
+      expect(find.text('Add'), findsNWidgets(2));
 
-    await repository.addApp(ManagedApp(
-      id: 'com.example.managed',
-      packageName: 'com.example.managed',
-      displayName: 'Managed App',
-      createdAt: now,
-      updatedAt: now,
-    ));
-    await tester.pump();
-    expect(find.text('Manage'), findsOneWidget);
+      await repository.addApp(
+        ManagedApp(
+          id: 'com.example.managed',
+          packageName: 'com.example.managed',
+          displayName: 'Managed App',
+          createdAt: now,
+          updatedAt: now,
+        ),
+      );
+      await tester.pump();
+      expect(find.text('Manage'), findsOneWidget);
 
-    await tester.tap(find.text('Manage'));
-    await flushFontsAndSettle(tester);
-    expect(find.byType(AppDetailsScreen), findsOneWidget);
-  });
+      await tester.tap(find.text('Manage'));
+      await flushFontsAndSettle(tester);
+      expect(find.byType(AppDetailsScreen), findsOneWidget);
+    },
+  );
 
   for (final size in [const Size(390, 844), const Size(1024, 900)]) {
-    testWidgets('Rules buttons animate together with anchored right edges ($size)', (tester) async {
-      tester.view.physicalSize = size;
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
-      for (var i = 0; i < 20; i++) {
-        await repository.addApp(ManagedApp(
+    testWidgets(
+      'Rules buttons animate together with anchored right edges ($size)',
+      (tester) async {
+        tester.view.physicalSize = size;
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        for (var i = 0; i < 20; i++) {
+          await repository.addApp(
+            ManagedApp(
+              id: 'app_$i',
+              packageName: 'com.app$i',
+              displayName: 'App $i',
+              createdAt: DateTime(2026),
+              updatedAt: DateTime(2026),
+            ),
+          );
+        }
+        await tester.pumpWidget(
+          wrapWithTheme(DashboardScreen(repository: repository)),
+        );
+        await flushFontsAndSettle(tester);
+        final add = find.byKey(const ValueKey('rules-add-app-fab'));
+        final apply = find.byKey(const ValueKey('rules-apply-fab'));
+        final initialAdd = tester.getRect(add);
+        final initialApply = tester.getRect(apply);
+        final scroll = find.byType(Scrollable).first;
+
+        await tester.drag(scroll, const Offset(0, -180));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 100));
+        final midAdd = tester.getRect(add);
+        final midApply = tester.getRect(apply);
+        expect(midAdd.width, inExclusiveRange(60, initialAdd.width));
+        expect(midApply.width, inExclusiveRange(60, initialApply.width));
+        expect(midAdd.right, closeTo(initialAdd.right, 0.01));
+        expect(midApply.right, closeTo(initialApply.right, 0.01));
+        expect(
+          (midAdd.width - 60) / (initialAdd.width - 60),
+          closeTo((midApply.width - 60) / (initialApply.width - 60), 0.001),
+        );
+        await tester.pumpAndSettle();
+        expect(tester.getSize(add).width, closeTo(60, 0.01));
+        expect(tester.getSize(apply).width, closeTo(60, 0.01));
+
+        await tester.drag(scroll, const Offset(0, 100));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(
+          tester.getSize(add).width,
+          inExclusiveRange(60, initialAdd.width),
+        );
+        await tester.drag(scroll, const Offset(0, -60));
+        await tester.pumpAndSettle();
+        expect(tester.getSize(add).width, closeTo(60, 0.01));
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'Add Apps icons update without rebuilding rows or shifting the list ($size)',
+      (tester) async {
+        tester.view.physicalSize = size;
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        final icon = base64Decode(
+          'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGMAAQAABQABDQottAAAAABJRU5ErkJggg==',
+        );
+        mockPlatform.installedApps = [
+          for (var i = 0; i < 100; i++)
+            DiscoveredAppInfo(
+              packageName: 'com.app$i',
+              displayName: 'App $i',
+              iconBytes: icon,
+            ),
+        ];
+        mockPlatform.iconsGate = Completer<void>();
+        await tester.pumpWidget(
+          wrapWithTheme(AddAppsScreen(repository: repository)),
+        );
+        await flushFontsAndSettle(tester);
+
+        final add = find.byKey(const ValueKey('add-app-com.app0'));
+        final buttonBefore = tester.widget(add);
+        final rectBefore = tester.getRect(add);
+        final position = tester
+            .state<ScrollableState>(find.byType(Scrollable).last)
+            .position;
+        final offsetBefore = position.pixels;
+        mockPlatform.iconsGate!.complete();
+        await flushFontsAndSettle(tester);
+        expect(
+          identical(tester.widget(add), buttonBefore),
+          isTrue,
+          reason: 'icon arrivals must not rebuild the page or app rows',
+        );
+        expect(tester.getRect(add), rectBefore);
+        expect(position.pixels, offsetBefore);
+        expect(
+          find.descendant(
+            of: find.byKey(const ValueKey('app-icon-com.app0')),
+            matching: find.byType(Image),
+          ),
+          findsOneWidget,
+        );
+        expect(mockPlatform.iconBatches, isNotEmpty);
+        expect(mockPlatform.iconBatches.every((b) => b.length <= 8), isTrue);
+        expect(
+          mockPlatform.iconBatches.expand((b) => b).toSet().length,
+          lessThan(mockPlatform.installedApps.length),
+          reason: 'prefetch remains viewport-bounded, not all apps up front',
+        );
+        final requests = mockPlatform.iconRequests;
+        await InstalledAppsCache.instance.loadIcons(
+          mockPlatform.iconBatches.expand((b) => b),
+        );
+        expect(
+          mockPlatform.iconRequests,
+          requests,
+          reason: 'loaded icons stay cached',
+        );
+
+        final list = find.byType(Scrollable).last;
+        await tester.fling(list, const Offset(0, -350), 1500);
+        await flushFontsAndSettle(tester);
+        await tester.enterText(find.byType(TextField), 'App 99');
+        await flushFontsAndSettle(tester);
+        expect(find.byKey(const ValueKey('add-app-com.app99')), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
+  testWidgets('Rules buttons respect reduced motion', (tester) async {
+    for (var i = 0; i < 20; i++) {
+      await repository.addApp(
+        ManagedApp(
           id: 'app_$i',
           packageName: 'com.app$i',
           displayName: 'App $i',
           createdAt: DateTime(2026),
           updatedAt: DateTime(2026),
-        ));
-      }
-      await tester.pumpWidget(wrapWithTheme(DashboardScreen(repository: repository)));
-      await flushFontsAndSettle(tester);
-      final add = find.byKey(const ValueKey('rules-add-app-fab'));
-      final apply = find.byKey(const ValueKey('rules-apply-fab'));
-      final initialAdd = tester.getRect(add);
-      final initialApply = tester.getRect(apply);
-      final scroll = find.byType(Scrollable).first;
-
-      await tester.drag(scroll, const Offset(0, -180));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 100));
-      final midAdd = tester.getRect(add);
-      final midApply = tester.getRect(apply);
-      expect(midAdd.width, inExclusiveRange(60, initialAdd.width));
-      expect(midApply.width, inExclusiveRange(60, initialApply.width));
-      expect(midAdd.right, closeTo(initialAdd.right, 0.01));
-      expect(midApply.right, closeTo(initialApply.right, 0.01));
-      expect(
-        (midAdd.width - 60) / (initialAdd.width - 60),
-        closeTo((midApply.width - 60) / (initialApply.width - 60), 0.001),
-      );
-      await tester.pumpAndSettle();
-      expect(tester.getSize(add).width, closeTo(60, 0.01));
-      expect(tester.getSize(apply).width, closeTo(60, 0.01));
-
-      await tester.drag(scroll, const Offset(0, 100));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 100));
-      expect(tester.getSize(add).width, inExclusiveRange(60, initialAdd.width));
-      await tester.drag(scroll, const Offset(0, -60));
-      await tester.pumpAndSettle();
-      expect(tester.getSize(add).width, closeTo(60, 0.01));
-      expect(tester.takeException(), isNull);
-    });
-
-    testWidgets('Add Apps icons update without rebuilding rows or shifting the list ($size)', (tester) async {
-      tester.view.physicalSize = size;
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
-      final icon = base64Decode(
-        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGMAAQAABQABDQottAAAAABJRU5ErkJggg==',
-      );
-      mockPlatform.installedApps = [
-        for (var i = 0; i < 100; i++)
-          DiscoveredAppInfo(
-            packageName: 'com.app$i',
-            displayName: 'App $i',
-            iconBytes: icon,
-          ),
-      ];
-      mockPlatform.iconsGate = Completer<void>();
-      await tester.pumpWidget(wrapWithTheme(AddAppsScreen(repository: repository)));
-      await flushFontsAndSettle(tester);
-
-      final add = find.byKey(const ValueKey('add-app-com.app0'));
-      final buttonBefore = tester.widget(add);
-      final rectBefore = tester.getRect(add);
-      final position = tester.state<ScrollableState>(find.byType(Scrollable).last).position;
-      final offsetBefore = position.pixels;
-      mockPlatform.iconsGate!.complete();
-      await flushFontsAndSettle(tester);
-      expect(identical(tester.widget(add), buttonBefore), isTrue,
-          reason: 'icon arrivals must not rebuild the page or app rows');
-      expect(tester.getRect(add), rectBefore);
-      expect(position.pixels, offsetBefore);
-      expect(
-        find.descendant(
-          of: find.byKey(const ValueKey('app-icon-com.app0')),
-          matching: find.byType(Image),
         ),
-        findsOneWidget,
       );
-      expect(mockPlatform.iconBatches, isNotEmpty);
-      expect(mockPlatform.iconBatches.every((b) => b.length <= 8), isTrue);
-      expect(mockPlatform.iconBatches.expand((b) => b).toSet().length,
-          lessThan(mockPlatform.installedApps.length),
-          reason: 'prefetch remains viewport-bounded, not all apps up front');
-      final requests = mockPlatform.iconRequests;
-      await InstalledAppsCache.instance.loadIcons(mockPlatform.iconBatches.expand((b) => b));
-      expect(mockPlatform.iconRequests, requests, reason: 'loaded icons stay cached');
-
-      final list = find.byType(Scrollable).last;
-      await tester.fling(list, const Offset(0, -350), 1500);
-      await flushFontsAndSettle(tester);
-      await tester.enterText(find.byType(TextField), 'App 99');
-      await flushFontsAndSettle(tester);
-      expect(find.byKey(const ValueKey('add-app-com.app99')), findsOneWidget);
-      expect(tester.takeException(), isNull);
-    });
-  }
-
-  testWidgets('Rules buttons respect reduced motion', (tester) async {
-    for (var i = 0; i < 20; i++) {
-      await repository.addApp(ManagedApp(
-        id: 'app_$i',
-        packageName: 'com.app$i',
-        displayName: 'App $i',
-        createdAt: DateTime(2026),
-        updatedAt: DateTime(2026),
-      ));
     }
-    await tester.pumpWidget(MaterialApp(
-      theme: AppTheme.darkTheme,
-      builder: (context, child) => MediaQuery(
-        data: MediaQuery.of(context).copyWith(disableAnimations: true),
-        child: child!,
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.darkTheme,
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(disableAnimations: true),
+          child: child!,
+        ),
+        home: DashboardScreen(repository: repository),
       ),
-      home: DashboardScreen(repository: repository),
-    ));
+    );
     await flushFontsAndSettle(tester);
     await tester.drag(find.byType(Scrollable).first, const Offset(0, -180));
     await tester.pump();
-    expect(tester.getSize(find.byKey(const ValueKey('rules-add-app-fab'))).width,
-        closeTo(60, 0.01));
-    expect(tester.getSize(find.byKey(const ValueKey('rules-apply-fab'))).width,
-        closeTo(60, 0.01));
+    expect(
+      tester.getSize(find.byKey(const ValueKey('rules-add-app-fab'))).width,
+      closeTo(60, 0.01),
+    );
+    expect(
+      tester.getSize(find.byKey(const ValueKey('rules-apply-fab'))).width,
+      closeTo(60, 0.01),
+    );
   });
 
   test('InstalledAppsCache fetches icons once and flags uninstalled apps only after loading', () async {
     final cache = InstalledAppsCache.instance;
     mockPlatform.installedApps = [
       DiscoveredAppInfo(
-          packageName: 'com.example.one',
-          displayName: 'One App',
-          iconBytes: Uint8List.fromList([1, 2, 3])),
+        packageName: 'com.example.one',
+        displayName: 'One App',
+        iconBytes: Uint8List.fromList([1, 2, 3]),
+      ),
     ];
     mockPlatform.uninstalledPackages = {'com.example.gone'};
 
@@ -2140,7 +4152,9 @@ void main() {
     expect(cache.isUninstalled('com.example.gone'), isTrue);
   });
 
-  testWidgets('Rules page greys out uninstalled apps but keeps the rule', (WidgetTester tester) async {
+  testWidgets('Rules page greys out uninstalled apps but keeps the rule', (
+    WidgetTester tester,
+  ) async {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(() {
@@ -2148,21 +4162,26 @@ void main() {
       tester.view.resetDevicePixelRatio();
     });
     final now = DateTime.now();
-    await repository.addApp(ManagedApp(
-      id: 'com.example.gone',
-      packageName: 'com.example.gone',
-      displayName: 'Gone App',
-      createdAt: now,
-      updatedAt: now,
-    ));
+    await repository.addApp(
+      ManagedApp(
+        id: 'com.example.gone',
+        packageName: 'com.example.gone',
+        displayName: 'Gone App',
+        createdAt: now,
+        updatedAt: now,
+      ),
+    );
     mockPlatform.uninstalledPackages = {'com.example.gone'};
 
-    await tester.pumpWidget(wrapWithTheme(DashboardScreen(repository: repository)));
+    await tester.pumpWidget(
+      wrapWithTheme(DashboardScreen(repository: repository)),
+    );
     await flushFontsAndSettle(tester);
     expect(find.text('UNINSTALLED'), findsNothing);
 
-    await tester.runAsync(() =>
-        InstalledAppsCache.instance.checkInstalled(['com.example.gone']));
+    await tester.runAsync(
+      () => InstalledAppsCache.instance.checkInstalled(['com.example.gone']),
+    );
     await tester.pump();
     expect(find.text('UNINSTALLED'), findsOneWidget);
 
@@ -2175,40 +4194,63 @@ void main() {
     expect(find.byType(AppDetailsScreen), findsOneWidget);
   });
 
-  testWidgets('AddAppsScreen reuses the shared app list and refreshes only changed packages', (WidgetTester tester) async {
-    mockPlatform.installedApps = [
-      DiscoveredAppInfo(packageName: 'com.example.one', displayName: 'One App'),
-    ];
-    Future<void> open() async {
-      await tester.pumpWidget(MaterialApp(
-        theme: AppTheme.lightTheme,
-        home: AddAppsScreen(key: UniqueKey(), repository: repository),
-      ));
-    }
+  testWidgets(
+    'AddAppsScreen reuses the shared app list and refreshes only changed packages',
+    (WidgetTester tester) async {
+      mockPlatform.installedApps = [
+        DiscoveredAppInfo(
+          packageName: 'com.example.one',
+          displayName: 'One App',
+        ),
+      ];
+      Future<void> open() async {
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AppTheme.lightTheme,
+            home: AddAppsScreen(key: UniqueKey(), repository: repository),
+          ),
+        );
+      }
 
-    await open();
-    await flushFontsAndSettle(tester);
-    expect(find.byKey(const ValueKey('add-app-com.example.one')), findsOneWidget);
+      await open();
+      await flushFontsAndSettle(tester);
+      expect(
+        find.byKey(const ValueKey('add-app-com.example.one')),
+        findsOneWidget,
+      );
 
-    mockPlatform.installedApps = [
-      ...mockPlatform.installedApps,
-      DiscoveredAppInfo(packageName: 'com.example.two', displayName: 'Two App'),
-    ];
-    mockPlatform.installedAppsGate = Completer<void>();
-    await open();
-    await tester.pump();
-    expect(find.byType(CircularProgressIndicator), findsNothing);
-    expect(find.byKey(const ValueKey('add-app-com.example.one')), findsOneWidget);
-    expect(find.byKey(const ValueKey('add-app-com.example.two')), findsNothing);
+      mockPlatform.installedApps = [
+        ...mockPlatform.installedApps,
+        DiscoveredAppInfo(
+          packageName: 'com.example.two',
+          displayName: 'Two App',
+        ),
+      ];
+      mockPlatform.installedAppsGate = Completer<void>();
+      await open();
+      await tester.pump();
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      expect(
+        find.byKey(const ValueKey('add-app-com.example.one')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('add-app-com.example.two')),
+        findsNothing,
+      );
 
-    mockPlatform.installedAppsGate!.complete();
-    mockPlatform.changeSequence = 1;
-    mockPlatform.changedPackages = ['com.example.two'];
-    InstalledAppsCache.instance.refreshChanges();
-    await tester.pump();
-    await flushFontsAndSettle(tester);
-    expect(find.byKey(const ValueKey('add-app-com.example.two')), findsOneWidget);
-  });
+      mockPlatform.installedAppsGate!.complete();
+      mockPlatform.changeSequence = 1;
+      mockPlatform.changedPackages = ['com.example.two'];
+      InstalledAppsCache.instance.refreshChanges();
+      await tester.pump();
+      await flushFontsAndSettle(tester);
+      expect(
+        find.byKey(const ValueKey('add-app-com.example.two')),
+        findsOneWidget,
+      );
+    },
+  );
 
   for (final scenario in [
     (name: 'light phone', size: const Size(390, 844), mode: ThemeMode.light),
@@ -2216,211 +4258,241 @@ void main() {
     (name: 'light tablet', size: const Size(1024, 1300), mode: ThemeMode.light),
     (name: 'dark tablet', size: const Size(1024, 1300), mode: ThemeMode.dark),
   ]) {
-    testWidgets('Schedule editor aligns rule name and keeps Save visible (${scenario.name})', (WidgetTester tester) async {
-      tester.view.physicalSize = scenario.size;
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(() {
-        tester.view.resetPhysicalSize();
-        tester.view.resetDevicePixelRatio();
-        tester.view.resetViewInsets();
-      });
+    testWidgets(
+      'Schedule editor aligns rule name and keeps Save visible (${scenario.name})',
+      (WidgetTester tester) async {
+        tester.view.physicalSize = scenario.size;
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+          tester.view.resetViewInsets();
+        });
 
-      await tester.pumpWidget(MaterialApp(
-        theme: AppTheme.lightTheme,
-        darkTheme: AppTheme.darkTheme,
-        themeMode: scenario.mode,
-        home: ScheduleEditorScreen(repository: repository),
-      ));
-      await flushFontsAndSettle(tester);
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AppTheme.lightTheme,
+            darkTheme: AppTheme.darkTheme,
+            themeMode: scenario.mode,
+            home: ScheduleEditorScreen(repository: repository),
+          ),
+        );
+        await flushFontsAndSettle(tester);
 
-      final button = find.byKey(const ValueKey('schedule-save-fab'));
-      expect(button.hitTestable(), findsOneWidget);
-      final initialButton = tester.getRect(button);
-      expect(find.byIcon(Icons.arrow_back_rounded), findsNothing);
-      final dropdown = find.byKey(const ValueKey('template-dropdown'));
-      final dropdownRect = tester.getRect(dropdown);
-      await tester.tap(dropdown);
-      await flushFontsAndSettle(tester);
-      final menuItem = find.byType(MenuItemButton).first;
-      final menuPanel = find.ancestor(of: menuItem, matching: find.byType(Material)).first;
-      final menuRect = tester.getRect(menuPanel);
-      expect(menuRect.top, greaterThanOrEqualTo(dropdownRect.bottom));
-      expect(menuRect.top - dropdownRect.bottom, lessThan(12));
-      expect((menuRect.left - dropdownRect.left).abs(), lessThan(1));
-      expect((menuRect.width - dropdownRect.width).abs(), lessThan(1));
-      await tester.tapAt(const Offset(5, 5));
-      await flushFontsAndSettle(tester);
+        final button = find.byKey(const ValueKey('schedule-save-fab'));
+        expect(button.hitTestable(), findsOneWidget);
+        final initialButton = tester.getRect(button);
+        expect(find.byIcon(Icons.arrow_back_rounded), findsNothing);
+        final dropdown = find.byKey(const ValueKey('template-dropdown'));
+        final dropdownRect = tester.getRect(dropdown);
+        await tester.tap(dropdown);
+        await flushFontsAndSettle(tester);
+        final menuItem = find.byType(MenuItemButton).first;
+        final menuPanel = find
+            .ancestor(of: menuItem, matching: find.byType(Material))
+            .first;
+        final menuRect = tester.getRect(menuPanel);
+        expect(menuRect.top, greaterThanOrEqualTo(dropdownRect.bottom));
+        expect(menuRect.top - dropdownRect.bottom, lessThan(12));
+        expect((menuRect.left - dropdownRect.left).abs(), lessThan(1));
+        expect((menuRect.width - dropdownRect.width).abs(), lessThan(1));
+        await tester.tapAt(const Offset(5, 5));
+        await flushFontsAndSettle(tester);
 
-      await tester.enterText(find.byType(TextField), 'Work Focus Hours');
-      await tester.pump();
+        await tester.enterText(find.byType(TextField), 'Work Focus Hours');
+        await tester.pump();
 
-      final textCenter = tester.getCenter(find.text('Work Focus Hours'));
-      final iconCenter = tester.getCenter(find.byIcon(Icons.edit_note_rounded));
-      expect((textCenter.dy - iconCenter.dy).abs(), lessThan(1.5));
+        final textCenter = tester.getCenter(find.text('Work Focus Hours'));
+        final iconCenter = tester.getCenter(
+          find.byIcon(Icons.edit_note_rounded),
+        );
+        expect((textCenter.dy - iconCenter.dy).abs(), lessThan(1.5));
 
-      final position = tester.state<ScrollableState>(
-        find.byType(Scrollable).first,
-      ).position;
-      position.jumpTo(position.maxScrollExtent);
-      await flushFontsAndSettle(tester);
-      expect(tester.getRect(button), initialButton);
-      expect(button.hitTestable(), findsOneWidget);
-      expect(tester.getBottomLeft(find.text('M')).dy,
-          lessThan(tester.getTopLeft(button).dy));
+        final position = tester
+            .state<ScrollableState>(find.byType(Scrollable).first)
+            .position;
+        position.jumpTo(position.maxScrollExtent);
+        await flushFontsAndSettle(tester);
+        expect(tester.getRect(button), initialButton);
+        expect(button.hitTestable(), findsOneWidget);
+        expect(
+          tester.getBottomLeft(find.text('M')).dy,
+          lessThan(tester.getTopLeft(button).dy),
+        );
 
-      tester.view.viewInsets = const FakeViewPadding(bottom: 300);
-      await tester.pumpAndSettle();
-      expect(button.hitTestable(), findsOneWidget);
-      expect(tester.getBottomLeft(button).dy,
-          lessThanOrEqualTo(scenario.size.height - 300));
-      expect(tester.takeException(), isNull);
-    });
+        tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+        await tester.pumpAndSettle();
+        expect(button.hitTestable(), findsOneWidget);
+        expect(
+          tester.getBottomLeft(button).dy,
+          lessThanOrEqualTo(scenario.size.height - 300),
+        );
+        expect(tester.takeException(), isNull);
+      },
+    );
   }
-
 
   for (final size in [const Size(390, 844), const Size(1024, 900)]) {
     for (final updating in [false, true]) {
-      testWidgets('Floating Save ${updating ? 'updates' : 'creates'} app schedule ($size)', (tester) async {
+      testWidgets(
+        'Floating Save ${updating ? 'updates' : 'creates'} app schedule ($size)',
+        (tester) async {
+          tester.view.physicalSize = size;
+          tester.view.devicePixelRatio = 1;
+          addTearDown(tester.view.resetPhysicalSize);
+          addTearDown(tester.view.resetDevicePixelRatio);
+          final app = ManagedApp(
+            id: 'editor_app',
+            packageName: 'com.editor',
+            displayName: 'Editor App',
+            createdAt: DateTime(2026),
+            updatedAt: DateTime(2026),
+          );
+          await repository.addApp(app);
+          final original = ScheduleRule(
+            id: 'original',
+            appId: app.id,
+            name: 'Evening',
+            enabled: false,
+            mode: ScheduleMode.allowDuring,
+            startTime: const TimeOfDayValue(hour: 19, minute: 0),
+            endTime: const TimeOfDayValue(hour: 21, minute: 0),
+            daysOfWeek: {6, 7},
+            allowVipContacts: false,
+            createdAt: DateTime(2026),
+            updatedAt: DateTime(2026),
+          );
+          if (updating) {
+            await repository.saveRule(original, autoSaveTemplate: false);
+          }
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: AppTheme.darkTheme,
+              home: Builder(
+                builder: (context) => Scaffold(
+                  body: TextButton(
+                    onPressed: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => ScheduleEditorScreen(
+                          repository: repository,
+                          targetApp: app,
+                          existingRule: updating ? original : null,
+                        ),
+                      ),
+                    ),
+                    child: const Text('Open editor'),
+                  ),
+                ),
+              ),
+            ),
+          );
+          await tester.tap(find.text('Open editor'));
+          await flushFontsAndSettle(tester);
+          final save = find.byKey(const ValueKey('schedule-save-fab'));
+          expect(save.hitTestable(), findsOneWidget);
+          expect(find.text('Urgent Call Escalation'), findsNothing);
+          await tester.enterText(find.byType(TextField), 'Updated name');
+          await tester.tap(save);
+          await pumpFor(tester, const Duration(milliseconds: 600));
+
+          expect(find.byType(ScheduleEditorScreen), findsNothing);
+          final saved = repository.getRulesForApp(app.id).single;
+          expect(saved.name, 'Updated name');
+          if (updating) {
+            expect(saved.id, original.id);
+            expect(saved.enabled, isFalse);
+            expect(saved.mode, original.mode);
+            expect(saved.daysOfWeek, original.daysOfWeek);
+            expect(saved.startTime, original.startTime);
+            expect(saved.endTime, original.endTime);
+            expect(saved.allowVipContacts, isFalse);
+            expect(saved.createdAt, original.createdAt);
+          } else {
+            expect(saved.mode, ScheduleMode.blockDuring);
+            expect(saved.daysOfWeek, {1, 2, 3, 4, 5});
+            expect(saved.enabled, isTrue);
+          }
+          await pumpFor(tester, const Duration(seconds: 5));
+        },
+      );
+    }
+
+    testWidgets(
+      'Floating Done stays visible and returns without removing app changes ($size)',
+      (tester) async {
         tester.view.physicalSize = size;
         tester.view.devicePixelRatio = 1;
         addTearDown(tester.view.resetPhysicalSize);
         addTearDown(tester.view.resetDevicePixelRatio);
         final app = ManagedApp(
-          id: 'editor_app',
-          packageName: 'com.editor',
-          displayName: 'Editor App',
+          id: 'details_app',
+          packageName: 'com.details',
+          displayName: 'Details App',
           createdAt: DateTime(2026),
           updatedAt: DateTime(2026),
         );
         await repository.addApp(app);
-        final original = ScheduleRule(
-          id: 'original',
-          appId: app.id,
-          name: 'Evening',
-          enabled: false,
-          mode: ScheduleMode.allowDuring,
-          startTime: const TimeOfDayValue(hour: 19, minute: 0),
-          endTime: const TimeOfDayValue(hour: 21, minute: 0),
-          daysOfWeek: {6, 7},
-          allowVipContacts: false,
-          createdAt: DateTime(2026),
-          updatedAt: DateTime(2026),
-        );
-        if (updating) {
-          await repository.saveRule(original, autoSaveTemplate: false);
+        for (var i = 0; i < 12; i++) {
+          await repository.saveRule(
+            ScheduleRule(
+              id: 'details_rule_$i',
+              appId: app.id,
+              name: 'Rule $i',
+              mode: ScheduleMode.blockDuring,
+              startTime: const TimeOfDayValue(hour: 9, minute: 0),
+              endTime: const TimeOfDayValue(hour: 17, minute: 0),
+              daysOfWeek: {1},
+              createdAt: DateTime(2026),
+              updatedAt: DateTime(2026),
+            ),
+            autoSaveTemplate: false,
+          );
         }
-        await tester.pumpWidget(MaterialApp(
-          theme: AppTheme.darkTheme,
-          home: Builder(
-            builder: (context) => Scaffold(
-              body: TextButton(
-                onPressed: () => Navigator.of(context).push(
-                  MaterialPageRoute<void>(
-                    builder: (_) => ScheduleEditorScreen(
-                      repository: repository,
-                      targetApp: app,
-                      existingRule: updating ? original : null,
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AppTheme.darkTheme,
+            home: Builder(
+              builder: (context) => Scaffold(
+                body: TextButton(
+                  onPressed: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) =>
+                          AppDetailsScreen(repository: repository, app: app),
                     ),
                   ),
+                  child: const Text('Open details'),
                 ),
-                child: const Text('Open editor'),
               ),
             ),
           ),
-        ));
-        await tester.tap(find.text('Open editor'));
+        );
+        await tester.tap(find.text('Open details'));
         await flushFontsAndSettle(tester);
-        final save = find.byKey(const ValueKey('schedule-save-fab'));
-        expect(save.hitTestable(), findsOneWidget);
-        expect(find.text('Urgent Call Escalation'), findsNothing);
-        await tester.enterText(find.byType(TextField), 'Updated name');
-        await tester.tap(save);
-        await pumpFor(tester, const Duration(milliseconds: 600));
+        final done = find.byKey(const ValueKey('app-details-done-fab'));
+        expect(done.hitTestable(), findsOneWidget);
+        final rect = tester.getRect(done);
+        await tester.tap(find.byType(StitchSwitch).first);
+        await tester.pumpAndSettle();
+        expect(repository.managedApps.single.enabled, isFalse);
 
-        expect(find.byType(ScheduleEditorScreen), findsNothing);
-        final saved = repository.getRulesForApp(app.id).single;
-        expect(saved.name, 'Updated name');
-        if (updating) {
-          expect(saved.id, original.id);
-          expect(saved.enabled, isFalse);
-          expect(saved.mode, original.mode);
-          expect(saved.daysOfWeek, original.daysOfWeek);
-          expect(saved.startTime, original.startTime);
-          expect(saved.endTime, original.endTime);
-          expect(saved.allowVipContacts, isFalse);
-          expect(saved.createdAt, original.createdAt);
-        } else {
-          expect(saved.mode, ScheduleMode.blockDuring);
-          expect(saved.daysOfWeek, {1, 2, 3, 4, 5});
-          expect(saved.enabled, isTrue);
-        }
-        await pumpFor(tester, const Duration(seconds: 5));
-      });
-    }
-
-    testWidgets('Floating Done stays visible and returns without removing app changes ($size)', (tester) async {
-      tester.view.physicalSize = size;
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
-      final app = ManagedApp(
-        id: 'details_app',
-        packageName: 'com.details',
-        displayName: 'Details App',
-        createdAt: DateTime(2026),
-        updatedAt: DateTime(2026),
-      );
-      await repository.addApp(app);
-      for (var i = 0; i < 12; i++) {
-        await repository.saveRule(ScheduleRule(
-          id: 'details_rule_$i',
-          appId: app.id,
-          name: 'Rule $i',
-          mode: ScheduleMode.blockDuring,
-          startTime: const TimeOfDayValue(hour: 9, minute: 0),
-          endTime: const TimeOfDayValue(hour: 17, minute: 0),
-          daysOfWeek: {1},
-          createdAt: DateTime(2026),
-          updatedAt: DateTime(2026),
-        ), autoSaveTemplate: false);
-      }
-      await tester.pumpWidget(MaterialApp(
-        theme: AppTheme.darkTheme,
-        home: Builder(
-          builder: (context) => Scaffold(
-            body: TextButton(
-              onPressed: () => Navigator.of(context).push(
-                MaterialPageRoute<void>(
-                  builder: (_) => AppDetailsScreen(repository: repository, app: app),
-                ),
-              ),
-              child: const Text('Open details'),
-            ),
-          ),
-        ),
-      ));
-      await tester.tap(find.text('Open details'));
-      await flushFontsAndSettle(tester);
-      final done = find.byKey(const ValueKey('app-details-done-fab'));
-      expect(done.hitTestable(), findsOneWidget);
-      final rect = tester.getRect(done);
-      await tester.tap(find.byType(StitchSwitch).first);
-      await tester.pumpAndSettle();
-      expect(repository.managedApps.single.enabled, isFalse);
-
-      final position = tester.state<ScrollableState>(find.byType(Scrollable).first).position;
-      position.jumpTo(position.maxScrollExtent);
-      await tester.pumpAndSettle();
-      expect(tester.getRect(done), rect);
-      expect(tester.getBottomLeft(find.text('Remove from Rules Page')).dy,
-          lessThan(rect.top));
-      await tester.tap(done);
-      await flushFontsAndSettle(tester);
-      expect(find.byType(AppDetailsScreen), findsNothing);
-      expect(find.text('Open details'), findsOneWidget);
-      expect(repository.managedApps.single.enabled, isFalse);
-      expect(repository.getRulesForApp(app.id), hasLength(12));
-    });
+        final position = tester
+            .state<ScrollableState>(find.byType(Scrollable).first)
+            .position;
+        position.jumpTo(position.maxScrollExtent);
+        await tester.pumpAndSettle();
+        expect(tester.getRect(done), rect);
+        expect(
+          tester.getBottomLeft(find.text('Remove from Rules Page')).dy,
+          lessThan(rect.top),
+        );
+        await tester.tap(done);
+        await flushFontsAndSettle(tester);
+        expect(find.byType(AppDetailsScreen), findsNothing);
+        expect(find.text('Open details'), findsOneWidget);
+        expect(repository.managedApps.single.enabled, isFalse);
+        expect(repository.getRulesForApp(app.id), hasLength(12));
+      },
+    );
   }
 
   for (final scenario in [
@@ -2429,191 +4501,1233 @@ void main() {
     (name: 'light tablet', size: const Size(1024, 2600), mode: ThemeMode.light),
     (name: 'dark tablet', size: const Size(1024, 2600), mode: ThemeMode.dark),
   ]) {
-    testWidgets('Settings Saved Rules can edit and delete templates (${scenario.name})', (WidgetTester tester) async {
-      tester.view.physicalSize = scenario.size;
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(() {
-        tester.view.resetPhysicalSize();
-        tester.view.resetDevicePixelRatio();
-      });
+    testWidgets(
+      'Settings Saved Rules can edit and delete templates (${scenario.name})',
+      (WidgetTester tester) async {
+        tester.view.physicalSize = scenario.size;
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
 
-      await repository.saveRuleTemplate(RuleTemplate(
-        id: 'template_wrong',
-        name: 'Wrong Rule',
-        mode: ScheduleMode.blockDuring,
-        startTime: const TimeOfDayValue(hour: 22, minute: 0),
-        endTime: const TimeOfDayValue(hour: 23, minute: 0),
-        daysOfWeek: const {6, 7},
-        allowVipContacts: false,
-        createdAt: DateTime.now(),
-      ));
+        await repository.saveRuleTemplate(
+          RuleTemplate(
+            id: 'template_wrong',
+            name: 'Wrong Rule',
+            mode: ScheduleMode.blockDuring,
+            startTime: const TimeOfDayValue(hour: 22, minute: 0),
+            endTime: const TimeOfDayValue(hour: 23, minute: 0),
+            daysOfWeek: const {6, 7},
+            allowVipContacts: false,
+            createdAt: DateTime.now(),
+          ),
+        );
 
-      await tester.pumpWidget(MaterialApp(
-        theme: AppTheme.lightTheme,
-        darkTheme: AppTheme.darkTheme,
-        themeMode: scenario.mode,
-        home: SettingsScreen(repository: repository),
-      ));
-      await flushFontsAndSettle(tester);
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AppTheme.lightTheme,
+            darkTheme: AppTheme.darkTheme,
+            themeMode: scenario.mode,
+            home: SettingsScreen(repository: repository),
+          ),
+        );
+        await flushFontsAndSettle(tester);
 
-      expect(find.text('SAVED RULES'), findsOneWidget);
-      final defaultTile = find.byKey(const ValueKey('saved-rule-template_work_focus'));
-      final wrongTile = find.byKey(const ValueKey('saved-rule-template_wrong'));
-      expect(find.descendant(of: defaultTile, matching: find.text('DEFAULT')), findsOneWidget);
-      expect(find.descendant(of: defaultTile, matching: find.text('Focus Hours')), findsOneWidget);
-      expect(find.descendant(of: defaultTile, matching: find.byTooltip('Delete')), findsNothing);
-      expect(find.descendant(of: defaultTile, matching: find.byTooltip('Edit')), findsNothing);
+        expect(find.text('SAVED RULES'), findsOneWidget);
+        final defaultTile = find.byKey(
+          const ValueKey('saved-rule-template_work_focus'),
+        );
+        final wrongTile = find.byKey(
+          const ValueKey('saved-rule-template_wrong'),
+        );
+        expect(
+          find.descendant(of: defaultTile, matching: find.text('DEFAULT')),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(of: defaultTile, matching: find.text('Focus Hours')),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(of: defaultTile, matching: find.byTooltip('Delete')),
+          findsNothing,
+        );
+        expect(
+          find.descendant(of: defaultTile, matching: find.byTooltip('Edit')),
+          findsNothing,
+        );
 
-      await tester.tap(find.descendant(of: wrongTile, matching: find.byTooltip('Edit')));
-      await flushFontsAndSettle(tester);
-      expect(find.text('Edit Saved Rule'), findsOneWidget);
-      expect(find.text('QUICK LOAD TEMPLATE / SAVED RULE'), findsNothing);
-      expect(find.text('RULE NAME'), findsOneWidget);
-      expect(find.text('Apps already using this rule keep their current schedule.'), findsOneWidget);
-      await tester.enterText(find.byType(TextField), 'Late Weekend');
-      final everyday = find.text('Everyday');
-      await tester.scrollUntilVisible(everyday, 200, scrollable: find.byType(Scrollable).first);
-      await tester.tap(everyday);
-      await tester.pump();
-      final save = find.byKey(const ValueKey('schedule-save-fab'));
-      await tester.tap(save);
-      await flushFontsAndSettle(tester);
-      expect(find.text('Edit Saved Rule'), findsNothing);
-      expect(find.text('Late Weekend'), findsOneWidget);
-      final edited = repository.ruleTemplates.firstWhere((t) => t.id == 'template_wrong');
-      expect(edited.name, 'Late Weekend');
-      expect(edited.daysOfWeek, {1, 2, 3, 4, 5, 6, 7});
-      expect(edited.allowVipContacts, isFalse);
+        await tester.tap(
+          find.descendant(of: wrongTile, matching: find.byTooltip('Edit')),
+        );
+        await flushFontsAndSettle(tester);
+        expect(find.text('Edit Saved Rule'), findsOneWidget);
+        expect(find.text('QUICK LOAD TEMPLATE / SAVED RULE'), findsNothing);
+        expect(find.text('RULE NAME'), findsOneWidget);
+        expect(
+          find.text(
+            'Apps already using this rule keep their current schedule.',
+          ),
+          findsOneWidget,
+        );
+        await tester.enterText(find.byType(TextField), 'Late Weekend');
+        final everyday = find.text('Everyday');
+        await tester.scrollUntilVisible(
+          everyday,
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.tap(everyday);
+        await tester.pump();
+        final save = find.byKey(const ValueKey('schedule-save-fab'));
+        await tester.tap(save);
+        await flushFontsAndSettle(tester);
+        expect(find.text('Edit Saved Rule'), findsNothing);
+        expect(find.text('Late Weekend'), findsOneWidget);
+        final edited = repository.ruleTemplates.firstWhere(
+          (t) => t.id == 'template_wrong',
+        );
+        expect(edited.name, 'Late Weekend');
+        expect(edited.daysOfWeek, {1, 2, 3, 4, 5, 6, 7});
+        expect(edited.allowVipContacts, isFalse);
 
-      await tester.tap(find.descendant(of: wrongTile, matching: find.byTooltip('Delete')));
-      await flushFontsAndSettle(tester);
-      await tester.tap(find.widgetWithText(ElevatedButton, 'Delete'));
-      await flushFontsAndSettle(tester);
-      expect(wrongTile, findsNothing);
-      expect(repository.ruleTemplates.any((t) => t.id == 'template_wrong'), isFalse);
-    });
+        await tester.tap(
+          find.descendant(of: wrongTile, matching: find.byTooltip('Delete')),
+        );
+        await flushFontsAndSettle(tester);
+        await tester.tap(find.widgetWithText(FilledButton, 'Delete'));
+        await flushFontsAndSettle(tester);
+        expect(wrongTile, findsNothing);
+        expect(
+          repository.ruleTemplates.any((t) => t.id == 'template_wrong'),
+          isFalse,
+        );
+      },
+    );
   }
 
-
-  for (final scenario in [
-    (name: 'light phone', size: const Size(390, 844), mode: ThemeMode.light),
-    (name: 'dark tablet', size: const Size(1024, 1300), mode: ThemeMode.dark),
-  ]) {
-    testWidgets('Import summary removes a waiting app only after confirmation (${scenario.name})', (tester) async {
-      tester.view.physicalSize = scenario.size;
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(() {
-        tester.view.resetPhysicalSize();
-        tester.view.resetDevicePixelRatio();
-      });
-      final vaulted = ManagedApp(
-        id: 'app_meesho',
-        packageName: 'com.meesho',
-        displayName: 'Meesho',
-        createdAt: DateTime(2026),
-        updatedAt: DateTime(2026),
-        isDormantVault: true,
-      );
-      await repository.addApp(vaulted);
-      final report = ImportReport(
-        waiting: [ImportReportApp(app: vaulted, ruleCount: 1)],
-      );
-      await tester.pumpWidget(MaterialApp(
-        theme: AppTheme.lightTheme,
-        darkTheme: AppTheme.darkTheme,
-        themeMode: scenario.mode,
+  testWidgets('Backup export selection and privacy use bottom sheets', (
+    tester,
+  ) async {
+    Object? selection;
+    await tester.pumpWidget(
+      MaterialApp(
         home: Builder(
           builder: (context) => Scaffold(
-            body: TextButton(
-              onPressed: () => showImportSummarySheet(context, report, repository: repository),
-              child: const Text('open'),
+            body: Center(
+              child: FilledButton(
+                onPressed: () async {
+                  selection = await showBackupExportDialog(context);
+                },
+                child: const Text('Export'),
+              ),
             ),
           ),
         ),
-      ));
-      await tester.tap(find.text('open'));
-      await flushFontsAndSettle(tester);
+      ),
+    );
 
-      final remove = find.byKey(const ValueKey('import-summary-remove-app_meesho'));
-      await tester.tap(remove);
+    await tester.tap(find.text('Export'));
+    await tester.pumpAndSettle();
+    expect(find.text('Choose backup contents'), findsOneWidget);
+    expect(find.byIcon(Icons.backup_outlined), findsOneWidget);
+    expect(find.text('Optional contents'), findsOneWidget);
+    expect(find.text('Activity log'), findsOneWidget);
+    expect(find.text('Always included'), findsOneWidget);
+    expect(find.byIcon(Icons.tune_rounded), findsOneWidget);
+    expect(find.byIcon(Icons.history_rounded), findsOneWidget);
+    final includedHeading = tester.widget<Text>(find.text('Always included'));
+    expect(includedHeading.style?.fontWeight, FontWeight.w700);
+    expect(includedHeading.style?.letterSpacing, 0.4);
+    expect(find.byType(BottomSheet), findsOneWidget);
+    final screenHeight =
+        tester.view.physicalSize.height / tester.view.devicePixelRatio;
+    expect(
+      tester.getSize(find.byType(BottomSheet)).height,
+      lessThanOrEqualTo(screenHeight * 0.85),
+    );
+
+    await tester.ensureVisible(find.text('Settings'));
+    await tester.tap(find.text('Settings'));
+    await tester.ensureVisible(find.text('History'));
+    await tester.tap(find.text('History'));
+    await tester.ensureVisible(find.text('Choose file'));
+    await tester.tap(find.text('Choose file'));
+    await tester.pumpAndSettle();
+    expect(find.text('Keep this backup private'), findsOneWidget);
+    expect(find.byIcon(Icons.privacy_tip_outlined), findsOneWidget);
+    expect(find.byIcon(Icons.warning_amber_rounded), findsOneWidget);
+    expect(find.text('Privacy warning'), findsOneWidget);
+    expect(find.textContaining('not securely encrypted'), findsOneWidget);
+    expect(find.byType(BottomSheet), findsOneWidget);
+    expect(
+      tester.getSize(find.byType(BottomSheet)).height,
+      lessThanOrEqualTo(screenHeight * 0.85),
+    );
+
+    await tester.tap(find.text('Continue'));
+    await tester.pumpAndSettle();
+    expect(selection, isNotNull);
+    final export = selection! as BackupExportSelection;
+    expect(export.includeSettings, isTrue);
+    expect(export.includeInsights, isFalse);
+    expect(export.activityCategories, contains('history'));
+    expect(find.byType(BottomSheet), findsNothing);
+  });
+
+  testWidgets('Import distinguishes missing and empty saved-rule sections', (
+    tester,
+  ) async {
+    InspectedBackup backup(Map<String, dynamic> payload) => InspectedBackup(
+      payload: payload,
+      apps: const [],
+      rules: const [],
+      templates: const [],
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: Column(
+              children: [
+                TextButton(
+                  onPressed: () => showBackupImportDialog(context, backup({})),
+                  child: const Text('Missing'),
+                ),
+                TextButton(
+                  onPressed: () => showBackupImportDialog(
+                    context,
+                    backup({'ruleTemplates': <Object>[]}),
+                  ),
+                  child: const Text('Empty'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('Missing'));
+    await tester.pumpAndSettle();
+    expect(find.text('Not included in this backup.'), findsOneWidget);
+    await tester.ensureVisible(find.text('Cancel'));
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Empty'));
+    await tester.pumpAndSettle();
+    expect(find.text('No saved rules in this backup.'), findsOneWidget);
+    await tester.ensureVisible(find.text('Cancel'));
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Import shows Activity availability and selected categories', (
+    tester,
+  ) async {
+    BackupImportSelection? selection;
+    Future<void> open(
+      BuildContext context,
+      Map<String, dynamic> payload,
+    ) async {
+      selection = await showBackupImportDialog(
+        context,
+        InspectedBackup(
+          payload: payload,
+          apps: const [],
+          rules: const [],
+          templates: const [],
+        ),
+      );
+    }
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: Column(
+              children: [
+                TextButton(
+                  onPressed: () => open(context, {}),
+                  child: const Text('Missing activity'),
+                ),
+                TextButton(
+                  onPressed: () => open(context, {
+                    'activity': {'categories': [], 'events': []},
+                  }),
+                  child: const Text('Empty activity'),
+                ),
+                TextButton(
+                  onPressed: () => open(context, {
+                    'activity': {
+                      'categories': ['history'],
+                      'events': [
+                        {'packageName': 'com.chat', 'appName': 'Chat'},
+                      ],
+                    },
+                  }),
+                  child: const Text('Included activity'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Missing activity'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('ACTIVITY LOG'));
+    expect(
+      find.textContaining('Not included in this backup. Select Activity'),
+      findsOneWidget,
+    );
+    await tester.ensureVisible(find.text('Cancel'));
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Empty activity'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('ACTIVITY LOG'));
+    expect(
+      find.text('No Activity categories are available in this backup.'),
+      findsOneWidget,
+    );
+    await tester.ensureVisible(find.text('Cancel'));
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Included activity'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('History'));
+    await tester.tap(find.text('History'));
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(
+        of: find.ancestor(
+          of: find.text('Chat'),
+          matching: find.byType(CheckboxListTile),
+        ),
+        matching: find.byType(ImportAppIcon),
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('ACTIVITY APPS'), findsOneWidget);
+    expect(find.byIcon(Icons.apps_rounded), findsOneWidget);
+    expect(find.text('Chat'), findsOneWidget);
+    await tester.ensureVisible(find.text('Review import'));
+    await tester.tap(find.text('Review import'));
+    await tester.pumpAndSettle();
+    expect(selection?.activityCategories, {'history'});
+    expect(selection?.activityPackages, {'com.chat'});
+    await flushFontsAndSettle(tester);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Import shows Insights availability and app choices', (
+    tester,
+  ) async {
+    final draft = BackupImportDraft();
+    BackupImportSelection? selection;
+    Future<void> open(
+      BuildContext context,
+      Map<String, dynamic> payload,
+    ) async {
+      selection = await showBackupImportDialog(
+        context,
+        InspectedBackup(
+          payload: payload,
+          apps: const [],
+          rules: const [],
+          templates: const [],
+        ),
+        draft: draft,
+      );
+    }
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: Column(
+              children: [
+                TextButton(
+                  onPressed: () => open(context, {}),
+                  child: const Text('Missing insights'),
+                ),
+                TextButton(
+                  onPressed: () => open(context, {
+                    'insights': {
+                      'buckets': [
+                        {'packageName': 'com.chat', 'appName': 'Chat'},
+                        {'packageName': 'com.mail', 'appName': 'Mail'},
+                      ],
+                    },
+                  }),
+                  child: const Text('Included insights'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Missing insights'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('INSIGHTS APPS'));
+    expect(
+      tester.getTopLeft(find.text('INSIGHTS APPS')).dy,
+      greaterThan(tester.getTopLeft(find.text('ACTIVITY LOG')).dy),
+    );
+    expect(
+      find.textContaining(
+        'Not included in this backup. Select Weekly Insights',
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('Restore Insights'), findsNothing);
+    await tester.ensureVisible(find.text('Cancel'));
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Included insights'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Restore Insights'));
+    expect(find.text('Chat'), findsNothing);
+    await tester.tap(find.text('Restore Insights'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Mail'));
+    await tester.tap(find.text('Mail'));
+    await tester.ensureVisible(find.text('Review import'));
+    await tester.tap(find.text('Review import'));
+    await tester.pumpAndSettle();
+    expect(selection?.insightsPackages, {'com.chat'});
+
+    await tester.tap(find.text('Included insights'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Mail'));
+    expect(
+      tester
+          .widget<CheckboxListTile>(
+            find.ancestor(
+              of: find.text('Mail'),
+              matching: find.byType(CheckboxListTile),
+            ),
+          )
+          .value,
+      isFalse,
+    );
+    await tester.ensureVisible(find.text('Cancel'));
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Review shows modes only for selected optional data', (
+    tester,
+  ) async {
+    mockPlatform.installedApps = [
+      DiscoveredAppInfo(
+        packageName: 'com.activity',
+        displayName: 'Activity Chat',
+        iconBytes: base64Decode(
+          'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGMAAQAABQABDQottAAAAABJRU5ErkJggg==',
+        ),
+      ),
+    ];
+    final payload =
+        jsonDecode(repository.exportRulesJson()) as Map<String, dynamic>;
+    payload['activity'] = {
+      'categories': ['history', 'digest', 'silenced', 'allowed'],
+      'events': [
+        {
+          'id': 'event-1',
+          'packageName': 'com.activity',
+          'appName': 'Activity Chat',
+          'timestampMs': 1000000,
+          'action': 'allowed',
+          'historyOnly': true,
+        },
+      ],
+      'windows': [],
+      'ranges': [
+        {
+          'packageName': 'com.activity',
+          'category': 'history',
+          'startMs': DateTime(2026, 11, 22, 9).millisecondsSinceEpoch,
+          'endMs': DateTime(2026, 11, 22, 18).millisecondsSinceEpoch,
+        },
+      ],
+    };
+    payload['insights'] = {
+      'buckets': [
+        {
+          'packageName': 'com.insight',
+          'appName': 'Insight Mail',
+          'hourMs': 1000000,
+          'allowed': 1,
+          'silenced': 0,
+        },
+      ],
+      'coverage': [],
+    };
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.lightTheme,
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: TextButton(
+              onPressed: () => importSelectiveBackupWithUi(
+                context,
+                repository,
+                jsonEncode(payload),
+              ),
+              child: const Text('Open restore'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await flushFontsAndSettle(tester);
+    await tester.tap(find.text('Open restore'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Review import'));
+    await tester.tap(find.text('Review import'));
+    await tester.pumpAndSettle();
+
+    Finder reviewContent(String title, String value) => find.descendant(
+      of: find.byKey(ValueKey('import-review-$title')),
+      matching: find.text(value),
+    );
+    expect(reviewContent('ACTIVITY APPS', 'None selected.'), findsOneWidget);
+    expect(reviewContent('INSIGHTS APPS', 'None selected.'), findsOneWidget);
+    await tester.ensureVisible(find.text('Back'));
+    await tester.tap(find.text('Back'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('History'));
+    await tester.tap(find.text('History'));
+    await tester.pumpAndSettle();
+    for (final category in ['Digest', 'Silenced', 'Allowed']) {
+      await tester.ensureVisible(find.text(category));
+      await tester.tap(find.text(category));
+      await tester.pumpAndSettle();
+    }
+    expect(
+      find.descendant(
+        of: find.ancestor(
+          of: find.text('Activity Chat'),
+          matching: find.byType(CheckboxListTile),
+        ),
+        matching: find.byType(Image),
+      ),
+      findsOneWidget,
+    );
+    await tester.ensureVisible(find.text('Restore Insights'));
+    await tester.tap(find.text('Restore Insights'));
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(
+        of: find.ancestor(
+          of: find.text('Insight Mail'),
+          matching: find.byType(CheckboxListTile),
+        ),
+        matching: find.byType(ImportAppIcon),
+      ),
+      findsOneWidget,
+    );
+    await tester.ensureVisible(find.text('Review import'));
+    await tester.tap(find.text('Review import'));
+    await tester.pumpAndSettle();
+    for (final category in {
+      'History': Icons.history_rounded,
+      'Digest': Icons.inbox_rounded,
+      'Silenced': Icons.notifications_off_rounded,
+      'Allowed': Icons.notifications_active_rounded,
+    }.entries) {
+      final label = reviewContent('ACTIVITY', category.key);
+      expect(label, findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.ancestor(of: label, matching: find.byType(ImportDetailRow)),
+          matching: find.byIcon(category.value),
+        ),
+        findsOneWidget,
+      );
+    }
+    expect(reviewContent('ACTIVITY APPS', 'Activity Chat'), findsOneWidget);
+    expect(reviewContent('INSIGHTS APPS', 'Insight Mail'), findsOneWidget);
+    for (final section in ['ACTIVITY APPS', 'INSIGHTS APPS']) {
+      expect(reviewContent(section, 'Mode: Merge.'), findsOneWidget);
+      final appName = section == 'ACTIVITY APPS'
+          ? 'Activity Chat'
+          : 'Insight Mail';
+      expect(
+        tester
+            .widget<Text>(reviewContent(section, 'Mode: Merge.'))
+            .style
+            ?.fontSize,
+        tester.widget<Text>(reviewContent(section, appName)).style?.fontSize,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(ValueKey('import-review-$section')),
+          matching: find.byType(ImportAppIcon),
+        ),
+        findsOneWidget,
+      );
+    }
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('import-review-ACTIVITY APPS')),
+        matching: find.byType(Image),
+      ),
+      findsOneWidget,
+    );
+    await tester.ensureVisible(find.text('Back'));
+    await tester.tap(find.text('Back'));
+    await tester.pumpAndSettle();
+    final modeGroups = find.byType(RadioGroup<BackupDataMode>);
+    final activityMode = modeGroups.at(1);
+    final activityReplace = find.descendant(
+      of: activityMode,
+      matching: find.text('Replace'),
+    );
+    await tester.ensureVisible(activityReplace);
+    await tester.tap(activityReplace);
+    await tester.ensureVisible(find.text('Review import'));
+    await tester.tap(find.text('Review import'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Activity replacement covers:'), findsOneWidget);
+    expect(
+      tester
+          .widget<Text>(reviewContent('ACTIVITY APPS', 'Mode: Replace.'))
+          .style
+          ?.fontSize,
+      tester
+          .widget<Text>(reviewContent('ACTIVITY APPS', 'Activity Chat'))
+          .style
+          ?.fontSize,
+    );
+    expect(find.text('Activity Chat'), findsNWidgets(2));
+    expect(find.textContaining('History\n'), findsOneWidget);
+    expect(find.textContaining('Nov 22'), findsOneWidget);
+    expect(find.textContaining('com.activity'), findsNothing);
+    expect(find.textContaining('com.insight'), findsNothing);
+    await tester.ensureVisible(find.text('Back'));
+    await tester.tap(find.text('Back'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Activity Chat'));
+    await tester.tap(find.text('Activity Chat'));
+    await tester.ensureVisible(find.text('Insight Mail'));
+    await tester.tap(find.text('Insight Mail'));
+    await tester.ensureVisible(find.text('Review import'));
+    await tester.tap(find.text('Review import'));
+    await tester.pumpAndSettle();
+    expect(reviewContent('ACTIVITY APPS', 'None selected.'), findsOneWidget);
+    expect(reviewContent('INSIGHTS APPS', 'None selected.'), findsOneWidget);
+    await tester.ensureVisible(find.text('Back'));
+    await tester.tap(find.text('Back'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Cancel'));
+    await tester.tap(find.text('Cancel'));
+    await flushFontsAndSettle(tester);
+    expect(tester.takeException(), isNull);
+  });
+
+  for (final scenario in [
+    (mode: ThemeMode.light, scale: 1.0),
+    (mode: ThemeMode.dark, scale: 1.5),
+  ]) {
+    testWidgets(
+      'Import complete reports selected optional results ($scenario)',
+      (tester) async {
+        tester.view.physicalSize = const Size(390, 844);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+        mockPlatform.backupRestoreResult = {
+          'events': 2,
+          'skippedEvents': 1,
+          'oldEvents': 2,
+          'windows': 1,
+          'buckets': 3,
+          'skippedBuckets': 1,
+          'oldBuckets': 0,
+          'skippedCoverage': 1,
+        };
+        final icon = base64Decode(
+          'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGMAAQAABQABDQottAAAAABJRU5ErkJggg==',
+        );
+        mockPlatform.installedApps = [
+          DiscoveredAppInfo(
+            packageName: 'com.activity',
+            displayName: 'Activity Chat',
+            iconBytes: icon,
+          ),
+        ];
+        final payload =
+            jsonDecode(repository.exportRulesJson()) as Map<String, dynamic>;
+        payload['settings'] = {'use24HourFormat': true};
+        payload['activity'] = {
+          'categories': ['history', 'digest'],
+          'events': [
+            {
+              'id': 'event-1',
+              'packageName': 'com.activity',
+              'appName': 'Activity Chat',
+              'timestampMs': 1000000,
+              'action': 'allowed',
+              'historyOnly': true,
+            },
+          ],
+          'windows': [],
+          'ranges': [],
+        };
+        payload['insights'] = {
+          'buckets': [
+            {
+              'packageName': 'com.insight',
+              'appName': 'Insight Mail',
+              'hourMs': 1000000,
+              'allowed': 1,
+              'silenced': 0,
+            },
+          ],
+          'coverage': [],
+        };
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AppTheme.lightTheme,
+            darkTheme: AppTheme.darkTheme,
+            themeMode: scenario.mode,
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(context)
+                  .copyWith(textScaler: TextScaler.linear(scenario.scale)),
+              child: child!,
+            ),
+            home: Builder(
+              builder: (context) => Scaffold(
+                body: TextButton(
+                  onPressed: () => importSelectiveBackupWithUi(
+                    context,
+                    repository,
+                    jsonEncode(payload),
+                  ),
+                  child: const Text('Open restore'),
+                ),
+              ),
+            ),
+          ),
+        );
+        await flushFontsAndSettle(tester);
+        await tester.tap(find.text('Open restore'));
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(find.text('Cancel'));
+        await tester.tap(find.text('Cancel'));
+        await tester.pumpAndSettle();
+        expect(find.text('Import failed'), findsNothing);
+        await tester.tap(find.text('Open restore'));
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(find.text('RESTORE SETTINGS'));
+        await tester.tap(find.text('RESTORE SETTINGS'));
+        await tester.ensureVisible(find.text('History'));
+        await tester.tap(find.text('History'));
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(find.text('Digest'));
+        await tester.tap(find.text('Digest'));
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(find.text('Restore Insights'));
+        await tester.tap(find.text('Restore Insights'));
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(find.text('Review import'));
+        await tester.tap(find.text('Review import'));
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(find.text('Restore selected'));
+        await tester.tap(find.text('Restore selected'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(find.text('Import complete'), findsOneWidget);
+        expect(find.text('Import failed'), findsNothing);
+        expect(find.textContaining('2 Activity events'), findsOneWidget);
+        expect(find.textContaining('3 Insights entries'), findsOneWidget);
+        expect(
+          find.byWidgetPredicate(
+            (w) => w.runtimeType.toString() == '_AppToastView',
+          ),
+          findsNothing,
+        );
+        await tester.pumpAndSettle();
+        expect(
+          tester.getSize(find.byType(BottomSheet)).height,
+          lessThanOrEqualTo(844 * 0.85),
+        );
+        final scroll = find.descendant(
+          of: find.byType(ImportSummarySheet),
+          matching: find.byType(Scrollable),
+        );
+        expect(scroll, findsOneWidget);
+        await tester.scrollUntilVisible(
+          find.byKey(const ValueKey('import-summary-activity')),
+          80,
+          scrollable: scroll,
+        );
+        expect(find.text('Categories: History, Digest'), findsOneWidget);
+        final activitySection = find.byKey(
+          const ValueKey('import-summary-activity'),
+        );
+        expect(find.text('Activity Chat'), findsOneWidget);
+        expect(
+          find.descendant(of: activitySection, matching: find.byType(Image)),
+          findsOneWidget,
+        );
+        expect(find.text('2 events restored · 3 skipped'), findsOneWidget);
+        expect(find.text('1 Digest window restored'), findsOneWidget);
+        await tester.scrollUntilVisible(
+          find.byKey(const ValueKey('import-summary-insights')),
+          80,
+          scrollable: scroll,
+        );
+        final insightsSection = find.byKey(
+          const ValueKey('import-summary-insights'),
+        );
+        expect(find.text('Insight Mail'), findsOneWidget);
+        expect(
+          find.descendant(
+            of: insightsSection,
+            matching: find.byType(ImportAppIcon),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(of: insightsSection, matching: find.text('I')),
+          findsOneWidget,
+        );
+        expect(find.text('3 entries restored · 1 skipped'), findsOneWidget);
+        expect(
+          find.textContaining('Source-device Insights coverage'),
+          findsOneWidget,
+        );
+        expect(find.textContaining('com.activity'), findsNothing);
+        expect(find.textContaining('com.insight'), findsNothing);
+        expect(tester.takeException(), isNull);
+        await tester.tap(find.byKey(const ValueKey('import-summary-done')));
+        await flushFontsAndSettle(tester);
+        mockPlatform.failBackupRestore = true;
+        await tester.tap(find.text('Open restore'));
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(find.text('History'));
+        await tester.tap(find.text('History'));
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(find.text('Review import'));
+        await tester.tap(find.text('Review import'));
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(find.text('Restore selected'));
+        await tester.tap(find.text('Restore selected'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(find.text('Import failed'), findsOneWidget);
+        expect(find.text('Import complete'), findsNothing);
+        AppToast.hide();
+        await tester.pumpWidget(const SizedBox.shrink());
+        await flushFontsAndSettle(tester);
+      },
+    );
+  }
+
+  testWidgets('Invalid import shows only Import failed', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: TextButton(
+              onPressed: () =>
+                  importSelectiveBackupWithUi(context, repository, 'invalid'),
+              child: const Text('Import'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Import'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('Import failed'), findsOneWidget);
+    expect(find.text('Import complete'), findsNothing);
+    AppToast.hide();
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('Picker failures show Import failed and cancellation is silent', (
+    tester,
+  ) async {
+    mockPlatform.backupPicker = Completer<String?>();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: TextButton(
+              onPressed: () => restoreBackupFromFile(context, repository),
+              child: const Text('Import'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Import'));
+    await tester.pump();
+    mockPlatform.backupPicker!.complete(null);
+    await tester.pumpAndSettle();
+    expect(find.text('Import failed'), findsNothing);
+
+    mockPlatform.backupPicker = Completer<String?>();
+    await tester.tap(find.text('Import'));
+    await tester.pump();
+    mockPlatform.backupPicker!.completeError(StateError('Picker failed'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('Import failed'), findsOneWidget);
+    expect(find.text('Import complete'), findsNothing);
+    AppToast.hide();
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets(
+    'Import summary shows skipped optional data without claiming it was restored',
+    (tester) async {
+      final report = ImportReport(
+        skippedRuleConflicts: 2,
+        skippedSavedRuleConflicts: 1,
+        activity: const ImportReportDataSection(
+          apps: [
+            ImportAppInfo(
+              packageName: 'com.missing',
+              displayName: 'App name unavailable',
+            ),
+          ],
+          categories: ['Allowed'],
+          mode: 'Merge',
+          restored: 0,
+          skipped: 3,
+        ),
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: ImportSummarySheet(report: report, repository: repository),
+          ),
+        ),
+      );
       await flushFontsAndSettle(tester);
-      expect(find.text('Remove Meesho?'), findsOneWidget);
+      expect(find.text('2 rules skipped due to conflicts.'), findsOneWidget);
+      expect(
+        find.text('1 saved rule skipped due to conflicts.'),
+        findsOneWidget,
+      );
+      expect(find.text('0 events restored · 3 skipped'), findsOneWidget);
+      expect(find.text('App name unavailable'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('import-summary-insights')),
+        findsNothing,
+      );
+      expect(find.text('No data was restored.'), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'Backup confirmation fits short content and scrolls long content',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Builder(
+            builder: (context) => Scaffold(
+              body: Column(
+                children: [
+                  TextButton(
+                    onPressed: () => showBackupConfirmationSheet(
+                      context,
+                      title: 'Review restore',
+                      content: const TextSpan(text: 'A short summary.'),
+                      confirmLabel: 'Restore selected',
+                    ),
+                    child: const Text('Short'),
+                  ),
+                  TextButton(
+                    onPressed: () => showBackupConfirmationSheet(
+                      context,
+                      title: 'Review restore',
+                      content: TextSpan(
+                        text: List.filled(100, 'Selected app').join('\n'),
+                      ),
+                      confirmLabel: 'Restore selected',
+                    ),
+                    child: const Text('Long'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Short'));
+      await tester.pumpAndSettle();
+      expect(tester.getSize(find.byType(BottomSheet)).height, lessThan(400));
       await tester.tap(find.text('Cancel'));
-      await flushFontsAndSettle(tester);
-      expect(remove, findsOneWidget);
-      expect(repository.dormantVaultApps.any((a) => a.id == 'app_meesho'), isTrue);
+      await tester.pumpAndSettle();
 
-      await tester.tap(remove);
-      await flushFontsAndSettle(tester);
-      await tester.tap(find.byKey(const ValueKey('import-summary-remove-confirm')));
-      await tester.pump();
-      await pumpFor(tester, const Duration(milliseconds: 400));
-      expect(remove, findsNothing);
-      expect(find.byKey(const ValueKey('import-summary-waiting')), findsNothing);
-      expect(repository.dormantVaultApps.any((a) => a.id == 'app_meesho'), isFalse);
-      expect(find.text('Removed Meesho from the vault'), findsOneWidget);
-      await pumpFor(tester, const Duration(seconds: 4));
+      await tester.tap(find.text('Long'));
+      await tester.pumpAndSettle();
+      expect(tester.getSize(find.byType(BottomSheet)).height, lessThan(844));
+      await tester.ensureVisible(find.text('Cancel'));
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(find.byType(BottomSheet), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('Import sheets remain usable with large text', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
     });
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.lightTheme,
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context)
+              .copyWith(textScaler: const TextScaler.linear(2)),
+          child: child!,
+        ),
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: Column(
+              children: [
+                TextButton(
+                  onPressed: () => showBackupImportDialog(
+                    context,
+                    const InspectedBackup(
+                      payload: {},
+                      apps: [],
+                      rules: [],
+                      templates: [],
+                    ),
+                  ),
+                  child: const Text('Open import'),
+                ),
+                TextButton(
+                  onPressed: () => showBackupConfirmationSheet(
+                    context,
+                    title: 'Review restore',
+                    content: const TextSpan(text: 'Backup privacy warning.'),
+                    reviewSections: [
+                      BackupReviewSection(
+                        title: 'RULES APP',
+                        content: List.filled(30, 'Selected app').join('\n'),
+                        icon: Icons.tune_rounded,
+                      ),
+                    ],
+                    confirmLabel: 'Restore selected',
+                    isImportReview: true,
+                  ),
+                  child: const Text('Open review'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    await flushFontsAndSettle(tester);
+    await tester.tap(find.text('Open import'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Review import'));
+    expect(tester.takeException(), isNull);
+    await tester.tap(find.text('Review import'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Open review'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Restore selected'));
+    expect(tester.takeException(), isNull);
+    await tester.tap(find.text('Restore selected'));
+    await flushFontsAndSettle(tester);
+  });
+
+  for (final scenario in [
+    (name: 'light phone', size: const Size(390, 844), mode: ThemeMode.light),
+    (name: 'dark tablet', size: const Size(1024, 1300), mode: ThemeMode.dark),
+  ]) {
+    testWidgets(
+      'Import summary removes a waiting app only after confirmation (${scenario.name})',
+      (tester) async {
+        tester.view.physicalSize = scenario.size;
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+        final vaulted = ManagedApp(
+          id: 'app_meesho',
+          packageName: 'com.meesho',
+          displayName: 'Meesho',
+          createdAt: DateTime(2026),
+          updatedAt: DateTime(2026),
+          isDormantVault: true,
+        );
+        await repository.addApp(vaulted);
+        final report = ImportReport(
+          waiting: [ImportReportApp(app: vaulted, ruleCount: 1)],
+        );
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AppTheme.lightTheme,
+            darkTheme: AppTheme.darkTheme,
+            themeMode: scenario.mode,
+            home: Builder(
+              builder: (context) => Scaffold(
+                body: TextButton(
+                  onPressed: () => showImportSummarySheet(
+                    context,
+                    report,
+                    repository: repository,
+                  ),
+                  child: const Text('open'),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.tap(find.text('open'));
+        await flushFontsAndSettle(tester);
+
+        final remove = find.byKey(
+          const ValueKey('import-summary-remove-app_meesho'),
+        );
+        await tester.tap(remove);
+        await flushFontsAndSettle(tester);
+        expect(find.text('Remove Meesho?'), findsOneWidget);
+        await tester.tap(find.text('Cancel'));
+        await flushFontsAndSettle(tester);
+        expect(remove, findsOneWidget);
+        expect(
+          repository.dormantVaultApps.any((a) => a.id == 'app_meesho'),
+          isTrue,
+        );
+
+        await tester.tap(remove);
+        await flushFontsAndSettle(tester);
+        await tester.tap(
+          find.byKey(const ValueKey('import-summary-remove-confirm')),
+        );
+        await tester.pump();
+        await pumpFor(tester, const Duration(milliseconds: 400));
+        expect(remove, findsNothing);
+        expect(
+          find.byKey(const ValueKey('import-summary-waiting')),
+          findsNothing,
+        );
+        expect(
+          repository.dormantVaultApps.any((a) => a.id == 'app_meesho'),
+          isFalse,
+        );
+        expect(find.text('Removed Meesho from the vault'), findsOneWidget);
+        await pumpFor(tester, const Duration(seconds: 4));
+      },
+    );
   }
 
   for (final scenario in [
     (name: 'light phone', size: const Size(390, 844), mode: ThemeMode.light),
     (name: 'dark tablet', size: const Size(1024, 1300), mode: ThemeMode.dark),
   ]) {
-    testWidgets('Settings Dormant Vault card lists vaulted apps and removes after confirmation (${scenario.name})', (tester) async {
-      tester.view.physicalSize = scenario.size;
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(() {
-        tester.view.resetPhysicalSize();
-        tester.view.resetDevicePixelRatio();
-      });
-      await repository.addApp(ManagedApp(
-        id: 'app_meesho',
-        packageName: 'com.meesho',
-        displayName: 'Meesho',
-        createdAt: DateTime(2026),
-        updatedAt: DateTime(2026),
-        isDormantVault: true,
-      ));
-      await tester.pumpWidget(MaterialApp(
-        theme: AppTheme.lightTheme,
-        darkTheme: AppTheme.darkTheme,
-        themeMode: scenario.mode,
-        home: SettingsScreen(repository: repository),
-      ));
-      await flushFontsAndSettle(tester);
+    testWidgets(
+      'Settings Dormant Vault card lists vaulted apps and removes after confirmation (${scenario.name})',
+      (tester) async {
+        tester.view.physicalSize = scenario.size;
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+        await repository.addApp(
+          ManagedApp(
+            id: 'app_meesho',
+            packageName: 'com.meesho',
+            displayName: 'Meesho',
+            createdAt: DateTime(2026),
+            updatedAt: DateTime(2026),
+            isDormantVault: true,
+          ),
+        );
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AppTheme.lightTheme,
+            darkTheme: AppTheme.darkTheme,
+            themeMode: scenario.mode,
+            home: SettingsScreen(repository: repository),
+          ),
+        );
+        await flushFontsAndSettle(tester);
 
-      final card = find.byKey(const ValueKey('settings-dormant-vault'));
-      await tester.ensureVisible(card);
-      expect(find.descendant(of: card, matching: find.text('1 APP')), findsOneWidget);
-      await tester.tap(card);
-      await flushFontsAndSettle(tester);
-      expect(find.byKey(const ValueKey('dormant-vault-app_meesho')), findsOneWidget);
+        final card = find.byKey(const ValueKey('settings-dormant-vault'));
+        await tester.ensureVisible(card);
+        expect(
+          find.descendant(of: card, matching: find.text('1 APP')),
+          findsOneWidget,
+        );
+        await tester.tap(card);
+        await flushFontsAndSettle(tester);
+        expect(
+          find.byKey(const ValueKey('dormant-vault-app_meesho')),
+          findsOneWidget,
+        );
 
-      final remove = find.byKey(const ValueKey('import-summary-remove-app_meesho'));
-      await tester.tap(remove);
-      await flushFontsAndSettle(tester);
-      expect(find.text('Remove Meesho?'), findsOneWidget);
-      await tester.tap(find.text('Cancel'));
-      await flushFontsAndSettle(tester);
-      expect(repository.dormantVaultApps, hasLength(1));
+        final remove = find.byKey(
+          const ValueKey('import-summary-remove-app_meesho'),
+        );
+        await tester.tap(remove);
+        await flushFontsAndSettle(tester);
+        expect(find.text('Remove Meesho?'), findsOneWidget);
+        await tester.tap(find.text('Cancel'));
+        await flushFontsAndSettle(tester);
+        expect(repository.dormantVaultApps, hasLength(1));
 
-      await tester.tap(remove);
-      await flushFontsAndSettle(tester);
-      await tester.tap(find.byKey(const ValueKey('import-summary-remove-confirm')));
-      await tester.pump();
-      await pumpFor(tester, const Duration(milliseconds: 400));
-      expect(repository.dormantVaultApps, isEmpty);
-      expect(find.byKey(const ValueKey('dormant-vault-empty')), findsOneWidget);
-      expect(find.text('No uninstalled apps in the vault'), findsOneWidget);
-      expect(find.text('Removed Meesho from the vault'), findsOneWidget);
-      await pumpFor(tester, const Duration(seconds: 4));
+        await tester.tap(remove);
+        await flushFontsAndSettle(tester);
+        await tester.tap(
+          find.byKey(const ValueKey('import-summary-remove-confirm')),
+        );
+        await tester.pump();
+        await pumpFor(tester, const Duration(milliseconds: 400));
+        expect(repository.dormantVaultApps, isEmpty);
+        expect(
+          find.byKey(const ValueKey('dormant-vault-empty')),
+          findsOneWidget,
+        );
+        expect(find.text('No uninstalled apps in the vault'), findsOneWidget);
+        expect(find.text('Removed Meesho from the vault'), findsOneWidget);
+        await pumpFor(tester, const Duration(seconds: 4));
 
-      await tester.tap(find.byKey(const ValueKey('dormant-vault-done')));
-      await flushFontsAndSettle(tester);
-      expect(find.descendant(of: card, matching: find.text('0 APPS')), findsOneWidget);
-      expect(find.textContaining('No uninstalled apps.'), findsOneWidget);
-    });
+        await tester.tap(find.byKey(const ValueKey('dormant-vault-done')));
+        await flushFontsAndSettle(tester);
+        expect(
+          find.descendant(of: card, matching: find.text('0 APPS')),
+          findsOneWidget,
+        );
+        expect(find.textContaining('No uninstalled apps.'), findsOneWidget);
+      },
+    );
   }
 
   for (final scenario in [
@@ -2622,139 +5736,481 @@ void main() {
     (name: 'light tablet', size: const Size(1024, 1300), mode: ThemeMode.light),
     (name: 'dark tablet', size: const Size(1024, 1300), mode: ThemeMode.dark),
   ]) {
-    testWidgets('Settings import shows a progress dialog until the backup is restored (${scenario.name})', (tester) async {
-      tester.view.physicalSize = scenario.size;
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(() {
-        tester.view.resetPhysicalSize();
-        tester.view.resetDevicePixelRatio();
-      });
-      mockPlatform.installedApps = const [
-        DiscoveredAppInfo(packageName: 'com.slack', displayName: 'Slack'),
-      ];
-      await repository.addApp(ManagedApp(
-        id: 'app_import_slack',
-        packageName: 'com.slack',
-        displayName: 'Slack',
-        createdAt: DateTime(2026),
-        updatedAt: DateTime(2026),
-      ));
-      final backup = repository.exportRulesJson();
-      mockPlatform.backupPicker = Completer<String?>();
-      await tester.pumpWidget(MaterialApp(
-        theme: AppTheme.lightTheme,
-        darkTheme: AppTheme.darkTheme,
-        themeMode: scenario.mode,
-        home: SettingsScreen(repository: repository),
-      ));
-      await flushFontsAndSettle(tester);
+    testWidgets(
+      'Settings import shows a progress dialog until the backup is restored (${scenario.name})',
+      (tester) async {
+        tester.view.physicalSize = scenario.size;
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+        mockPlatform.installedApps = const [
+          DiscoveredAppInfo(packageName: 'com.slack', displayName: 'Slack'),
+        ];
+        await repository.addApp(
+          ManagedApp(
+            id: 'app_import_slack',
+            packageName: 'com.slack',
+            displayName: 'Slack',
+            createdAt: DateTime(2026),
+            updatedAt: DateTime(2026),
+          ),
+        );
+        final backupPayload =
+            jsonDecode(repository.exportRulesJson()) as Map<String, dynamic>;
+        final savedRule = RuleTemplate.defaultWorkFocus.copyWith(
+          id: 'template_evening',
+          name: 'Evening focus',
+          startTime: const TimeOfDayValue(hour: 18, minute: 0),
+          endTime: const TimeOfDayValue(hour: 22, minute: 0),
+          isPreSeeded: false,
+        );
+        (backupPayload['ruleTemplates'] as List).add(savedRule.toJson());
+        final backup = jsonEncode(backupPayload);
+        mockPlatform.backupPicker = Completer<String?>();
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AppTheme.lightTheme,
+            darkTheme: AppTheme.darkTheme,
+            themeMode: scenario.mode,
+            home: SettingsScreen(repository: repository),
+          ),
+        );
+        await flushFontsAndSettle(tester);
 
-      final importButton = find.byKey(const ValueKey('settings-import'));
-      await tester.ensureVisible(importButton);
-      await tester.tap(importButton);
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 300));
-      expect(find.text('Importing backup…'), findsOneWidget);
-      expect(find.byType(CircularProgressIndicator), findsOneWidget);
-      expect(find.byType(ImportRulesScreen), findsNothing);
+        final importButton = find.byKey(const ValueKey('settings-import'));
+        await tester.ensureVisible(importButton);
+        await tester.tap(importButton);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(find.text('Importing backup…'), findsOneWidget);
+        expect(find.byType(CircularProgressIndicator), findsOneWidget);
+        expect(find.byType(ImportRulesScreen), findsNothing);
 
-      mockPlatform.backupPicker!.complete(backup);
-      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 300));
-      expect(find.text('Importing backup…'), findsNothing);
-      expect(find.text('Import complete'), findsOneWidget);
-      expect(find.byKey(const ValueKey('import-summary-imported')), findsOneWidget);
-      expect(find.text('Backup file restored successfully!'), findsNothing);
+        mockPlatform.backupPicker!.complete(backup);
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 50)),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(find.text('Choose what to restore'), findsOneWidget);
+        expect(find.byType(BottomSheet), findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.byType(BottomSheet),
+            matching: find.text('SAVED RULES'),
+          ),
+          findsOneWidget,
+        );
+        expect(find.text('Evening focus'), findsOneWidget);
+        for (final icon in [
+          Icons.bookmark_outline_rounded,
+          Icons.tune_rounded,
+          Icons.history_rounded,
+          Icons.insights_rounded,
+        ]) {
+          expect(find.byIcon(icon), findsWidgets, reason: '$icon');
+        }
+        await tester.ensureVisible(find.text('Evening focus'));
+        final lockIcon = find.byIcon(Icons.lock_outline).first;
+        final checkbox = find
+            .descendant(
+              of: find.byType(BottomSheet),
+              matching: find.byType(Checkbox),
+            )
+            .first;
+        expect(
+          tester.getCenter(lockIcon).dx,
+          closeTo(tester.getCenter(checkbox).dx, 1),
+        );
+        final expectedSurface = scenario.mode == ThemeMode.dark
+            ? AppTheme.darkSurfaceContainerLow
+            : AppTheme.lightSurfaceContainerLow;
+        expect(
+          tester.widget<BottomSheet>(find.byType(BottomSheet)).backgroundColor,
+          expectedSurface,
+        );
+        final heading = tester.widget<Text>(find.text('RULES APPS'));
+        final app = tester.widget<Text>(find.text('Slack'));
+        expect(heading.style?.fontSize, app.style?.fontSize);
+        expect(
+          find.descendant(
+            of: find.ancestor(
+              of: find.text('Slack'),
+              matching: find.byType(CheckboxListTile),
+            ),
+            matching: find.byType(ImportAppIcon),
+          ),
+          findsOneWidget,
+        );
+        expect(find.text('com.slack'), findsNothing);
+        expect(find.text('RULES BEHAVIOR'), findsOneWidget);
+        expect(
+          tester.widget<Text>(find.text('RULES BEHAVIOR')).style?.fontWeight,
+          FontWeight.w700,
+        );
+        final settings = tester.widget<Text>(find.text('RESTORE SETTINGS'));
+        expect(settings.style, heading.style);
+        await tester.ensureVisible(find.text('RESTORE SETTINGS'));
+        await tester.tap(find.text('RESTORE SETTINGS'));
+        await tester.ensureVisible(find.text('Replace'));
+        await tester.tap(find.text('Replace'));
+        await tester.ensureVisible(find.text('Review import'));
+        final reviewButton = find.ancestor(
+          of: find.text('Review import'),
+          matching: find.byType(FilledButton),
+        );
+        final expectedRight =
+            scenario.size.width / 2 +
+            (scenario.size.width < 640 ? scenario.size.width : 640) / 2 -
+            24;
+        expect(tester.getRect(reviewButton).right, closeTo(expectedRight, 1));
+        await tester.tap(find.text('Review import'));
+        await tester.pumpAndSettle();
+        expect(find.text('Review restore'), findsOneWidget);
+        expect(find.byType(BottomSheet), findsOneWidget);
+        await tester.ensureVisible(find.text('Back'));
+        await tester.tap(find.text('Back'));
+        await tester.pumpAndSettle();
+        expect(find.text('Choose what to restore'), findsOneWidget);
+        expect(
+          tester
+              .widget<CheckboxListTile>(
+                find.ancestor(
+                  of: find.text('RESTORE SETTINGS'),
+                  matching: find.byType(CheckboxListTile),
+                ),
+              )
+              .value,
+          isTrue,
+        );
+        expect(
+          tester
+              .widget<RadioGroup<BackupDataMode>>(
+                find.byType(RadioGroup<BackupDataMode>),
+              )
+              .groupValue,
+          BackupDataMode.replace,
+        );
+        await tester.ensureVisible(find.text('RESTORE SETTINGS'));
+        await tester.tap(find.text('RESTORE SETTINGS'));
+        await tester.ensureVisible(find.text('Merge'));
+        await tester.tap(find.text('Merge'));
+        await tester.ensureVisible(find.text('Review import'));
+        await tester.tap(find.text('Review import'));
+        await tester.pumpAndSettle();
+        expect(find.text('Review restore'), findsOneWidget);
+        for (final label in [
+          'SAVED RULES',
+          'RULES APP',
+          'ACTIVITY',
+          'ACTIVITY APPS',
+          'INSIGHTS APPS',
+        ]) {
+          expect(find.byKey(ValueKey('import-review-$label')), findsOneWidget);
+        }
+        final savedSection = find.byKey(
+          const ValueKey('import-review-SAVED RULES'),
+        );
+        final rulesSection = find.byKey(
+          const ValueKey('import-review-RULES APP'),
+        );
+        expect(
+          find.descendant(
+            of: rulesSection,
+            matching: find.byType(ImportAppIcon),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          tester
+              .widget<Text>(
+                find.descendant(
+                  of: rulesSection,
+                  matching: find.text('Mode: Merge.'),
+                ),
+              )
+              .style
+              ?.fontSize,
+          tester
+              .widget<Text>(
+                find.descendant(of: rulesSection, matching: find.text('Slack')),
+              )
+              .style
+              ?.fontSize,
+        );
+        final activitySection = find.byKey(
+          const ValueKey('import-review-ACTIVITY'),
+        );
+        expect(
+          tester
+              .getTopLeft(
+                find.descendant(
+                  of: savedSection,
+                  matching: find.text('SAVED RULES'),
+                ),
+              )
+              .dy,
+          lessThan(
+            tester
+                .getTopLeft(
+                  find.descendant(
+                    of: rulesSection,
+                    matching: find.text('RULES APP'),
+                  ),
+                )
+                .dy,
+          ),
+        );
+        expect(
+          tester
+              .getTopLeft(
+                find.descendant(
+                  of: rulesSection,
+                  matching: find.text('RULES APP'),
+                ),
+              )
+              .dy,
+          lessThan(
+            tester
+                .getTopLeft(
+                  find.descendant(
+                    of: activitySection,
+                    matching: find.text('ACTIVITY'),
+                  ),
+                )
+                .dy,
+          ),
+        );
+        final savedContents = find.descendant(
+          of: savedSection,
+          matching: find.textContaining('Evening focus'),
+        );
+        expect(savedContents, findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.ancestor(
+              of: savedContents,
+              matching: find.byType(ImportDetailRow),
+            ),
+            matching: find.byIcon(Icons.bookmark_border_rounded),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: savedSection,
+            matching: find.text('Merge, conflicts skipped.'),
+          ),
+          findsOneWidget,
+        );
+        await tester.ensureVisible(savedSection);
+        await tester.tap(
+          find.descendant(of: savedSection, matching: find.text('SAVED RULES')),
+        );
+        await tester.pumpAndSettle();
+        expect(savedContents, findsNothing);
+        await tester.tap(
+          find.descendant(of: savedSection, matching: find.text('SAVED RULES')),
+        );
+        await tester.pumpAndSettle();
+        expect(savedContents, findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.byKey(const ValueKey('import-review-ACTIVITY APPS')),
+            matching: find.text('None selected.'),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: find.byKey(const ValueKey('import-review-INSIGHTS APPS')),
+            matching: find.text('None selected.'),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          tester.widget<BottomSheet>(find.byType(BottomSheet)).backgroundColor,
+          expectedSurface,
+        );
+        final restoreButton = find.ancestor(
+          of: find.text('Restore selected'),
+          matching: find.byType(FilledButton),
+        );
+        await tester.ensureVisible(restoreButton);
+        expect(tester.getRect(restoreButton).right, closeTo(expectedRight, 1));
+        await tester.tap(find.text('Restore selected'));
+        await tester.pumpAndSettle();
+        expect(find.text('Importing backup…'), findsNothing);
+        expect(find.text('Import complete'), findsOneWidget);
+        expect(
+          repository.ruleTemplates.any(
+            (template) => template.id == savedRule.id,
+          ),
+          isTrue,
+        );
+        expect(
+          find.byKey(const ValueKey('import-summary-imported')),
+          findsOneWidget,
+        );
+        expect(find.text('Backup file restored successfully!'), findsNothing);
 
-      // Sections start expanded; the chevron collapses them.
-      final importedSection = find.byKey(const ValueKey('import-summary-imported'));
-      const firstApp = 'Slack';
-      expect(find.descendant(of: importedSection, matching: find.text(firstApp)), findsOneWidget);
-      await tester.tap(find.descendant(of: importedSection, matching: find.text('Imported')));
-      await tester.pump(const Duration(milliseconds: 300));
-      expect(find.descendant(of: importedSection, matching: find.text(firstApp)), findsNothing);
+        // Sections start expanded; the chevron collapses them.
+        final importedSection = find.byKey(
+          const ValueKey('import-summary-imported'),
+        );
+        const firstApp = 'Slack';
+        expect(
+          find.descendant(of: importedSection, matching: find.text(firstApp)),
+          findsOneWidget,
+        );
+        await tester.tap(
+          find.descendant(of: importedSection, matching: find.text('Imported')),
+        );
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(
+          find.descendant(of: importedSection, matching: find.text(firstApp)),
+          findsNothing,
+        );
 
-      await tester.tap(find.byKey(const ValueKey('import-summary-done')));
-      await flushFontsAndSettle(tester);
-      expect(find.text('Import complete'), findsNothing);
-      expect(tester.takeException(), isNull);
-    });
+        await tester.tap(find.byKey(const ValueKey('import-summary-done')));
+        await flushFontsAndSettle(tester);
+        expect(find.text('Import complete'), findsNothing);
+        expect(tester.takeException(), isNull);
+      },
+    );
   }
 
   for (final scenario in [
-    (name: 'light phone', size: const Size(390, 4000), mode: ThemeMode.light, tablet: false),
-    (name: 'dark phone', size: const Size(390, 4000), mode: ThemeMode.dark, tablet: false),
-    (name: 'light tablet', size: const Size(1024, 3000), mode: ThemeMode.light, tablet: true),
-    (name: 'dark tablet', size: const Size(1024, 3000), mode: ThemeMode.dark, tablet: true),
+    (
+      name: 'light phone',
+      size: const Size(390, 4000),
+      mode: ThemeMode.light,
+      tablet: false,
+    ),
+    (
+      name: 'dark phone',
+      size: const Size(390, 4000),
+      mode: ThemeMode.dark,
+      tablet: false,
+    ),
+    (
+      name: 'light tablet',
+      size: const Size(1024, 3000),
+      mode: ThemeMode.light,
+      tablet: true,
+    ),
+    (
+      name: 'dark tablet',
+      size: const Size(1024, 3000),
+      mode: ThemeMode.dark,
+      tablet: true,
+    ),
   ]) {
-    testWidgets('Settings follows the new design and hides tablet-only items on phone (${scenario.name})', (WidgetTester tester) async {
-      tester.view.physicalSize = scenario.size;
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(() {
-        tester.view.resetPhysicalSize();
-        tester.view.resetDevicePixelRatio();
-      });
+    testWidgets(
+      'Settings follows the new design and hides tablet-only items on phone (${scenario.name})',
+      (WidgetTester tester) async {
+        tester.view.physicalSize = scenario.size;
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
 
-      await tester.pumpWidget(MaterialApp(
-        theme: AppTheme.lightTheme,
-        darkTheme: AppTheme.darkTheme,
-        themeMode: scenario.mode,
-        home: SettingsScreen(repository: repository),
-      ));
-      await flushFontsAndSettle(tester);
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AppTheme.lightTheme,
+            darkTheme: AppTheme.darkTheme,
+            themeMode: scenario.mode,
+            home: SettingsScreen(repository: repository),
+          ),
+        );
+        await flushFontsAndSettle(tester);
 
-      for (final shared in [
-        'Manage Notification Access',
-        'RULES BACKUP & PORTABILITY',
-        'SAVED RULES',
-        'TRIAGE & AUTOMATION PREFERENCES',
-        'Keep Unmanaged Apps Untouched',
-        '24-Hour Time Format',
-        'ON-DEVICE INTEGRITY & STORAGE',
-        'Zero Telemetry Guarantee',
-        'View Security & Privacy Audit Report',
-      ]) {
-        expect(find.text(shared), findsOneWidget, reason: shared);
-      }
-      expect(find.text('Allow Priority Phone Calls'), findsNothing);
-      expect(find.textContaining('Focus Shield'), findsOneWidget);
-      expect(find.text('Engine health, security & preferences'), findsNothing);
-      expect(find.text('0.00 B'), findsNothing);
-      expect(find.text(scenario.tablet ? 'Encrypted Local Storage' : 'Encrypted Locally'), findsOneWidget);
-      expect(find.textContaining('No internet needed. Your data stays on this'), findsOneWidget);
+        for (final shared in [
+          'Manage Notification Access',
+          'RULES BACKUP & PORTABILITY',
+          'SAVED RULES',
+          'TRIAGE & AUTOMATION PREFERENCES',
+          'Keep Unmanaged Apps Untouched',
+          '24-Hour Time Format',
+          'ON-DEVICE INTEGRITY & STORAGE',
+          'Zero Telemetry Guarantee',
+          'View Security & Privacy Audit Report',
+        ]) {
+          expect(find.text(shared), findsOneWidget, reason: shared);
+        }
+        expect(find.text('Allow Priority Phone Calls'), findsNothing);
+        expect(find.textContaining('Focus Shield'), findsOneWidget);
+        expect(
+          find.text('Engine health, security & preferences'),
+          findsNothing,
+        );
+        expect(find.text('0.00 B'), findsNothing);
+        expect(
+          find.text(
+            scenario.tablet ? 'Encrypted Local Storage' : 'Encrypted Locally',
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.textContaining('No internet needed. Your data stays on this'),
+          findsOneWidget,
+        );
 
-      final tabletOnly = [
-        'ENGINE & BACKGROUND SERVICES',
-        'Standard Rule Profile',
-        'Hardware Keystore',
-        'DIAGNOSTICS & SYSTEM METRICS',
-        'DANGER ZONE',
-        'Licenses',
-        'Export Rules Backup',
-        'Import Rules Backup',
-      ];
-      for (final label in tabletOnly) {
-        expect(find.text(label), scenario.tablet ? findsWidgets : findsNothing, reason: label);
-      }
-      expect(find.text('Export Rules'), scenario.tablet ? findsNothing : findsOneWidget);
-      expect(find.text('Import Rules'), scenario.tablet ? findsNothing : findsOneWidget);
-      expect(find.byKey(const ValueKey('settings-version-footer')), scenario.tablet ? findsNothing : findsOneWidget);
-      expect(find.byKey(const ValueKey('settings-check-updates')), scenario.tablet ? findsOneWidget : findsNothing);
-      if (!scenario.tablet) {
-        final footer = tester.widget<InkWell>(find.byKey(const ValueKey('settings-version-footer')));
-        expect(footer.onTap, isNotNull);
-      }
+        final tabletOnly = [
+          'ENGINE & BACKGROUND SERVICES',
+          'Standard Rule Profile',
+          'Hardware Keystore',
+          'DIAGNOSTICS & SYSTEM METRICS',
+          'DANGER ZONE',
+          'Licenses',
+          'Export Rules Backup',
+          'Import Rules Backup',
+        ];
+        for (final label in tabletOnly) {
+          expect(
+            find.text(label),
+            scenario.tablet ? findsWidgets : findsNothing,
+            reason: label,
+          );
+        }
+        expect(
+          find.text('Export Rules'),
+          scenario.tablet ? findsNothing : findsOneWidget,
+        );
+        expect(
+          find.text('Import Rules'),
+          scenario.tablet ? findsNothing : findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('settings-version-footer')),
+          scenario.tablet ? findsNothing : findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('settings-check-updates')),
+          scenario.tablet ? findsOneWidget : findsNothing,
+        );
+        if (!scenario.tablet) {
+          final footer = tester.widget<InkWell>(
+            find.byKey(const ValueKey('settings-version-footer')),
+          );
+          expect(footer.onTap, isNotNull);
+        }
 
-      final before = repository.unmanagedAppsUntouched;
-      await tester.tap(find.descendant(
-        of: find.byKey(const ValueKey('toggle-unmanaged')),
-        matching: find.byType(StitchSwitch),
-      ));
-      await flushFontsAndSettle(tester);
-      expect(repository.unmanagedAppsUntouched, !before);
-      expect(find.text('CATCH-UP DIGEST'), findsNothing);
-    });
+        final before = repository.unmanagedAppsUntouched;
+        await tester.tap(
+          find.descendant(
+            of: find.byKey(const ValueKey('toggle-unmanaged')),
+            matching: find.byType(StitchSwitch),
+          ),
+        );
+        await flushFontsAndSettle(tester);
+        expect(repository.unmanagedAppsUntouched, !before);
+        expect(find.text('CATCH-UP DIGEST'), findsNothing);
+      },
+    );
   }
 
   for (final scenario in [
@@ -2763,71 +6219,82 @@ void main() {
     (name: 'light tablet', size: const Size(1024, 3000), mode: ThemeMode.light),
     (name: 'dark tablet', size: const Size(1024, 3000), mode: ThemeMode.dark),
   ]) {
-    testWidgets('Settings catch-up digest toggle asks for notification permission (${scenario.name})', (WidgetTester tester) async {
-      tester.view.physicalSize = scenario.size;
-      tester.view.devicePixelRatio = 1.0;
-      const channel = MethodChannel('com.notificationhandler/bridge');
-      var enabled = false;
-      var permission = false;
-      final calls = <String>[];
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(channel, (call) async {
-        calls.add(call.method);
-        switch (call.method) {
-          case 'getDigestSettings':
-            return {'enabled': enabled, 'permissionGranted': permission};
-          case 'setDigestEnabled':
-            enabled = (call.arguments as Map)['enabled'] as bool;
-            return null;
-          case 'requestNotificationPermission':
-            return permission;
-        }
-        return null;
-      });
-      addTearDown(() {
+    testWidgets(
+      'Settings catch-up digest toggle asks for notification permission (${scenario.name})',
+      (WidgetTester tester) async {
+        tester.view.physicalSize = scenario.size;
+        tester.view.devicePixelRatio = 1.0;
+        const channel = MethodChannel('com.notificationhandler/bridge');
+        var enabled = false;
+        var permission = false;
+        final calls = <String>[];
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-            .setMockMethodCallHandler(channel, null);
-        tester.view.resetPhysicalSize();
-        tester.view.resetDevicePixelRatio();
-      });
+            .setMockMethodCallHandler(channel, (call) async {
+              calls.add(call.method);
+              switch (call.method) {
+                case 'getDigestSettings':
+                  return {'enabled': enabled, 'permissionGranted': permission};
+                case 'setDigestEnabled':
+                  enabled = (call.arguments as Map)['enabled'] as bool;
+                  return null;
+                case 'requestNotificationPermission':
+                  return permission;
+              }
+              return null;
+            });
+        addTearDown(() {
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+              .setMockMethodCallHandler(channel, null);
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
 
-      await tester.pumpWidget(MaterialApp(
-        theme: AppTheme.lightTheme,
-        darkTheme: AppTheme.darkTheme,
-        themeMode: scenario.mode,
-        home: SettingsScreen(repository: repository),
-      ));
-      await flushFontsAndSettle(tester);
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AppTheme.lightTheme,
+            darkTheme: AppTheme.darkTheme,
+            themeMode: scenario.mode,
+            home: SettingsScreen(repository: repository),
+          ),
+        );
+        await flushFontsAndSettle(tester);
 
-      expect(find.text('CATCH-UP DIGEST'), findsOneWidget);
-      expect(find.text('Notify When Quiet Hours End'), findsOneWidget);
-      expect(find.text('NEEDS PERMISSION'), findsNothing);
+        expect(find.text('CATCH-UP DIGEST'), findsOneWidget);
+        expect(find.text('Notify When Quiet Hours End'), findsOneWidget);
+        expect(find.text('NEEDS PERMISSION'), findsNothing);
 
-      final toggle = find.descendant(
-        of: find.byKey(const ValueKey('toggle-digest')),
-        matching: find.byType(StitchSwitch),
-      );
-      await tester.tap(toggle);
-      await flushFontsAndSettle(tester);
-      expect(enabled, isTrue);
-      expect(calls, contains('requestNotificationPermission'));
-      expect(find.text('NEEDS PERMISSION'), findsOneWidget);
-      expect(find.byKey(const ValueKey('settings-digest-allow')), findsOneWidget);
+        final toggle = find.descendant(
+          of: find.byKey(const ValueKey('toggle-digest')),
+          matching: find.byType(StitchSwitch),
+        );
+        await tester.tap(toggle);
+        await flushFontsAndSettle(tester);
+        expect(enabled, isTrue);
+        expect(calls, contains('requestNotificationPermission'));
+        expect(find.text('NEEDS PERMISSION'), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('settings-digest-allow')),
+          findsOneWidget,
+        );
 
-      permission = true;
-      await tester.tap(find.byKey(const ValueKey('settings-digest-allow')));
-      await flushFontsAndSettle(tester);
-      expect(find.text('ALLOWED'), findsOneWidget);
-      expect(find.byKey(const ValueKey('settings-digest-allow')), findsNothing);
+        permission = true;
+        await tester.tap(find.byKey(const ValueKey('settings-digest-allow')));
+        await flushFontsAndSettle(tester);
+        expect(find.text('ALLOWED'), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('settings-digest-allow')),
+          findsNothing,
+        );
 
-      calls.clear();
-      await tester.tap(toggle);
-      await flushFontsAndSettle(tester);
-      expect(enabled, isFalse);
-      expect(calls, isNot(contains('requestNotificationPermission')));
-      expect(find.text('ALLOWED'), findsNothing);
-      expect(tester.takeException(), isNull);
-    });
+        calls.clear();
+        await tester.tap(toggle);
+        await flushFontsAndSettle(tester);
+        expect(enabled, isFalse);
+        expect(calls, isNot(contains('requestNotificationPermission')));
+        expect(find.text('ALLOWED'), findsNothing);
+        expect(tester.takeException(), isNull);
+      },
+    );
   }
 
   group('Apply rules wizard', () {
@@ -2836,17 +6303,120 @@ void main() {
         DiscoveredAppInfo(packageName: 'com.slack', displayName: 'Slack'),
         DiscoveredAppInfo(packageName: 'com.mail', displayName: 'Mail'),
       ];
-      await repository.addApp(ManagedApp(
-        id: 'app_slack',
-        packageName: 'com.slack',
-        displayName: 'Slack',
-        createdAt: DateTime(2026),
-        updatedAt: DateTime(2026),
-      ));
+      await repository.addApp(
+        ManagedApp(
+          id: 'app_slack',
+          packageName: 'com.slack',
+          displayName: 'Slack',
+          createdAt: DateTime(2026),
+          updatedAt: DateTime(2026),
+        ),
+      );
     }
 
-    testWidgets('phone: FAB → rules → apps → review → apply, then undo per rule and all',
-        (tester) async {
+    testWidgets(
+      'phone: FAB → rules → apps → review → apply, then undo per rule and all',
+      (tester) async {
+        tester.view.physicalSize = const Size(390, 1400);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+        await seed();
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AppTheme.darkTheme,
+            home: DashboardScreen(repository: repository),
+          ),
+        );
+        await flushFontsAndSettle(tester);
+
+        final fab = find.byKey(const ValueKey('rules-apply-fab'));
+        expect(fab, findsOneWidget);
+        await tester.longPress(find.text('Slack'));
+        await flushFontsAndSettle(tester);
+        expect(fab, findsNothing, reason: 'hidden during multi-select');
+        await tester.tap(find.byKey(const Key('select_all_checkbox')));
+        await flushFontsAndSettle(tester);
+        expect(fab, findsOneWidget);
+
+        await tester.tap(fab);
+        await flushFontsAndSettle(tester);
+        expect(find.byType(BulkApplyScreen), findsOneWidget);
+
+        final next = find.byKey(const ValueKey('bulk-next'));
+        expect(tester.widget<FilledButton>(next).onPressed, isNull);
+        await tester.tap(
+          find.byKey(const ValueKey('bulk-rule-template_work_focus')),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.text('Block · 9:00 AM - 5:00 PM · Mon-Fri'),
+          findsOneWidget,
+        );
+        await tester.tap(next);
+        await flushFontsAndSettle(tester);
+
+        await tester.tap(find.byKey(const ValueKey('bulk-select-all')));
+        await tester.pumpAndSettle();
+        await tester.tap(next);
+        await flushFontsAndSettle(tester);
+
+        expect(find.text('1 rule → 2 apps'), findsOneWidget);
+        expect(
+          tester
+              .widget<Text>(find.byKey(const ValueKey('bulk-review-line')))
+              .data,
+          '2 new schedules',
+        );
+        expect(find.text('NEW'), findsOneWidget);
+
+        await tester.tap(find.byKey(const ValueKey('bulk-apply')));
+        await flushFontsAndSettle(tester);
+
+        expect(find.text('Rules applied'), findsOneWidget);
+        expect(repository.schedules.length, 2);
+        final mail = repository.managedApps.firstWhere(
+          (a) => a.packageName == 'com.mail',
+        );
+
+        final slackRule = repository.getRulesForApp('app_slack').single;
+        await tester.tap(
+          find.byKey(ValueKey('bulk-result-remove-rule-${slackRule.id}')),
+        );
+        await flushFontsAndSettle(tester);
+        expect(find.text('Remove Focus Hours?'), findsOneWidget);
+        await tester.tap(find.byKey(const ValueKey('bulk-result-confirm')));
+        await pumpFor(tester, const Duration(milliseconds: 600));
+        expect(repository.getRulesForApp('app_slack'), isEmpty);
+        expect(
+          repository.managedApps.any((a) => a.id == 'app_slack'),
+          isTrue,
+          reason: 'pre-existing app is kept',
+        );
+        expect(find.text('Removed Focus Hours from Slack'), findsOneWidget);
+        await pumpFor(tester, const Duration(seconds: 5));
+
+        await tester.tap(find.byKey(const ValueKey('bulk-result-undo-all')));
+        await flushFontsAndSettle(tester);
+        await tester.tap(find.byKey(const ValueKey('bulk-result-confirm')));
+        await pumpFor(tester, const Duration(milliseconds: 600));
+        expect(repository.schedules, isEmpty);
+        expect(
+          repository.managedApps.any((a) => a.id == mail.id),
+          isFalse,
+          reason: 'app added by the batch is removed when empty',
+        );
+        expect(find.text('Rules applied'), findsNothing);
+        await pumpFor(tester, const Duration(seconds: 5));
+      },
+    );
+
+    testWidgets('step 1: New rule creates a saved rule and selects it', (
+      tester,
+    ) async {
       tester.view.physicalSize = const Size(390, 1400);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(() {
@@ -2854,88 +6424,12 @@ void main() {
         tester.view.resetDevicePixelRatio();
       });
       await seed();
-
-      await tester.pumpWidget(MaterialApp(
-        theme: AppTheme.darkTheme,
-        home: DashboardScreen(repository: repository),
-      ));
-      await flushFontsAndSettle(tester);
-
-      final fab = find.byKey(const ValueKey('rules-apply-fab'));
-      expect(fab, findsOneWidget);
-      await tester.longPress(find.text('Slack'));
-      await flushFontsAndSettle(tester);
-      expect(fab, findsNothing, reason: 'hidden during multi-select');
-      await tester.tap(find.byKey(const Key('select_all_checkbox')));
-      await flushFontsAndSettle(tester);
-      expect(fab, findsOneWidget);
-
-      await tester.tap(fab);
-      await flushFontsAndSettle(tester);
-      expect(find.byType(BulkApplyScreen), findsOneWidget);
-
-      final next = find.byKey(const ValueKey('bulk-next'));
-      expect(tester.widget<FilledButton>(next).onPressed, isNull);
-      await tester.tap(find.byKey(const ValueKey('bulk-rule-template_work_focus')));
-      await tester.pumpAndSettle();
-      expect(find.text('Block · 9:00 AM - 5:00 PM · Mon-Fri'), findsOneWidget);
-      await tester.tap(next);
-      await flushFontsAndSettle(tester);
-
-      await tester.tap(find.byKey(const ValueKey('bulk-select-all')));
-      await tester.pumpAndSettle();
-      await tester.tap(next);
-      await flushFontsAndSettle(tester);
-
-      expect(find.text('1 rule → 2 apps'), findsOneWidget);
-      expect(
-        tester.widget<Text>(find.byKey(const ValueKey('bulk-review-line'))).data,
-        '2 new schedules',
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.darkTheme,
+          home: BulkApplyScreen(repository: repository),
+        ),
       );
-      expect(find.text('NEW'), findsOneWidget);
-
-      await tester.tap(find.byKey(const ValueKey('bulk-apply')));
-      await flushFontsAndSettle(tester);
-
-      expect(find.text('Rules applied'), findsOneWidget);
-      expect(repository.schedules.length, 2);
-      final mail = repository.managedApps.firstWhere((a) => a.packageName == 'com.mail');
-
-      final slackRule = repository.getRulesForApp('app_slack').single;
-      await tester.tap(find.byKey(ValueKey('bulk-result-remove-rule-${slackRule.id}')));
-      await flushFontsAndSettle(tester);
-      expect(find.text('Remove Focus Hours?'), findsOneWidget);
-      await tester.tap(find.byKey(const ValueKey('bulk-result-confirm')));
-      await pumpFor(tester, const Duration(milliseconds: 600));
-      expect(repository.getRulesForApp('app_slack'), isEmpty);
-      expect(repository.managedApps.any((a) => a.id == 'app_slack'), isTrue,
-          reason: 'pre-existing app is kept');
-      expect(find.text('Removed Focus Hours from Slack'), findsOneWidget);
-      await pumpFor(tester, const Duration(seconds: 5));
-
-      await tester.tap(find.byKey(const ValueKey('bulk-result-undo-all')));
-      await flushFontsAndSettle(tester);
-      await tester.tap(find.byKey(const ValueKey('bulk-result-confirm')));
-      await pumpFor(tester, const Duration(milliseconds: 600));
-      expect(repository.schedules, isEmpty);
-      expect(repository.managedApps.any((a) => a.id == mail.id), isFalse,
-          reason: 'app added by the batch is removed when empty');
-      expect(find.text('Rules applied'), findsNothing);
-      await pumpFor(tester, const Duration(seconds: 5));
-    });
-
-    testWidgets('step 1: New rule creates a saved rule and selects it', (tester) async {
-      tester.view.physicalSize = const Size(390, 1400);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(() {
-        tester.view.resetPhysicalSize();
-        tester.view.resetDevicePixelRatio();
-      });
-      await seed();
-      await tester.pumpWidget(MaterialApp(
-        theme: AppTheme.darkTheme,
-        home: BulkApplyScreen(repository: repository),
-      ));
       await flushFontsAndSettle(tester);
 
       // Same schedule as Focus Hours: offered to use the existing rule.
@@ -2959,14 +6453,18 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('schedule-save-fab')));
       await pumpFor(tester, const Duration(milliseconds: 600));
 
-      final created = repository.ruleTemplates.firstWhere((t) => t.name == 'Weekend calm');
+      final created = repository.ruleTemplates.firstWhere(
+        (t) => t.name == 'Weekend calm',
+      );
       expect(created.daysOfWeek, {6, 7});
       expect(find.byKey(ValueKey('bulk-rule-${created.id}')), findsOneWidget);
       expect(find.text('2 rules selected'), findsOneWidget);
       await pumpFor(tester, const Duration(seconds: 5));
     });
 
-    testWidgets('tablet: panels side by side with review bar Apply', (tester) async {
+    testWidgets('tablet: panels side by side with review bar Apply', (
+      tester,
+    ) async {
       tester.view.physicalSize = const Size(1280, 900);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(() {
@@ -2976,22 +6474,25 @@ void main() {
       await seed();
 
       BulkApplyResult? popped;
-      await tester.pumpWidget(MaterialApp(
-        theme: AppTheme.darkTheme,
-        home: Builder(
-          builder: (context) => Scaffold(
-            body: TextButton(
-              onPressed: () async {
-                popped = await Navigator.of(context).push<BulkApplyResult>(
-                  MaterialPageRoute(
-                      builder: (_) => BulkApplyScreen(repository: repository)),
-                );
-              },
-              child: const Text('open'),
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.darkTheme,
+          home: Builder(
+            builder: (context) => Scaffold(
+              body: TextButton(
+                onPressed: () async {
+                  popped = await Navigator.of(context).push<BulkApplyResult>(
+                    MaterialPageRoute(
+                      builder: (_) => BulkApplyScreen(repository: repository),
+                    ),
+                  );
+                },
+                child: const Text('open'),
+              ),
             ),
           ),
         ),
-      ));
+      );
       await tester.tap(find.text('open'));
       await flushFontsAndSettle(tester);
 
@@ -3009,7 +6510,10 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('bulk-apply')));
       await flushFontsAndSettle(tester);
       expect(popped?.addedCount, 1);
-      expect(repository.managedApps.any((a) => a.packageName == 'com.mail'), isTrue);
+      expect(
+        repository.managedApps.any((a) => a.packageName == 'com.mail'),
+        isTrue,
+      );
     });
   });
 }

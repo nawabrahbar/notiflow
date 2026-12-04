@@ -20,9 +20,14 @@ object AppThemePrefs {
     fun mode(context: Context): String =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_MODE, SYSTEM) ?: SYSTEM
 
-    fun setMode(context: Context, activity: Activity?, mode: String) {
+    fun setMode(context: Context, activity: Activity?, mode: String, synchronous: Boolean = false) {
         val value = if (mode == LIGHT || mode == DARK) mode else SYSTEM
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY_MODE, value).apply()
+        val editor = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY_MODE, value)
+        if (synchronous) {
+            check(editor.commit()) { "Could not save theme settings" }
+        } else {
+            editor.apply()
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && activity != null) {
             // Android remembers this theme for the next launches of the app.
             val theme = when (value) {

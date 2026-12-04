@@ -36,6 +36,36 @@ class NotiflowDatabaseTest {
         )
 
     @Test
+    fun resetAllDataClearsAllUserTablesAndRestoresInsightsDefaults() {
+        val now = System.currentTimeMillis()
+        val window = database.upsertWindow("com.example.chat", "Chat", "Work", now - 1000, now + 1000)
+        database.recordEvent(event("held", now), window, 2000)
+        database.holdNotification("held", "com.example.chat", window, now + 1000)
+        database.setInsightsEnabled(false)
+        database.writableDatabase.execSQL("INSERT OR REPLACE INTO insight_active VALUES('active', ?)", arrayOf(now))
+        database.writableDatabase.execSQL(
+            "INSERT INTO insight_summaries VALUES('com.example.chat', ?, ?, 'allowed')", arrayOf(now, now)
+        )
+
+        database.resetAllData()
+
+        for (table in listOf(
+            "held_notifications", "notification_events", "rule_windows",
+            "insight_hours", "insight_active", "insight_summaries"
+        )) {
+            database.readableDatabase.rawQuery("SELECT COUNT(*) FROM $table", null).use {
+                assertTrue(it.moveToFirst())
+                assertEquals(table, 0, it.getInt(0))
+            }
+        }
+        assertTrue(database.getInsightsJson().contains("\"enabled\":true"))
+        database.readableDatabase.rawQuery("SELECT COUNT(*) FROM insight_coverage WHERE end_ms IS NULL", null).use {
+            assertTrue(it.moveToFirst())
+            assertEquals(1, it.getInt(0))
+        }
+    }
+
+    @Test
     fun historySourceSurvivesUpdatesAndPerAppDeletionKeepsOtherActivity() {
         val window = database.upsertWindow("com.example.chat", "Chat", "Quick Mute", 1000, 9000)
         database.recordEvent(event("history", 2000).copy(isHistoryOnly = true), window, 2000)
@@ -78,6 +108,18 @@ class NotiflowDatabaseTest {
                 INSERT INTO notification_events(package_name,title,post_time_ms,action)
                 VALUES('com.example.chat','Before upgrade',1000,'allowed')
             """.trimIndent())
+            db.execSQL("""
+                CREATE TABLE rule_windows (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT, package_name TEXT NOT NULL,
+                    app_name TEXT, rule_name TEXT, start_ms INTEGER NOT NULL,
+                    end_ms INTEGER NOT NULL, reviewed INTEGER NOT NULL DEFAULT 0,
+                    digest_posted INTEGER NOT NULL DEFAULT 0
+                )
+            """.trimIndent())
+            db.execSQL("""
+                INSERT INTO rule_windows(package_name,start_ms,end_ms)
+                VALUES('com.example.chat',1000,9000)
+            """.trimIndent())
             db.version = 2
         }
         database = NotiflowDatabase(context, name)
@@ -85,6 +127,96 @@ class NotiflowDatabaseTest {
         assertEquals(1, events.length())
         assertEquals("Before upgrade", events.getJSONObject(0).getString("title"))
         assertFalse(events.getJSONObject(0).getBoolean("isHistoryOnly"))
+        fun backupId(table: String): String =
+            database.readableDatabase.rawQuery("SELECT backup_id FROM $table", null).use {
+                assertTrue(it.moveToFirst())
+                it.getString(0).also { id -> assertTrue(id.isNotBlank()) }
+            }
+        val eventId = backupId("notification_events")
+        val windowId = backupId("rule_windows")
+        database.close()
+        database = NotiflowDatabase(context, name)
+        assertEquals(eventId, backupId("notification_events"))
+        assertEquals(windowId, backupId("rule_windows"))
+    }
+
+    @Test
+    fun backupIdentitiesStayStableOnUpdatesAndDifferForDistinctRows() {
+        val window = database.upsertWindow("com.example.chat", "Chat", "Work", 1000, 9000)
+        database.recordEvent(event("first", 2000), window, 2000)
+        fun ids(table: String): List<String> =
+            database.readableDatabase.rawQuery("SELECT backup_id FROM $table ORDER BY id", null).use { c ->
+                buildList { while (c.moveToNext()) add(c.getString(0)) }
+            }
+        val originalEventId = ids("notification_events").single()
+        val originalWindowId = ids("rule_windows").single()
+
+        database.recordEvent(event("first", 3000, "Updated"), window, 2000)
+        database.upsertWindow("com.example.chat", "Chat", "Work", 1000, 10000)
+        database.recordEvent(event("second", 6000), window, 2000)
+
+        assertEquals(originalWindowId, ids("rule_windows").single())
+        val eventIds = ids("notification_events")
+        assertEquals(originalEventId, eventIds.first())
+        assertEquals(2, eventIds.toSet().size)
+    }
+
+    @Test
+    fun backupSnapshotIncludesOnlySelectedRecentDataAndDeduplicatesOverlaps() {
+        val now = System.currentTimeMillis()
+        val window = database.upsertWindow("com.example.chat", "Chat", "Work", now - 300_000, now - 120_000)
+        database.recordEvent(event("history", now - 180_000).copy(isHistoryOnly = true), window, 2000)
+        database.recordEvent(event("allowed", now - 90_000).copy(isBlocked = false), null, 2000)
+        database.recordEvent(event("old", now - NotiflowDatabase.RETENTION_MS - 1), null, 2000)
+
+        val selected = org.json.JSONObject(database.getBackupSnapshot(setOf("history", "silenced", "digest"), false, now))
+        assertFalse(selected.has("insights"))
+        val activity = selected.getJSONObject("activity")
+        val events = activity.getJSONArray("events")
+        assertEquals(1, events.length())
+        assertTrue(events.getJSONObject(0).getBoolean("historyOnly"))
+        assertEquals(1, activity.getJSONArray("windows").length())
+        assertEquals(activity.getJSONArray("windows").getJSONObject(0).getString("id"), events.getJSONObject(0).getString("windowId"))
+        val ranges = activity.getJSONArray("ranges")
+        assertEquals(3, ranges.length())
+        for (i in 0 until ranges.length()) {
+            assertEquals(now - 180_000, ranges.getJSONObject(i).getLong("startMs"))
+            assertEquals(now - 180_000, ranges.getJSONObject(i).getLong("endMs"))
+        }
+
+        val insights = org.json.JSONObject(database.getBackupSnapshot(emptySet(), true, now))
+        assertFalse(insights.has("activity"))
+        assertTrue(insights.getJSONObject("insights").getJSONArray("buckets").length() > 0)
+        val noDigest = org.json.JSONObject(database.getBackupSnapshot(setOf("history"), false, now))
+            .getJSONObject("activity")
+        assertEquals(0, noDigest.getJSONArray("windows").length())
+        assertFalse(noDigest.getJSONArray("events").getJSONObject(0).has("windowId"))
+    }
+
+    @Test
+    fun backupSnapshotRejectsUnknownCategories() {
+        try {
+            database.getBackupSnapshot(setOf("unexpected"), false, System.currentTimeMillis())
+            fail("Unknown categories must be rejected")
+        } catch (_: IllegalArgumentException) {
+            assertEquals(0, JSONArray(database.getEventsJson(0)).length())
+        }
+
+        @Test
+        fun restoreCountsOnlyExpiredEventsInSelectedCategories() {
+            val now = System.currentTimeMillis()
+            val old = now - NotiflowDatabase.RETENTION_MS - 1
+            val snapshot = """{"activity":{"ranges":[],"windows":[],"events":[
+                {"id":"history","packageName":"com.example.chat","timestampMs":$old,"action":"allowed","historyOnly":true},
+                {"id":"other","packageName":"com.example.chat","timestampMs":$old,"action":"silenced","historyOnly":false}
+            ]}}"""
+            val result = database.restoreBackupSnapshot(
+                snapshot, setOf("com.example.chat"), setOf("history"), false,
+                emptySet(), false, now
+            )
+            assertEquals(1, result.getInt("oldEvents"))
+            assertEquals(0, result.getInt("events"))
+        }
     }
 
     @Test
@@ -132,6 +264,52 @@ class NotiflowDatabaseTest {
         assertEquals(1, digest.length())
         assertEquals(2, digest.getJSONObject(0).getJSONArray("events").length())
         assertEquals(2, JSONArray(database.getEventsJson(0)).length())
+    }
+
+    @Test
+    fun insightsSurviveLogDeletionAndDoNotCountUpdatesTwice() {
+        val now = System.currentTimeMillis()
+        database.recordEvent(event("first", now), null, 2000)
+        database.recordEvent(event("first", now + 3000, "Updated"), null, 2000)
+        database.clearAll()
+        database.recordEvent(event("first", now + 6000, "Updated again"), null, 2000)
+        var insights = org.json.JSONObject(database.getInsightsJson())
+        assertEquals(1, insights.getJSONArray("buckets").getJSONObject(0).getInt("silenced"))
+        database.forgetInsightNotification("first")
+        database.recordEvent(event("first", now + 9000, "New notification"), null, 2000)
+        insights = org.json.JSONObject(database.getInsightsJson())
+        assertEquals(2, insights.getJSONArray("buckets").getJSONObject(0).getInt("silenced"))
+        database.clearInsights()
+        assertEquals(0, org.json.JSONObject(database.getInsightsJson()).getJSONArray("buckets").length())
+        assertTrue(JSONArray(database.getEventsJson(0)).length() > 0)
+    }
+
+    @Test
+    fun insightsRespectCollectionToggleAndReplaceSummaryCounts() {
+        val now = System.currentTimeMillis()
+        database.recordEvent(event("summary", now).copy(isGroupSummary = true), null, 2000)
+        database.recordEvent(event("child", now + 1000), null, 2000)
+        val bucket = org.json.JSONObject(database.getInsightsJson()).getJSONArray("buckets").getJSONObject(0)
+        assertEquals(1, bucket.getInt("silenced"))
+        database.setInsightsEnabled(false)
+        database.recordEvent(event("paused", now + 5000), null, 2000)
+        database.setInsightsEnabled(true)
+        database.recordEvent(event("resumed", now + 8000), null, 2000)
+        val result = org.json.JSONObject(database.getInsightsJson())
+        assertEquals(2, result.getJSONArray("buckets").getJSONObject(0).getInt("silenced"))
+        assertEquals(2, result.getJSONArray("coverage").length())
+    }
+
+    @Test
+    fun clearingSelectedAppsKeepsOtherEventsAndInsightCounts() {
+        val now = System.currentTimeMillis()
+        database.recordEvent(event("first", now), null, 2000)
+        database.recordEvent(event("second", now).copy(packageName = "com.other"), null, 2000)
+        database.deleteActivityForApps(listOf("com.example.chat"))
+        val events = JSONArray(database.getEventsJson(0))
+        assertEquals(1, events.length())
+        assertEquals("com.other", events.getJSONObject(0).getString("packageName"))
+        assertEquals(2, org.json.JSONObject(database.getInsightsJson()).getJSONArray("buckets").length())
     }
 
     @Test

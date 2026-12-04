@@ -14,6 +14,8 @@ import '../../platform/notification_platform_interface.dart';
 import '../theme/app_theme.dart';
 import '../widgets/stitch_header.dart';
 import '../widgets/app_toast.dart';
+import '../widgets/app_dialog.dart';
+import '../widgets/bottom_sheet_constraints.dart';
 import 'app_details_screen.dart';
 import 'schedule_editor_screen.dart';
 
@@ -266,7 +268,7 @@ class _AddAppsScreenState extends State<AddAppsScreen> {
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      constraints: const BoxConstraints(maxWidth: 560),
+      constraints: bottomSheetConstraints(context, maxWidth: 560),
       builder: (context) => ConstrainedBox(
         constraints: BoxConstraints(
           maxHeight: MediaQuery.sizeOf(context).height * 0.85,
@@ -437,23 +439,15 @@ class _AddAppsScreenState extends State<AddAppsScreen> {
     } else if (action == 'delete') {
       final confirmed = await showDialog<bool>(
         context: context,
-        builder: (context) => AlertDialog(
-          title: Text('Delete history for ${app.displayName}?'),
-          content: const Text(
-            'Deletes notifications recorded in History-only mode, including their '
-            'digest entries. Recording stays on. Other activity is kept.',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: const Text('Cancel'),
-            ),
-            TextButton(
-              key: const ValueKey('history-delete-confirm'),
-              onPressed: () => Navigator.pop(context, true),
-              child: const Text('Delete'),
-            ),
-          ],
+        builder: (context) => AppConfirmationDialog(
+          title: 'Delete history for ${app.displayName}?',
+          message: 'Deletes notifications recorded in History-only mode, including their '
+              'digest entries. Recording stays on. Other activity is kept.',
+          destructive: true,
+          confirmLabel: 'Delete',
+          confirmKey: const ValueKey('history-delete-confirm'),
+          onCancel: () => Navigator.pop(context, false),
+          onConfirm: () => Navigator.pop(context, true),
         ),
       );
       if (confirmed != true || !mounted) return;
