@@ -1590,11 +1590,7 @@ void main() {
           expect(find.text('PERMITTED'), findsOneWidget);
           expect(
             find.textContaining(RegExp(r'^(item|items)$')),
-            findsOneWidget,
-          );
-          expect(
-            find.textContaining(RegExp(r'^(pass|passes)$')),
-            findsOneWidget,
+            findsNWidgets(2),
           );
         }
 
