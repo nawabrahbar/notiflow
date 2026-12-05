@@ -535,6 +535,20 @@ void main() {
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
     final removed = <String>[];
     var deleteAllCalled = false;
+    final sampleIcon = base64Decode(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGMAAQAABQABDQottAAAAABJRU5ErkJggg==',
+    );
+    mockPlatform.installedApps = [
+      DiscoveredAppInfo(
+        packageName: 'com.first',
+        displayName: 'First App',
+        iconBytes: sampleIcon,
+      ),
+      const DiscoveredAppInfo(
+        packageName: 'com.second',
+        displayName: 'Second App',
+      ),
+    ];
     const appNames = {'com.first': 'First App', 'com.second': 'Second App'};
     messenger.setMockMethodCallHandler(channel, (call) async {
       if (call.method == 'deleteActivityForApps') {
@@ -587,6 +601,61 @@ void main() {
     expect(find.text('com.second'), findsNothing);
     expect(find.text('First App'), findsWidgets);
     expect(find.text('Second App'), findsWidgets);
+
+    // Requirement 1: APPS TO CLEAR heading is uppercase and bold.
+    expect(find.text('Apps to clear'), findsNothing);
+    final appsHeadingFinder = find.text('APPS TO CLEAR');
+    expect(appsHeadingFinder, findsOneWidget);
+    final headingStyle = tester.widget<Text>(appsHeadingFinder).style;
+    expect(headingStyle?.fontWeight, FontWeight.w700);
+
+    // Requirement 2: App icons render for each row (Image.memory + fallback Icon).
+    final firstIconFinder = find.byKey(
+      const ValueKey('clear-activity-icon-com.first'),
+    );
+    final secondIconFinder = find.byKey(
+      const ValueKey('clear-activity-icon-com.second'),
+    );
+    expect(firstIconFinder, findsOneWidget);
+    expect(secondIconFinder, findsOneWidget);
+    expect(
+      find.descendant(
+        of: firstIconFinder,
+        matching: find.byWidgetPredicate(
+          (w) => w is Image && w.image is MemoryImage,
+        ),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: secondIconFinder, matching: find.byType(Icon)),
+      findsOneWidget,
+    );
+
+    // Requirement 3: App name matches APPS TO CLEAR fontSize, normal casing, not bold.
+    final firstAppTextFinder = find.descendant(
+      of: find.byKey(const ValueKey('clear-activity-com.first')),
+      matching: find.text('First App'),
+    );
+    expect(firstAppTextFinder, findsOneWidget);
+    final appNameStyle = tester.widget<Text>(firstAppTextFinder).style;
+    expect(appNameStyle?.fontSize, equals(headingStyle?.fontSize));
+    expect(appNameStyle?.fontWeight, FontWeight.w400);
+
+    // Requirement 4: Clear All sits above APPS TO CLEAR (away from Clear selected).
+    final clearAllFinder = find.byKey(
+      const ValueKey('clear-activity-all-button'),
+    );
+    expect(clearAllFinder, findsOneWidget);
+    expect(
+      tester.getBottomLeft(clearAllFinder).dy,
+      lessThan(tester.getTopLeft(appsHeadingFinder).dy),
+    );
+    expect(
+      tester.getBottomLeft(clearAllFinder).dy,
+      lessThan(tester.getTopLeft(find.text('Clear selected (0)')).dy),
+    );
+
     await tester.tap(find.byKey(const ValueKey('clear-activity-com.first')));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Clear selected (1)'));
@@ -597,12 +666,142 @@ void main() {
 
     await tester.tap(find.text('Clear Log'));
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('Clear All'));
-    await tester.tap(find.text('Clear All'));
+    // Select an app before opening Clear All confirmation to verify state preservation on cancel.
+    await tester.tap(find.byKey(const ValueKey('clear-activity-com.second')));
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widget<CheckboxListTile>(
+            find.byKey(const ValueKey('clear-activity-com.second')),
+          )
+          .value,
+      isTrue,
+    );
+
+    await tester.ensureVisible(clearAllFinder);
+    await tester.tap(clearAllFinder);
+    await tester.pumpAndSettle();
+    expect(find.text('Clear all activity?'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('confirm-clear-all-activity')),
+      findsOneWidget,
+    );
+
+    // Cancelling confirmation returns to the sheet with selections preserved.
+    await tester.tap(
+      find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.text('Cancel'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(deleteAllCalled, isFalse);
+    expect(find.text('Clear all activity?'), findsNothing);
+    expect(find.text('Clear Activity Log?'), findsOneWidget);
+    expect(
+      tester
+          .widget<CheckboxListTile>(
+            find.byKey(const ValueKey('clear-activity-com.second')),
+          )
+          .value,
+      isTrue,
+    );
+
+    // Confirming Clear All deletes all activity details.
+    await tester.ensureVisible(clearAllFinder);
+    await tester.tap(clearAllFinder);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('confirm-clear-all-activity')));
     await flushFontsAndSettle(tester);
     expect(deleteAllCalled, isTrue);
     expect(find.text('Second App'), findsNothing);
+    expect(tester.takeException(), isNull);
   });
+
+  for (final scenario in [
+    (name: 'light', theme: AppTheme.lightTheme, textScale: 1.0),
+    (name: 'dark', theme: AppTheme.darkTheme, textScale: 1.0),
+    (name: 'light-large-text', theme: AppTheme.lightTheme, textScale: 1.4),
+  ]) {
+    testWidgets(
+      'Clear Activity sheet fits <= 85% height without overflow on 360px phone (${scenario.name})',
+      (tester) async {
+        tester.view.physicalSize = const Size(360, 780);
+        tester.view.devicePixelRatio = 1;
+        const channel = MethodChannel('com.notificationhandler/bridge');
+        final messenger =
+            TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+        messenger.setMockMethodCallHandler(channel, (call) async {
+          if (call.method == 'getActivityLog') {
+            return jsonEncode([
+              {
+                'id': 'ev-1',
+                'packageName': 'com.example.alpha',
+                'appName': 'Alpha Messenger',
+                'timestampMs': 1795000000000,
+                'isBlocked': false,
+                'title': 'Ping',
+                'message': 'Ping',
+              },
+              {
+                'id': 'ev-2',
+                'packageName': 'com.example.hidden',
+                'appName': 'com.example.hidden',
+                'timestampMs': 1795000001000,
+                'isBlocked': true,
+                'title': 'Alert',
+                'message': 'Alert',
+              },
+            ]);
+          }
+          return null;
+        });
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+          messenger.setMockMethodCallHandler(channel, null);
+        });
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: scenario.theme,
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(context)
+                  .copyWith(textScaler: TextScaler.linear(scenario.textScale)),
+              child: child!,
+            ),
+            home: Scaffold(body: ActivityScreen(repository: repository)),
+          ),
+        );
+        await flushFontsAndSettle(tester);
+
+        await tester.tap(find.text('Clear Log'));
+        await tester.pumpAndSettle();
+
+        expect(
+          tester.getSize(find.byType(BottomSheet)).height,
+          lessThanOrEqualTo(780 * 0.85),
+        );
+        expect(find.text('Clear entire log'), findsOneWidget);
+        expect(find.text('Remove details for all 2 apps'), findsOneWidget);
+        expect(find.text('APPS TO CLEAR'), findsOneWidget);
+        expect(find.text('Alpha Messenger'), findsWidgets);
+        expect(find.text('App name unavailable'), findsWidgets);
+        expect(find.text('com.example.hidden'), findsNothing);
+        expect(tester.takeException(), isNull);
+
+        await tester.ensureVisible(
+          find.byKey(const ValueKey('clear-activity-all-button')),
+        );
+        await tester.tap(
+          find.byKey(const ValueKey('clear-activity-all-button')),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Clear all activity?'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
 
   testWidgets(
     'Activity detail hides package ID and uses the activity-card icon size',
@@ -965,6 +1164,166 @@ void main() {
     );
   }
 
+  for (final size in [const Size(390, 844), const Size(1024, 1100)]) {
+    testWidgets('Dashboard activity cards open matching filters at $size', (
+      tester,
+    ) async {
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1;
+      const channel = MethodChannel('com.notificationhandler/bridge');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      final now = DateTime.now().millisecondsSinceEpoch;
+      final events = <Map<String, dynamic>>[
+        {
+          'id': 'muted-1',
+          'packageName': 'example.muted',
+          'appName': 'Muted App',
+          'timestampMs': now,
+          'isBlocked': true,
+          'title': 'Silenced message',
+        },
+        {
+          'id': 'muted-2',
+          'packageName': 'example.muted2',
+          'appName': 'Other App',
+          'timestampMs': now - 1000,
+          'isBlocked': true,
+          'title': 'Other silenced message',
+        },
+        {
+          'id': 'allowed-1',
+          'packageName': 'example.allowed',
+          'appName': 'Allowed App',
+          'timestampMs': now - 2000,
+          'isBlocked': false,
+          'title': 'Allowed message',
+        },
+        {
+          'id': 'history-1',
+          'packageName': 'example.history',
+          'appName': 'History App',
+          'timestampMs': now - 3000,
+          'isBlocked': false,
+          'isHistoryOnly': true,
+          'title': 'History message',
+        },
+      ];
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'getActivityLog') return jsonEncode(events);
+        if (call.method == 'consumePendingDigestOpen') return false;
+        return null;
+      });
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+        messenger.setMockMethodCallHandler(channel, null);
+      });
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme,
+          home: MainNavigationShell(repository: repository),
+        ),
+      );
+      await flushFontsAndSettle(tester);
+      final close = find.byKey(const ValueKey('whats-new-close'));
+      if (close.evaluate().isNotEmpty) {
+        await tester.tap(close);
+        await flushFontsAndSettle(tester);
+      }
+
+      final intercepted = find.byKey(const ValueKey('dashboard-intercepted'));
+      final permitted = find.byKey(const ValueKey('dashboard-permitted'));
+      expect(
+        find.descendant(of: intercepted, matching: find.text('2')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: permitted, matching: find.text('1')),
+        findsOneWidget,
+      );
+      events.add({
+        'id': 'allowed-2',
+        'packageName': 'example.allowed2',
+        'appName': 'Second Allowed App',
+        'timestampMs': now - 4000,
+        'isBlocked': false,
+        'title': 'Second allowed message',
+      });
+      await messenger.handlePlatformMessage(
+        channel.name,
+        const StandardMethodCodec().encodeMethodCall(
+          const MethodCall('onActivityUpdated'),
+        ),
+        (_) {},
+      );
+      await flushFontsAndSettle(tester);
+      expect(
+        find.descendant(of: permitted, matching: find.text('2')),
+        findsOneWidget,
+      );
+      await tester.tap(intercepted);
+      await flushFontsAndSettle(tester);
+      expect(
+        tester
+            .getRect(find.byKey(const ValueKey('activity-filter-silenced')))
+            .right,
+        lessThanOrEqualTo(size.width),
+      );
+      expect(find.textContaining('Silenced message'), findsOneWidget);
+      expect(find.textContaining('Allowed message'), findsNothing);
+      expect(find.textContaining('History message'), findsNothing);
+
+      events.removeAt(1);
+      await tester.tap(find.text('Dashboard').last);
+      await flushFontsAndSettle(tester);
+      expect(
+        find.descendant(of: intercepted, matching: find.text('1')),
+        findsOneWidget,
+      );
+      await tester.tap(permitted);
+      await flushFontsAndSettle(tester);
+      expect(
+        tester
+            .getRect(find.byKey(const ValueKey('activity-filter-allowed')))
+            .right,
+        lessThanOrEqualTo(size.width),
+      );
+      expect(find.textContaining('Allowed message'), findsOneWidget);
+      expect(find.textContaining('Silenced message'), findsNothing);
+      expect(find.textContaining('History message'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  testWidgets('Dashboard reports unavailable activity counts', (tester) async {
+    const channel = MethodChannel('com.notificationhandler/bridge');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'getActivityLog') {
+        throw PlatformException(code: 'unavailable');
+      }
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.lightTheme,
+        home: DashboardScreen(repository: repository, view: DashboardView.home),
+      ),
+    );
+    await flushFontsAndSettle(tester);
+    expect(find.text('Recorded activity unavailable'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('dashboard-intercepted')),
+        matching: find.text('–'),
+      ),
+      findsOneWidget,
+    );
+  });
+
   testWidgets(
     'OnboardingScreen displays Step 1 value pillars and advances to Step 2',
     (WidgetTester tester) async {
@@ -1231,11 +1590,7 @@ void main() {
           expect(find.text('PERMITTED'), findsOneWidget);
           expect(
             find.textContaining(RegExp(r'^(item|items)$')),
-            findsOneWidget,
-          );
-          expect(
-            find.textContaining(RegExp(r'^(pass|passes)$')),
-            findsOneWidget,
+            findsNWidgets(2),
           );
         }
 

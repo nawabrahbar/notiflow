@@ -4,6 +4,7 @@ import 'package:google_fonts/google_fonts.dart';
 
 import '../../data/repositories/schedule_repository.dart';
 import '../../data/services/installed_apps_cache.dart';
+import '../../domain/engine/activity_grouping.dart';
 import '../../domain/models/bulk_apply.dart';
 import '../../domain/models/managed_app.dart';
 import '../../domain/models/insights.dart';
@@ -44,6 +45,8 @@ class DashboardScreen extends StatefulWidget {
   final DashboardView view;
   final VoidCallback? onAddAppTap;
   final VoidCallback? onOpenDigest;
+  final VoidCallback? onOpenSilenced;
+  final VoidCallback? onOpenAllowed;
   final bool initialShowRestorationBanner;
 
   const DashboardScreen({
@@ -52,6 +55,8 @@ class DashboardScreen extends StatefulWidget {
     this.view = DashboardView.rules,
     this.onAddAppTap,
     this.onOpenDigest,
+    this.onOpenSilenced,
+    this.onOpenAllowed,
     this.initialShowRestorationBanner = false,
   });
 
@@ -66,6 +71,10 @@ class DashboardScreenState extends State<DashboardScreen>
   late bool _showRestorationBanner;
   final Set<String> _selectedAppIds = <String>{};
   int _unreviewedDigestCount = 0;
+  int? _silencedCount;
+  int? _allowedCount;
+  bool _activityCountsUnavailable = false;
+  int _activityLoadGeneration = 0;
   Insights? _insights;
   bool _fabExtended = true;
 
@@ -84,8 +93,12 @@ class DashboardScreenState extends State<DashboardScreen>
         _loadDigestSummary,
       );
       AndroidNotificationPlatform.addActivityUpdatedListener(_loadInsights);
+      AndroidNotificationPlatform.addActivityUpdatedListener(
+        _loadActivityCounts,
+      );
       _loadDigestSummary();
       _loadInsights();
+      _loadActivityCounts();
     }
   }
 
@@ -97,6 +110,9 @@ class DashboardScreenState extends State<DashboardScreen>
       _loadDigestSummary,
     );
     AndroidNotificationPlatform.removeActivityUpdatedListener(_loadInsights);
+    AndroidNotificationPlatform.removeActivityUpdatedListener(
+      _loadActivityCounts,
+    );
     super.dispose();
   }
 
@@ -110,12 +126,40 @@ class DashboardScreenState extends State<DashboardScreen>
       _checkPermission();
       if (_isHome) _loadDigestSummary();
       if (_isHome) _loadInsights();
+      if (_isHome) _loadActivityCounts();
     }
   }
 
   /// Reloads the digest overview, e.g. when the Dashboard tab is reselected.
   Future<void> refreshDigest() async {
-    await Future.wait([_loadDigestSummary(), _loadInsights()]);
+    await Future.wait([
+      _loadDigestSummary(),
+      _loadInsights(),
+      _loadActivityCounts(),
+    ]);
+  }
+
+  Future<void> _loadActivityCounts() async {
+    final generation = ++_activityLoadGeneration;
+    try {
+      final events = await AndroidNotificationPlatform.fetchNativeActivityLog(
+        throwOnError: true,
+      );
+      if (!mounted || generation != _activityLoadGeneration) return;
+      setState(() {
+        _silencedCount = events.where(isSilencedActivityEvent).length;
+        _allowedCount = events.where(isAllowedActivityEvent).length;
+        _activityCountsUnavailable = false;
+      });
+    } on Exception catch (error) {
+      debugPrint('Could not load Dashboard activity counts: $error');
+      if (!mounted || generation != _activityLoadGeneration) return;
+      setState(() {
+        _silencedCount = null;
+        _allowedCount = null;
+        _activityCountsUnavailable = true;
+      });
+    }
   }
 
   Future<void> _loadInsights() async {
@@ -143,6 +187,8 @@ class DashboardScreenState extends State<DashboardScreen>
         .fold<int>(0, (total, b) => total + b.silenced);
     return Material(
       color: Colors.transparent,
+      borderRadius: BorderRadius.circular(12),
+      clipBehavior: Clip.antiAlias,
       child: InkWell(
         key: const ValueKey('dashboard-insights'),
         borderRadius: BorderRadius.circular(16),
@@ -539,8 +585,8 @@ class DashboardScreenState extends State<DashboardScreen>
   Widget _buildMetricCards({
     required bool isDark,
     required bool isTablet,
-    required int blocked,
-    required int allowed,
+    required int? blocked,
+    required int? allowed,
   }) {
     final textMain = isDark ? AppTheme.darkOnSurface : AppTheme.lightOnSurface;
     final textMuted = isDark
@@ -575,83 +621,93 @@ class DashboardScreenState extends State<DashboardScreen>
         required Color chipBg,
         required Color chipFg,
         required Color chipBorder,
-        required int count,
+        required int? count,
         required String unit,
+        required VoidCallback? onTap,
+        required Key key,
       }) {
-        return Container(
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: cardBg,
+        return Material(
+          color: Colors.transparent,
+          child: InkWell(
+            key: key,
+            onTap: onTap,
             borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: cardBorder),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withOpacity(isDark ? 0.2 : 0.05),
-                blurRadius: 2,
-                offset: const Offset(0, 1),
-              ),
-            ],
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                label.toUpperCase(),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: GoogleFonts.plusJakartaSans(
-                  fontSize: 11,
-                  fontWeight: isDark ? FontWeight.w600 : FontWeight.w700,
-                  color: textMuted,
-                  letterSpacing: 0.6,
-                ),
-              ),
-              const SizedBox(height: 8),
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.baseline,
-                textBaseline: TextBaseline.alphabetic,
-                children: [
-                  Text(
-                    '$count',
-                    style: GoogleFonts.newsreader(
-                      fontSize: 26,
-                      height: 34 / 26,
-                      fontWeight: FontWeight.w400,
-                      color: textMain,
-                    ),
-                  ),
-                  const SizedBox(width: 4),
-                  Text(
-                    unit,
-                    style: GoogleFonts.plusJakartaSans(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w700,
-                      color: textMuted,
-                    ),
-                  ),
-                  const Spacer(),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 6,
-                      vertical: 2,
-                    ),
-                    decoration: BoxDecoration(
-                      color: chipBg,
-                      borderRadius: BorderRadius.circular(999),
-                      border: Border.all(color: chipBorder),
-                    ),
-                    child: Text(
-                      chip,
-                      style: GoogleFonts.plusJakartaSans(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w700,
-                        color: chipFg,
-                      ),
-                    ),
+            child: Ink(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: cardBg,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: cardBorder),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withOpacity(isDark ? 0.2 : 0.05),
+                    blurRadius: 2,
+                    offset: const Offset(0, 1),
                   ),
                 ],
               ),
-            ],
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    label.toUpperCase(),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: GoogleFonts.plusJakartaSans(
+                      fontSize: 11,
+                      fontWeight: isDark ? FontWeight.w600 : FontWeight.w700,
+                      color: textMuted,
+                      letterSpacing: 0.6,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.baseline,
+                    textBaseline: TextBaseline.alphabetic,
+                    children: [
+                      Text(
+                        count?.toString() ?? '–',
+                        style: GoogleFonts.newsreader(
+                          fontSize: 26,
+                          height: 34 / 26,
+                          fontWeight: FontWeight.w400,
+                          color: textMain,
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                      Text(
+                        unit,
+                        style: GoogleFonts.plusJakartaSans(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                          color: textMuted,
+                        ),
+                      ),
+                      const Spacer(),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: chipBg,
+                          borderRadius: BorderRadius.circular(999),
+                          border: Border.all(color: chipBorder),
+                        ),
+                        child: Text(
+                          chip,
+                          style: GoogleFonts.plusJakartaSans(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            color: chipFg,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
           ),
         );
       }
@@ -667,6 +723,8 @@ class DashboardScreenState extends State<DashboardScreen>
               chipBorder: mutedChipBorder,
               count: blocked,
               unit: blocked == 1 ? 'item' : 'items',
+              onTap: widget.onOpenSilenced,
+              key: const ValueKey('dashboard-intercepted'),
             ),
           ),
           const SizedBox(width: 8),
@@ -678,7 +736,9 @@ class DashboardScreenState extends State<DashboardScreen>
               chipFg: alertChipFg,
               chipBorder: alertChipBorder,
               count: allowed,
-              unit: allowed == 1 ? 'pass' : 'passes',
+              unit: allowed == 1 ? 'item' : 'items',
+              onTap: widget.onOpenAllowed,
+              key: const ValueKey('dashboard-permitted'),
             ),
           ),
         ],
@@ -714,97 +774,106 @@ class DashboardScreenState extends State<DashboardScreen>
       required Color chipBg,
       required Color chipFg,
       required Color chipBorder,
-      required int count,
+      required int? count,
       required String label,
       required Color accent,
+      required VoidCallback? onTap,
+      required Key key,
     }) {
-      return Container(
-        clipBehavior: Clip.antiAlias,
-        decoration: BoxDecoration(
-          color: cardBg,
+      return Material(
+        color: Colors.transparent,
+        child: InkWell(
+          key: key,
+          onTap: onTap,
           borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: cardBorder),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withOpacity(isDark ? 0.2 : 0.05),
-              blurRadius: 2,
-              offset: const Offset(0, 1),
+          child: Ink(
+            decoration: BoxDecoration(
+              color: cardBg,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: cardBorder),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withOpacity(isDark ? 0.2 : 0.05),
+                  blurRadius: 2,
+                  offset: const Offset(0, 1),
+                ),
+              ],
             ),
-          ],
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Container(
-                        width: 40,
-                        height: 40,
-                        decoration: BoxDecoration(
-                          color: iconBg,
-                          shape: BoxShape.circle,
-                        ),
-                        child: Icon(icon, size: 20, color: iconFg),
-                      ),
-                      const SizedBox(width: 8),
-                      Flexible(
-                        child: FittedBox(
-                          fit: BoxFit.scaleDown,
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 2,
-                            ),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Container(
+                            width: 40,
+                            height: 40,
                             decoration: BoxDecoration(
-                              color: chipBg,
-                              borderRadius: BorderRadius.circular(999),
-                              border: Border.all(color: chipBorder),
+                              color: iconBg,
+                              shape: BoxShape.circle,
                             ),
-                            child: Text(
-                              chip,
-                              style: GoogleFonts.plusJakartaSans(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w800,
-                                color: chipFg,
-                                letterSpacing: 0.8,
+                            child: Icon(icon, size: 20, color: iconFg),
+                          ),
+                          const SizedBox(width: 8),
+                          Flexible(
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 2,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: chipBg,
+                                  borderRadius: BorderRadius.circular(999),
+                                  border: Border.all(color: chipBorder),
+                                ),
+                                child: Text(
+                                  chip,
+                                  style: GoogleFonts.plusJakartaSans(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w800,
+                                    color: chipFg,
+                                    letterSpacing: 0.8,
+                                  ),
+                                ),
                               ),
                             ),
                           ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        count?.toString() ?? '–',
+                        style: GoogleFonts.newsreader(
+                          fontSize: 48,
+                          height: 56 / 48,
+                          fontWeight: FontWeight.w500,
+                          color: textMain,
+                          letterSpacing: -0.5,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        label,
+                        style: GoogleFonts.plusJakartaSans(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          color: iconMutedFg,
                         ),
                       ),
                     ],
                   ),
-                  const SizedBox(height: 8),
-                  Text(
-                    '$count',
-                    style: GoogleFonts.newsreader(
-                      fontSize: 48,
-                      height: 56 / 48,
-                      fontWeight: FontWeight.w500,
-                      color: textMain,
-                      letterSpacing: -0.5,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    label,
-                    style: GoogleFonts.plusJakartaSans(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
-                      color: iconMutedFg,
-                    ),
-                  ),
-                ],
-              ),
+                ),
+                Container(height: 4, color: accent),
+              ],
             ),
-            Container(height: 4, color: accent),
-          ],
+          ),
         ),
       );
     }
@@ -827,6 +896,8 @@ class DashboardScreenState extends State<DashboardScreen>
             count: blocked,
             label: 'Intercepted',
             accent: primary.withOpacity(isDark ? 0.3 : 0.2),
+            onTap: widget.onOpenSilenced,
+            key: const ValueKey('dashboard-intercepted'),
           ),
         ),
         const SizedBox(width: 16),
@@ -844,6 +915,8 @@ class DashboardScreenState extends State<DashboardScreen>
             count: allowed,
             label: 'Permitted',
             accent: secondary.withOpacity(0.3),
+            onTap: widget.onOpenAllowed,
+            key: const ValueKey('dashboard-permitted'),
           ),
         ),
       ],
@@ -883,7 +956,6 @@ class DashboardScreenState extends State<DashboardScreen>
       listenable: widget.repository,
       builder: (context, _) {
         final apps = widget.repository.managedApps;
-        final summary = widget.repository.getSummary();
         final greeting = _getGreetingData();
 
         return Scaffold(
@@ -1082,11 +1154,21 @@ class DashboardScreenState extends State<DashboardScreen>
                       const SizedBox(height: 16),
 
                       // Key Metrics (Stacked Bento Split)
+                      Text(
+                        _activityCountsUnavailable
+                            ? 'Recorded activity unavailable'
+                            : 'Recorded activity · last 30 days',
+                        style: GoogleFonts.plusJakartaSans(
+                          fontSize: 12,
+                          color: textMuted,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
                       _buildMetricCards(
                         isDark: isDark,
                         isTablet: isTablet,
-                        blocked: summary.blocked,
-                        allowed: summary.allowed,
+                        blocked: _silencedCount,
+                        allowed: _allowedCount,
                       ),
                       const SizedBox(height: 16),
 

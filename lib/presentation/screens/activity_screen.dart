@@ -12,6 +12,7 @@ import '../../domain/models/managed_app.dart';
 import '../../platform/android_notification_platform.dart';
 import '../theme/app_theme.dart';
 import '../widgets/stitch_header.dart';
+import '../widgets/app_dialog.dart';
 import '../widgets/app_toast.dart';
 import '../widgets/animated_fab_label.dart';
 import '../widgets/bottom_sheet_constraints.dart';
@@ -41,6 +42,7 @@ class ActivityScreenState extends State<ActivityScreen>
     with WidgetsBindingObserver {
   String _selectedFilter = 'all';
   bool _historyFabExtended = true;
+  final ScrollController _filterScrollController = ScrollController();
   final List<Map<String, dynamic>> _events = [];
   final List<DigestWindow> _digest = [];
   final Map<int, List<Map<String, dynamic>>> _digestEvents = {};
@@ -70,6 +72,7 @@ class ActivityScreenState extends State<ActivityScreen>
     WidgetsBinding.instance.removeObserver(this);
     widget.repository.removeListener(_onRepositoryChanged);
     _appsCache.removeListener(_onAppsCacheChanged);
+    _filterScrollController.dispose();
     AndroidNotificationPlatform.removeActivityUpdatedListener(
       _loadNativeEvents,
     );
@@ -104,6 +107,22 @@ class ActivityScreenState extends State<ActivityScreen>
     if (!mounted) return;
     setState(() => _selectedFilter = 'history');
     _loadNativeEvents();
+  }
+
+  void showSilenced() => _showDashboardFilter('silenced');
+
+  void showAllowed() => _showDashboardFilter('allowed');
+
+  void _showDashboardFilter(String filter) {
+    if (!mounted) return;
+    _selectFilter(filter);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _filterScrollController.hasClients) {
+        _filterScrollController.jumpTo(
+          _filterScrollController.position.maxScrollExtent,
+        );
+      }
+    });
   }
 
   IconData _getDefaultIconForApp(String name) {
@@ -310,11 +329,8 @@ class ActivityScreenState extends State<ActivityScreen>
     _expandedDigest.retainWhere(_digestEvents.containsKey);
   }
 
-  int get _silencedCount => _events.where((e) => e['isBlocked'] == true).length;
-  bool _isAllowedEvent(Map<String, dynamic> event) =>
-      event['isBlocked'] == false && event['isHistoryOnly'] != true;
-
-  int get _allowedCount => _events.where(_isAllowedEvent).length;
+  int get _silencedCount => _events.where(isSilencedActivityEvent).length;
+  int get _allowedCount => _events.where(isAllowedActivityEvent).length;
   int get _historyCount =>
       _events.where((e) => e['isHistoryOnly'] == true).length;
 
@@ -322,9 +338,9 @@ class ActivityScreenState extends State<ActivityScreen>
     if (_selectedFilter == 'history') {
       return _events.where((e) => e['isHistoryOnly'] == true).toList();
     } else if (_selectedFilter == 'silenced') {
-      return _events.where((e) => e['isBlocked'] == true).toList();
+      return _events.where(isSilencedActivityEvent).toList();
     } else if (_selectedFilter == 'allowed') {
-      return _events.where(_isAllowedEvent).toList();
+      return _events.where(isAllowedActivityEvent).toList();
     }
     return _events;
   }
@@ -451,14 +467,44 @@ class ActivityScreenState extends State<ActivityScreen>
       return;
     }
 
-    final apps = <String, String>{};
+    final appsByPackage =
+        <
+          String,
+          ({
+            String packageName,
+            String displayName,
+            Uint8List? iconBytes,
+            IconData fallbackIcon,
+          })
+        >{};
     for (final event in _events) {
-      final package = event['packageName'] as String;
+      final package = event['packageName'] as String? ?? '';
+      if (package.isEmpty) continue;
       final appName = (event['appName'] as String? ?? '').trim();
-      apps[package] = appName.isNotEmpty && appName != package
+      final displayName = appName.isNotEmpty && appName != package
           ? appName
           : 'App name unavailable';
+      final iconBytes = event['iconBytes'] as Uint8List?;
+      final fallbackIcon =
+          event['icon'] as IconData? ?? _getDefaultIconForApp(displayName);
+      final existing = appsByPackage[package];
+      if (existing == null) {
+        appsByPackage[package] = (
+          packageName: package,
+          displayName: displayName,
+          iconBytes: iconBytes,
+          fallbackIcon: fallbackIcon,
+        );
+      } else if (existing.iconBytes == null && iconBytes != null) {
+        appsByPackage[package] = (
+          packageName: existing.packageName,
+          displayName: existing.displayName,
+          iconBytes: iconBytes,
+          fallbackIcon: existing.fallbackIcon,
+        );
+      }
     }
+    final apps = appsByPackage.values.toList(growable: false);
     final selected = <String>{};
     final isDark = Theme.of(context).brightness == Brightness.dark;
     showModalBottomSheet<void>(
@@ -573,21 +619,170 @@ class ActivityScreenState extends State<ActivityScreen>
                             ],
                           ),
                         ]),
+                        const SizedBox(height: 12),
+                        panel([
+                          LayoutBuilder(
+                            builder: (context, boxConstraints) {
+                              final textScale =
+                                  MediaQuery.textScalerOf(context).scale(1);
+                              final compact =
+                                  boxConstraints.maxWidth < 260 ||
+                                  textScale > 1.25;
+                              final summary = Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    'Clear entire log',
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .bodyMedium
+                                        ?.copyWith(fontWeight: FontWeight.w600),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    'Remove details for all ${apps.length} ${apps.length == 1 ? 'app' : 'apps'}',
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .bodySmall
+                                        ?.copyWith(
+                                          color: colors.onSurfaceVariant,
+                                        ),
+                                  ),
+                                ],
+                              );
+                              final clearAllButton = OutlinedButton.icon(
+                                key: const ValueKey(
+                                  'clear-activity-all-button',
+                                ),
+                                onPressed: () async {
+                                  final confirmed = await showDialog<bool>(
+                                    context: sheetContext,
+                                    builder: (dialogContext) =>
+                                        AppConfirmationDialog(
+                                          title: 'Clear all activity?',
+                                          icon: Icons.delete_forever_outlined,
+                                          message:
+                                              'This permanently removes notification details and related Digest entries for all ${apps.length} ${apps.length == 1 ? 'app' : 'apps'}. Insights counts remain.',
+                                          confirmLabel: 'Clear All',
+                                          confirmKey: const ValueKey(
+                                            'confirm-clear-all-activity',
+                                          ),
+                                          destructive: true,
+                                          onCancel: () => Navigator.pop(
+                                            dialogContext,
+                                            false,
+                                          ),
+                                          onConfirm: () =>
+                                              Navigator.pop(dialogContext, true),
+                                        ),
+                                  );
+                                  if (confirmed == true &&
+                                      sheetContext.mounted) {
+                                    Navigator.pop(sheetContext);
+                                    _clearActivityApps(null);
+                                  }
+                                },
+                                style: OutlinedButton.styleFrom(
+                                  foregroundColor: colors.error,
+                                  side: BorderSide(
+                                    color: colors.error.withValues(alpha: 0.45),
+                                  ),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 14,
+                                    vertical: 10,
+                                  ),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                ),
+                                icon: const Icon(
+                                  Icons.delete_forever_outlined,
+                                  size: 18,
+                                ),
+                                label: const Text('Clear All'),
+                              );
+                              if (compact) {
+                                return Column(
+                                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    summary,
+                                    const SizedBox(height: 12),
+                                    Align(
+                                      alignment: Alignment.centerRight,
+                                      child: clearAllButton,
+                                    ),
+                                  ],
+                                );
+                              }
+                              return Row(
+                                crossAxisAlignment: CrossAxisAlignment.center,
+                                children: [
+                                  Expanded(child: summary),
+                                  const SizedBox(width: 12),
+                                  clearAllButton,
+                                ],
+                              );
+                            },
+                          ),
+                        ]),
                         const SizedBox(height: 16),
-                        sectionHeading('Apps to clear', Icons.apps_rounded),
+                        sectionHeading('APPS TO CLEAR', Icons.apps_rounded),
                         const SizedBox(height: 8),
                         panel([
-                          for (final app in apps.entries)
+                          for (final app in apps)
                             CheckboxListTile(
-                              key: ValueKey('clear-activity-${app.key}'),
+                              key: ValueKey(
+                                'clear-activity-${app.packageName}',
+                              ),
                               contentPadding: EdgeInsets.zero,
-                              title: Text(app.value),
-                              value: selected.contains(app.key),
+                              secondary: ListenableBuilder(
+                                listenable: _appsCache,
+                                builder: (context, _) {
+                                  final iconBytes =
+                                      _appsCache.iconFor(app.packageName) ??
+                                      app.iconBytes;
+                                  return Container(
+                                    key: ValueKey(
+                                      'clear-activity-icon-${app.packageName}',
+                                    ),
+                                    width: 32,
+                                    height: 32,
+                                    decoration: BoxDecoration(
+                                      color: isDark
+                                          ? AppTheme.darkSurfaceContainerHigh
+                                          : AppTheme.lightSurfaceContainerHigh,
+                                      borderRadius: BorderRadius.circular(9),
+                                    ),
+                                    clipBehavior: Clip.antiAlias,
+                                    child: iconBytes != null
+                                        ? Image.memory(
+                                            iconBytes,
+                                            width: 32,
+                                            height: 32,
+                                            fit: BoxFit.cover,
+                                            gaplessPlayback: true,
+                                          )
+                                        : Icon(
+                                            app.fallbackIcon,
+                                            size: 18,
+                                            color: colors.onSurfaceVariant,
+                                          ),
+                                  );
+                                },
+                              ),
+                              title: Text(
+                                app.displayName,
+                                style: Theme.of(context).textTheme.bodyMedium
+                                    ?.copyWith(fontWeight: FontWeight.w400),
+                              ),
+                              value: selected.contains(app.packageName),
                               onChanged: (value) => update(() {
                                 if (value == true) {
-                                  selected.add(app.key);
+                                  selected.add(app.packageName);
                                 } else {
-                                  selected.remove(app.key);
+                                  selected.remove(app.packageName);
                                 }
                               }),
                             ),
@@ -640,20 +835,6 @@ class ActivityScreenState extends State<ActivityScreen>
                               ),
                             ),
                           ],
-                        ),
-                        Align(
-                          alignment: Alignment.centerRight,
-                          child: TextButton.icon(
-                            onPressed: () {
-                              Navigator.pop(sheetContext);
-                              _clearActivityApps(null);
-                            },
-                            style: TextButton.styleFrom(
-                              foregroundColor: colors.error,
-                            ),
-                            icon: const Icon(Icons.delete_forever_outlined),
-                            label: const Text('Clear All'),
-                          ),
                         ),
                       ],
                     ),
@@ -1232,6 +1413,7 @@ class ActivityScreenState extends State<ActivityScreen>
                                     // Filter Pills
                                     Expanded(
                                       child: SingleChildScrollView(
+                                        controller: _filterScrollController,
                                         scrollDirection: Axis.horizontal,
                                         child: Row(
                                           children: [
@@ -1658,6 +1840,7 @@ class ActivityScreenState extends State<ActivityScreen>
       children: [
         const SizedBox(height: 8),
         SingleChildScrollView(
+          controller: _filterScrollController,
           scrollDirection: Axis.horizontal,
           // Let chips scroll under the page padding up to the screen edges.
           clipBehavior: Clip.none,

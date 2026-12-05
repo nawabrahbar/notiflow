@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter/services.dart';
 
 import '../domain/models/digest_window.dart';
@@ -419,13 +420,17 @@ class AndroidNotificationPlatform implements NotificationPlatformInterface {
   }
 
   /// Fetches the triage activity log JSON from the native Android store.
-  static Future<List<Map<String, dynamic>>> fetchNativeActivityLog() async {
+  static Future<List<Map<String, dynamic>>> fetchNativeActivityLog({
+    bool throwOnError = false,
+  }) async {
     try {
       final String? raw = await _channel.invokeMethod<String>('getActivityLog');
       if (raw == null || raw.isEmpty) return [];
       final List<dynamic> decoded = jsonDecode(raw) as List<dynamic>;
       return decoded.map((e) => Map<String, dynamic>.from(e as Map)).toList();
-    } on Exception {
+    } on Exception catch (error) {
+      if (throwOnError) rethrow;
+      debugPrint('Could not load activity log: $error');
       return [];
     }
   }
