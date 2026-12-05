@@ -211,6 +211,16 @@ class MainNavigationShellState extends State<MainNavigationShell>
     _activityKey.currentState?.showDigest();
   }
 
+  void _openSilencedActivity() {
+    switchTab(MainNavigationShell.activityTab);
+    _activityKey.currentState?.showSilenced();
+  }
+
+  void _openAllowedActivity() {
+    switchTab(MainNavigationShell.activityTab);
+    _activityKey.currentState?.showAllowed();
+  }
+
   void openWhatsNewDestination(WhatsNewDestination destination) {
     switch (destination) {
       case WhatsNewDestination.history:
@@ -261,6 +271,8 @@ class MainNavigationShellState extends State<MainNavigationShell>
             repository: widget.repository,
             view: DashboardView.home,
             onOpenDigest: openDigest,
+            onOpenSilenced: _openSilencedActivity,
+            onOpenAllowed: _openAllowedActivity,
             initialShowRestorationBanner: widget.showRestorationBanner,
           ),
           DashboardScreen(

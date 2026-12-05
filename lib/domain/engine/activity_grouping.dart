@@ -1,3 +1,9 @@
+bool isSilencedActivityEvent(Map<String, dynamic> event) =>
+    event['isBlocked'] == true;
+
+bool isAllowedActivityEvent(Map<String, dynamic> event) =>
+    !isSilencedActivityEvent(event) && event['isHistoryOnly'] != true;
+
 /// Groups Activity log events into conversation cards.
 ///
 /// [events] must be newest first. Consecutive events from the same app, the
@@ -27,7 +33,8 @@ List<Map<String, dynamic>> groupActivityEvents(
   for (final event in events) {
     final key = _conversationKey(event);
     final previous = current?.last;
-    final withinGap = previous != null &&
+    final withinGap =
+        previous != null &&
         (_timestampMs(previous) - _timestampMs(event)).abs() <=
             maxGap.inMilliseconds;
     if (current != null && key == currentKey && withinGap) {
