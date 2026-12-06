@@ -81,6 +81,7 @@ class _WhatsNewSheetState extends State<_WhatsNewSheet> {
         : AppTheme.lightOnSurfaceVariant;
     final accent = dark ? AppTheme.darkPrimary : AppTheme.lightPrimary;
     final version = widget.version;
+    final current165 = version == '1.6.5';
     final current164 = version == '1.6.4';
     final current163 = version == '1.6.3';
     final current162 = version == '1.6.2';
@@ -132,7 +133,26 @@ class _WhatsNewSheetState extends State<_WhatsNewSheet> {
                   ),
                 ),
                 const SizedBox(height: 16),
-                if (current164) ...[
+                if (current165) ...[
+                  _item(
+                    context,
+                    Icons.notifications_active_outlined,
+                    'Customizable Daily Catch-up Summary',
+                    'Choose morning and evening times for quiet digests when notifications were silenced during completed rule windows.',
+                  ),
+                  _item(
+                    context,
+                    Icons.insights_outlined,
+                    'Sunday Insights Summary',
+                    'Enable a weekly Sunday recap when Insights collection is on and activity was recorded.',
+                  ),
+                  _item(
+                    context,
+                    Icons.schedule_rounded,
+                    'Clearer summary controls',
+                    'Time cards use Morning, Afternoon, Evening, or Night labels based on the selected time. One reset restores both daily times.',
+                  ),
+                ] else if (current164) ...[
                   _item(
                     context,
                     Icons.tune_rounded,

@@ -3188,11 +3188,26 @@ void main() {
       await tester.pumpWidget(shell());
       await flushFontsAndSettle(tester);
       expect(find.text('Version 1.6.5'), findsOneWidget);
+      expect(find.text('Customizable Daily Catch-up Summary'), findsOneWidget);
+      expect(find.text('Sunday Insights Summary'), findsOneWidget);
+      expect(find.text('Clearer summary controls'), findsOneWidget);
+      expect(
+        find.text('Release notes are not available for this version.'),
+        findsNothing,
+      );
+      expect(find.text('Categorized Settings'), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('whats-new-close')));
+      await flushFontsAndSettle(tester);
+      version = '1.6.6';
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpWidget(shell());
+      await flushFontsAndSettle(tester);
+      expect(find.text('Version 1.6.6'), findsOneWidget);
       expect(
         find.text('Release notes are not available for this version.'),
         findsOneWidget,
       );
-      expect(find.text('Categorized Settings'), findsNothing);
+      expect(find.text('Customizable Daily Catch-up Summary'), findsNothing);
       await tester.tap(find.byKey(const ValueKey('whats-new-close')));
       await flushFontsAndSettle(tester);
     },
