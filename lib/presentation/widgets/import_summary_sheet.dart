@@ -432,7 +432,7 @@ class _ImportSummarySheetState extends State<ImportSummarySheet> {
                             ),
                           ),
                           child: Text(
-                            'View Rules',
+                            'View Apps',
                             style: GoogleFonts.plusJakartaSans(
                               fontWeight: FontWeight.w700,
                             ),

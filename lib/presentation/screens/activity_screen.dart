@@ -1158,38 +1158,45 @@ class ActivityScreenState extends State<ActivityScreen>
                         ),
                       ),
                     ] else
-                      Container(
-                        width: double.infinity,
-                        padding: const EdgeInsets.all(14),
-                        decoration: BoxDecoration(
-                          color: containerHigh.withOpacity(0.5),
-                          borderRadius: BorderRadius.circular(14),
+                      ConstrainedBox(
+                        constraints: BoxConstraints(
+                          maxHeight: MediaQuery.sizeOf(ctx).height * 0.45,
                         ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            if (notifTitle.isNotEmpty) ...[
-                              Text(
-                                notifTitle,
-                                style: GoogleFonts.plusJakartaSans(
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.w700,
-                                  color: textMain,
+                        child: Container(
+                          width: double.infinity,
+                          decoration: BoxDecoration(
+                            color: containerHigh.withValues(alpha: 0.5),
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                          child: _ScrollableDetailMessageBox(
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                if (notifTitle.isNotEmpty) ...[
+                                  Text(
+                                    notifTitle,
+                                    style: GoogleFonts.plusJakartaSans(
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w700,
+                                      color: textMain,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 4),
+                                ],
+                                Text(
+                                  notifMessage.isNotEmpty
+                                      ? notifMessage
+                                      : 'No preview content available.',
+                                  style: GoogleFonts.plusJakartaSans(
+                                    fontSize: 13,
+                                    color: textMuted,
+                                    height: 1.4,
+                                  ),
                                 ),
-                              ),
-                              const SizedBox(height: 4),
-                            ],
-                            Text(
-                              notifMessage.isNotEmpty
-                                  ? notifMessage
-                                  : 'No preview content available.',
-                              style: GoogleFonts.plusJakartaSans(
-                                fontSize: 13,
-                                color: textMuted,
-                                height: 1.4,
-                              ),
+                              ],
                             ),
-                          ],
+                          ),
                         ),
                       ),
                     const SizedBox(height: 14),
@@ -2731,6 +2738,41 @@ class _SwipeToDeleteState extends State<_SwipeToDelete> {
             child: widget.child,
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _ScrollableDetailMessageBox extends StatefulWidget {
+  const _ScrollableDetailMessageBox({required this.child});
+
+  final Widget child;
+
+  @override
+  State<_ScrollableDetailMessageBox> createState() =>
+      _ScrollableDetailMessageBoxState();
+}
+
+class _ScrollableDetailMessageBoxState
+    extends State<_ScrollableDetailMessageBox> {
+  final ScrollController _controller = ScrollController();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scrollbar(
+      controller: _controller,
+      child: SingleChildScrollView(
+        key: const ValueKey('activity-detail-message-scroll'),
+        controller: _controller,
+        primary: false,
+        padding: const EdgeInsets.all(14),
+        child: widget.child,
       ),
     );
   }

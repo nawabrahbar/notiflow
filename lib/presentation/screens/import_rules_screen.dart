@@ -1178,7 +1178,7 @@ Future<String?> showUninstalledBackupChoiceSheet(
                             ),
                             const SizedBox(height: 3),
                             Text(
-                              'Keep rules in local database. Hidden from Rules page now, and auto-applied when you install the app.',
+                              'Keep rules in local database. Hidden from Apps page now, and auto-applied when you install the app.',
                               style: GoogleFonts.plusJakartaSans(
                                 fontSize: 11.5,
                                 color: textMuted,

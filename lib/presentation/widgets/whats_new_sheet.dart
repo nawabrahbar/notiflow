@@ -150,7 +150,7 @@ class _WhatsNewSheetState extends State<_WhatsNewSheet> {
                     context,
                     Icons.touch_app_outlined,
                     'App Details polish',
-                    'The Done button now matches the Rules page styling.',
+                    'The Done button now matches the Apps page styling.',
                   ),
                 ] else if (current162) ...[
                   ..._highlights(context),
@@ -214,7 +214,7 @@ class _WhatsNewSheetState extends State<_WhatsNewSheet> {
       Icons.playlist_add_check_rounded,
       'Apply rules to multiple apps',
       'Reuse saved rules across several apps.',
-      action: 'Open Rules',
+      action: 'Open Apps',
       destination: WhatsNewDestination.rules,
     ),
     _item(
