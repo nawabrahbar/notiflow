@@ -46,6 +46,7 @@ the current navigation and metric UI are described in
 - [Bottom-sheet protocol](docs/bottom-sheet-protocol.md)
 - [Dialog design protocol](docs/dialog-design-protocol.md)
 - [Reset All protocol](docs/reset-all-protocol.md)
+- [Test protocol](docs/test-protocol.md)
 - [Testing](docs/testing.md)
 
 ### UI design references

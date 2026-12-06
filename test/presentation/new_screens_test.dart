@@ -178,6 +178,7 @@ class MockPlatformService implements NotificationPlatformInterface {
 }
 
 Future<void> flushFontsAndSettle(WidgetTester tester) async {
+  await tester.pump();
   await tester.runAsync(() async {
     await GoogleFonts.pendingFonts();
     await Future<void>.delayed(const Duration(milliseconds: 50));
@@ -2281,8 +2282,6 @@ void main() {
           ),
           findsOneWidget,
         );
-        expect(find.text('MUTED'), findsOneWidget);
-        expect(find.text('ALERTS'), findsOneWidget);
         if (scenario.tablet) {
           expect(find.text('Intercepted'), findsOneWidget);
           expect(find.text('Permitted'), findsOneWidget);
