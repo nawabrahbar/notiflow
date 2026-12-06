@@ -240,7 +240,7 @@ class MainNavigationShellState extends State<MainNavigationShell>
       case MainNavigationShell.dashboardTab:
         return 'Notiflow';
       case MainNavigationShell.rulesTab:
-        return 'Managed Apps';
+        return 'Apps';
       case MainNavigationShell.activityTab:
         return 'Activity Log';
       case MainNavigationShell.settingsTab:

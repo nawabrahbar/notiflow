@@ -37,6 +37,7 @@ class NotiflowDatabase internal constructor(context: Context, databaseName: Stri
         const val DELIVERY_REMOVED = "removed"
         const val DIGEST_SHOWN = 1
         const val DIGEST_SKIPPED = 2
+        val ACTIVITY_CLEAR_SCOPES = setOf("all", "digest", "history", "silenced", "allowed")
 
         fun isPriority(category: String, conversationKey: String): Boolean =
             conversationKey.isNotBlank() || PRIORITY_CATEGORIES.contains(category.lowercase())
@@ -890,21 +891,86 @@ class NotiflowDatabase internal constructor(context: Context, databaseName: Stri
         deleteEvents(ids)
     }
 
+    /** Deletes activity rows matching [scope] (and [packages] when scoped per-app). */
     @Synchronized
-    fun deleteActivityForApps(packages: List<String>) {
-        require(packages.isNotEmpty())
-        val placeholders = packages.joinToString(",") { "?" }
+    fun deleteActivityForApps(
+        packages: List<String>,
+        scope: String = "all",
+        nowMs: Long = System.currentTimeMillis()
+    ) {
+        require(packages.isNotEmpty()) { "At least one package is required" }
+        deleteScopedActivity(packages, scope, nowMs)
+    }
+
+    /** Deletes activity rows matching [scope] across all apps. */
+    @Synchronized
+    fun deleteAllActivityDetails(
+        scope: String = "all",
+        nowMs: Long = System.currentTimeMillis()
+    ) {
+        deleteScopedActivity(null, scope, nowMs)
+    }
+
+    private fun deleteScopedActivity(packages: List<String>?, scope: String, nowMs: Long) {
+        require(scope in ACTIVITY_CLEAR_SCOPES) { "Unsupported activity clear scope: $scope" }
+        if (scope == "all" && packages == null) {
+            writableDatabase.delete("notification_events", null, null)
+            return
+        }
+        if (scope == "digest") {
+            clearCompletedDigest(packages, nowMs)
+            return
+        }
+        val predicates = mutableListOf<String>()
+        val args = mutableListOf<String>()
+        when (scope) {
+            "history" -> predicates.add("history_only = 1")
+            "silenced" -> predicates.add("action != 'allowed'")
+            "allowed" -> predicates.add("action = 'allowed' AND history_only = 0")
+        }
+        if (packages != null) {
+            val placeholders = packages.joinToString(",") { "?" }
+            predicates.add("package_name IN ($placeholders)")
+            args.addAll(packages)
+        }
+        val whereClause = if (predicates.isEmpty()) "" else " WHERE ${predicates.joinToString(" AND ")}"
         val ids = mutableListOf<Long>()
         readableDatabase.rawQuery(
-            "SELECT id FROM notification_events WHERE package_name IN ($placeholders)",
-            packages.toTypedArray()
+            "SELECT id FROM notification_events$whereClause",
+            args.toTypedArray()
         ).use { c -> while (c.moveToNext()) ids.add(c.getLong(0)) }
         deleteEvents(ids)
     }
 
-    @Synchronized
-    fun deleteAllActivityDetails() {
-        writableDatabase.delete("notification_events", null, null)
+    private fun clearCompletedDigest(packages: List<String>?, nowMs: Long) {
+        val db = writableDatabase
+        val packageClause = if (packages == null) {
+            ""
+        } else {
+            " AND package_name IN (${packages.joinToString(",") { "?" }})"
+        }
+        val args = if (packages == null) {
+            arrayOf<Any>(nowMs)
+        } else {
+            Array<Any>(packages.size + 1) { index ->
+                if (index == 0) nowMs else packages[index - 1]
+            }
+        }
+        db.beginTransaction()
+        try {
+            db.execSQL(
+                "UPDATE notification_events SET window_id = NULL WHERE window_id IN " +
+                    "(SELECT id FROM rule_windows WHERE end_ms + 60000 <= ?$packageClause)",
+                args
+            )
+            db.execSQL(
+                "UPDATE rule_windows SET reviewed = 1 WHERE end_ms + 60000 <= ?$packageClause",
+                args
+            )
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
     }
 
     /** Activity log JSON (newest first) in the shape the Flutter Activity screen expects. */

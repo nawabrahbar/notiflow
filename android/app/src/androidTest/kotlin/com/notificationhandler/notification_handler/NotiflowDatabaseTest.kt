@@ -357,4 +357,160 @@ class NotiflowDatabaseTest {
         assertEquals(1, events.length())
         assertEquals(cutoff, events.getJSONObject(0).getLong("timestampMs"))
     }
+
+    private fun insightTotals(): Pair<Int, Int> {
+        val buckets = org.json.JSONObject(database.getInsightsJson()).getJSONArray("buckets")
+        var allowed = 0
+        var silenced = 0
+        for (i in 0 until buckets.length()) {
+            val bucket = buckets.getJSONObject(i)
+            allowed += bucket.getInt("allowed")
+            silenced += bucket.getInt("silenced")
+        }
+        return allowed to silenced
+    }
+
+    private fun eventTitles(): Set<String> {
+        val events = JSONArray(database.getEventsJson(0))
+        return (0 until events.length()).map { events.getJSONObject(it).getString("title") }.toSet()
+    }
+
+    @Test
+    fun scopedActivityClearRejectsUnknownScope() {
+        try {
+            database.deleteActivityForApps(listOf("com.example.chat"), "unknown")
+            fail("Unknown scope must be rejected for deleteActivityForApps")
+        } catch (_: IllegalArgumentException) {
+        }
+        try {
+            database.deleteAllActivityDetails("unknown")
+            fail("Unknown scope must be rejected for deleteAllActivityDetails")
+        } catch (_: IllegalArgumentException) {
+        }
+    }
+
+    @Test
+    fun scopedClearAllRemovesTargetedOrAllEventsAndKeepsInsights() {
+        val now = System.currentTimeMillis()
+        database.recordEvent(event("a1", now, "ChatSilenced"), null, 2000)
+        database.recordEvent(event("a2", now + 100, "ChatAllowed").copy(isBlocked = false), null, 2000)
+        database.recordEvent(event("a3", now + 200, "ChatHistory").copy(isBlocked = false, isHistoryOnly = true), null, 2000)
+        database.recordEvent(event("b1", now + 300, "OtherSilenced").copy(packageName = "com.other"), null, 2000)
+        val insightsBefore = insightTotals()
+        assertEquals(2 to 2, insightsBefore)
+
+        database.deleteActivityForApps(listOf("com.example.chat"), "all", now)
+        assertEquals(setOf("OtherSilenced"), eventTitles())
+        assertEquals(insightsBefore, insightTotals())
+
+        database.deleteAllActivityDetails("all", now)
+        assertEquals(0, JSONArray(database.getEventsJson(0)).length())
+        assertEquals(insightsBefore, insightTotals())
+    }
+
+    @Test
+    fun scopedClearDigestDetachesCompletedWindowsWithoutDeletingEventsOrActiveWindows() {
+        val now = System.currentTimeMillis()
+        val chatCompleted = database.upsertWindow("com.example.chat", "Chat", "Work", now - 240_000, now - 60_000)
+        val otherCompleted = database.upsertWindow("com.other", "Other", "Focus", now - 240_000, now - 60_000)
+        val chatActive = database.upsertWindow("com.example.chat", "Chat", "Night", now - 30_000, now)
+
+        database.recordEvent(event("c1", now - 120_000, "ChatCompletedDigest"), chatCompleted, 2000)
+        database.recordEvent(event("o1", now - 110_000, "OtherCompletedDigest").copy(packageName = "com.other"), otherCompleted, 2000)
+        database.recordEvent(event("c2", now - 10_000, "ChatActiveDigest"), chatActive, 2000)
+        val insightsBefore = insightTotals()
+        assertEquals(0 to 3, insightsBefore)
+
+        assertEquals(2, JSONArray(database.getDigestJson(now)).length())
+
+        database.deleteActivityForApps(listOf("com.example.chat"), "digest", now)
+        val digestAfterAppClear = JSONArray(database.getDigestJson(now))
+        assertEquals(1, digestAfterAppClear.length())
+        assertEquals("com.other", digestAfterAppClear.getJSONObject(0).getString("packageName"))
+        assertEquals(
+            setOf("ChatCompletedDigest", "OtherCompletedDigest", "ChatActiveDigest"),
+            eventTitles()
+        )
+        assertEquals(insightsBefore, insightTotals())
+
+        fun windowReviewed(id: Long): Int = database.readableDatabase.rawQuery(
+            "SELECT reviewed FROM rule_windows WHERE id = ?",
+            arrayOf(id.toString())
+        ).use { c -> assertTrue(c.moveToFirst()); c.getInt(0) }
+
+        assertEquals(1, windowReviewed(chatCompleted))
+        assertEquals(0, windowReviewed(otherCompleted))
+        assertEquals(0, windowReviewed(chatActive))
+
+        database.deleteAllActivityDetails("digest", now)
+        assertEquals(0, JSONArray(database.getDigestJson(now)).length())
+        assertEquals(
+            setOf("ChatCompletedDigest", "OtherCompletedDigest", "ChatActiveDigest"),
+            eventTitles()
+        )
+        assertEquals(1, windowReviewed(otherCompleted))
+        assertEquals(0, windowReviewed(chatActive))
+        // Active window still shows up in digest once its minute finishes.
+        val futureDigest = JSONArray(database.getDigestJson(now + 60_000))
+        assertEquals(1, futureDigest.length())
+        assertEquals(chatActive, futureDigest.getJSONObject(0).getLong("id"))
+        assertEquals(insightsBefore, insightTotals())
+    }
+
+    @Test
+    fun scopedClearHistorySilencedAndAllowedDeleteOnlyMatchingEventsAndKeepInsights() {
+        val now = System.currentTimeMillis()
+        database.recordEvent(event("ch1", now, "ChatHistory").copy(isBlocked = false, isHistoryOnly = true), null, 2000)
+        database.recordEvent(event("oh1", now + 100, "OtherHistory").copy(packageName = "com.other", isBlocked = false, isHistoryOnly = true), null, 2000)
+        database.recordEvent(event("cs1", now + 200, "ChatSilenced").copy(isBlocked = true, isHistoryOnly = false), null, 2000)
+        database.recordEvent(event("os1", now + 300, "OtherSilenced").copy(packageName = "com.other", isBlocked = true, isHistoryOnly = false), null, 2000)
+        database.recordEvent(event("ca1", now + 400, "ChatAllowed").copy(isBlocked = false, isHistoryOnly = false), null, 2000)
+        database.recordEvent(event("oa1", now + 500, "OtherAllowed").copy(packageName = "com.other", isBlocked = false, isHistoryOnly = false), null, 2000)
+        val insightsBefore = insightTotals()
+        assertEquals(4 to 2, insightsBefore)
+
+        // History scope
+        database.deleteActivityForApps(listOf("com.example.chat"), "history", now)
+        assertEquals(
+            setOf("OtherHistory", "ChatSilenced", "OtherSilenced", "ChatAllowed", "OtherAllowed"),
+            eventTitles()
+        )
+        database.deleteAllActivityDetails("history", now)
+        assertEquals(
+            setOf("ChatSilenced", "OtherSilenced", "ChatAllowed", "OtherAllowed"),
+            eventTitles()
+        )
+        assertEquals(insightsBefore, insightTotals())
+
+        // Silenced scope
+        database.deleteActivityForApps(listOf("com.example.chat"), "silenced", now)
+        assertEquals(
+            setOf("OtherSilenced", "ChatAllowed", "OtherAllowed"),
+            eventTitles()
+        )
+        database.deleteAllActivityDetails("silenced", now)
+        assertEquals(
+            setOf("ChatAllowed", "OtherAllowed"),
+            eventTitles()
+        )
+        assertEquals(insightsBefore, insightTotals())
+
+        // Re-add a history-only allowed event and a silenced event to verify "allowed" excludes both.
+        database.recordEvent(event("ch2", now + 600, "ChatHistoryAllowed").copy(isBlocked = false, isHistoryOnly = true), null, 2000)
+        database.recordEvent(event("cs2", now + 700, "ChatSilencedAgain").copy(isBlocked = true, isHistoryOnly = false), null, 2000)
+        val insightsAfterAdds = insightTotals()
+        assertEquals(5 to 3, insightsAfterAdds)
+
+        database.deleteActivityForApps(listOf("com.example.chat"), "allowed", now)
+        assertEquals(
+            setOf("OtherAllowed", "ChatHistoryAllowed", "ChatSilencedAgain"),
+            eventTitles()
+        )
+        database.deleteAllActivityDetails("allowed", now)
+        assertEquals(
+            setOf("ChatHistoryAllowed", "ChatSilencedAgain"),
+            eventTitles()
+        )
+        assertEquals(insightsAfterAdds, insightTotals())
+    }
 }

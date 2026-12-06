@@ -579,7 +579,8 @@ class DashboardScreenState extends State<DashboardScreen>
       if (mounted) {
         AppToast.show(
           context,
-          message: 'Removed $count ${count == 1 ? 'app' : 'apps'} from Apps page',
+          message:
+              'Removed $count ${count == 1 ? 'app' : 'apps'} from Apps page',
         );
       }
     }
@@ -595,23 +596,6 @@ class DashboardScreenState extends State<DashboardScreen>
     final textMuted = isDark
         ? const Color(0xFF9AA79B)
         : AppTheme.lightOnSurfaceVariant;
-    final mutedChipBg = isDark
-        ? AppTheme.darkPrimaryContainer.withOpacity(0.2)
-        : const Color(0xFFFFDCBD);
-    final mutedChipFg = isDark ? AppTheme.darkPrimary : const Color(0xFF623F18);
-    final mutedChipBorder = isDark
-        ? AppTheme.darkPrimaryContainer.withOpacity(0.3)
-        : Colors.transparent;
-    final alertChipBg = isDark
-        ? const Color(0xFF2E3B32)
-        : AppTheme.lightSecondaryContainer;
-    final alertChipFg = isDark
-        ? const Color(0xFFA7D4A3)
-        : AppTheme.lightOnSecondaryContainer;
-    final alertChipBorder = isDark
-        ? const Color(0xFF3A4B3F)
-        : Colors.transparent;
-
     if (!isTablet) {
       final cardBg = isDark
           ? const Color(0xFF1A211D)
@@ -620,10 +604,6 @@ class DashboardScreenState extends State<DashboardScreen>
 
       Widget phoneCard({
         required String label,
-        required String chip,
-        required Color chipBg,
-        required Color chipFg,
-        required Color chipBorder,
         required int? count,
         required String unit,
         required VoidCallback? onTap,
@@ -664,9 +644,9 @@ class DashboardScreenState extends State<DashboardScreen>
                     ),
                   ),
                   const SizedBox(height: 8),
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.baseline,
-                    textBaseline: TextBaseline.alphabetic,
+                  Wrap(
+                    spacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
                       Text(
                         count?.toString() ?? '–',
@@ -677,33 +657,12 @@ class DashboardScreenState extends State<DashboardScreen>
                           color: textMain,
                         ),
                       ),
-                      const SizedBox(width: 4),
                       Text(
                         unit,
                         style: GoogleFonts.plusJakartaSans(
                           fontSize: 11,
                           fontWeight: FontWeight.w700,
                           color: textMuted,
-                        ),
-                      ),
-                      const Spacer(),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 6,
-                          vertical: 2,
-                        ),
-                        decoration: BoxDecoration(
-                          color: chipBg,
-                          borderRadius: BorderRadius.circular(999),
-                          border: Border.all(color: chipBorder),
-                        ),
-                        child: Text(
-                          chip,
-                          style: GoogleFonts.plusJakartaSans(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w700,
-                            color: chipFg,
-                          ),
                         ),
                       ),
                     ],
@@ -715,36 +674,31 @@ class DashboardScreenState extends State<DashboardScreen>
         );
       }
 
-      return Row(
-        children: [
-          Expanded(
-            child: phoneCard(
-              label: 'Intercepted',
-              chip: 'MUTED',
-              chipBg: mutedChipBg,
-              chipFg: mutedChipFg,
-              chipBorder: mutedChipBorder,
-              count: blocked,
-              unit: blocked == 1 ? 'item' : 'items',
-              onTap: widget.onOpenSilenced,
-              key: const ValueKey('dashboard-intercepted'),
+      return IntrinsicHeight(
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(
+              child: phoneCard(
+                label: 'Intercepted',
+                count: blocked,
+                unit: blocked == 1 ? 'item' : 'items',
+                onTap: widget.onOpenSilenced,
+                key: const ValueKey('dashboard-intercepted'),
+              ),
             ),
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: phoneCard(
-              label: 'Permitted',
-              chip: 'ALERTS',
-              chipBg: alertChipBg,
-              chipFg: alertChipFg,
-              chipBorder: alertChipBorder,
-              count: allowed,
-              unit: allowed == 1 ? 'item' : 'items',
-              onTap: widget.onOpenAllowed,
-              key: const ValueKey('dashboard-permitted'),
+            const SizedBox(width: 8),
+            Expanded(
+              child: phoneCard(
+                label: 'Permitted',
+                count: allowed,
+                unit: allowed == 1 ? 'item' : 'items',
+                onTap: widget.onOpenAllowed,
+                key: const ValueKey('dashboard-permitted'),
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       );
     }
 
@@ -773,10 +727,6 @@ class DashboardScreenState extends State<DashboardScreen>
       required IconData icon,
       required Color iconBg,
       required Color iconFg,
-      required String chip,
-      required Color chipBg,
-      required Color chipFg,
-      required Color chipBorder,
       required int? count,
       required String label,
       required Color accent,
@@ -810,45 +760,14 @@ class DashboardScreenState extends State<DashboardScreen>
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Container(
-                            width: 40,
-                            height: 40,
-                            decoration: BoxDecoration(
-                              color: iconBg,
-                              shape: BoxShape.circle,
-                            ),
-                            child: Icon(icon, size: 20, color: iconFg),
-                          ),
-                          const SizedBox(width: 8),
-                          Flexible(
-                            child: FittedBox(
-                              fit: BoxFit.scaleDown,
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 10,
-                                  vertical: 2,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: chipBg,
-                                  borderRadius: BorderRadius.circular(999),
-                                  border: Border.all(color: chipBorder),
-                                ),
-                                child: Text(
-                                  chip,
-                                  style: GoogleFonts.plusJakartaSans(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w800,
-                                    color: chipFg,
-                                    letterSpacing: 0.8,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                        ],
+                      Container(
+                        width: 40,
+                        height: 40,
+                        decoration: BoxDecoration(
+                          color: iconBg,
+                          shape: BoxShape.circle,
+                        ),
+                        child: Icon(icon, size: 20, color: iconFg),
                       ),
                       const SizedBox(height: 8),
                       Text(
@@ -888,14 +807,6 @@ class DashboardScreenState extends State<DashboardScreen>
             icon: Icons.notifications_off_outlined,
             iconBg: iconMutedBg,
             iconFg: iconMutedFg,
-            chip: 'MUTED',
-            chipBg: isDark
-                ? AppTheme.darkPrimaryContainer.withOpacity(0.3)
-                : const Color(0xFFFFDCBD),
-            chipFg: isDark ? AppTheme.darkPrimary : const Color(0xFF623F18),
-            chipBorder: isDark
-                ? AppTheme.darkPrimary.withOpacity(0.2)
-                : Colors.transparent,
             count: blocked,
             label: 'Intercepted',
             accent: primary.withOpacity(isDark ? 0.3 : 0.2),
@@ -909,12 +820,6 @@ class DashboardScreenState extends State<DashboardScreen>
             icon: Icons.notifications_active,
             iconBg: secContainer,
             iconFg: onSecContainer,
-            chip: 'ALERTS',
-            chipBg: secContainer,
-            chipFg: isDark ? onSecContainer : const Color(0xFF171E06),
-            chipBorder: isDark
-                ? secondary.withOpacity(0.2)
-                : Colors.transparent,
             count: allowed,
             label: 'Permitted',
             accent: secondary.withOpacity(0.3),

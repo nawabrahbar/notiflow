@@ -534,6 +534,8 @@ void main() {
     final messenger =
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
     final removed = <String>[];
+    final deleteAppCalls = <Map<Object?, Object?>>[];
+    final deleteAllCalls = <Object?>[];
     var deleteAllCalled = false;
     final sampleIcon = base64Decode(
       'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGMAAQAABQABDQottAAAAABJRU5ErkJggg==',
@@ -552,11 +554,12 @@ void main() {
     const appNames = {'com.first': 'First App', 'com.second': 'Second App'};
     messenger.setMockMethodCallHandler(channel, (call) async {
       if (call.method == 'deleteActivityForApps') {
-        removed.addAll(
-          ((call.arguments as Map)['packages'] as List).cast<String>(),
-        );
+        final args = Map<Object?, Object?>.from(call.arguments as Map);
+        deleteAppCalls.add(args);
+        removed.addAll((args['packages'] as List).cast<String>());
       }
       if (call.method == 'deleteAllActivityDetails') {
+        deleteAllCalls.add(call.arguments);
         deleteAllCalled = true;
       }
       if (call.method == 'getActivityLog') {
@@ -659,8 +662,16 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('clear-activity-com.first')));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Clear selected (1)'));
-    await flushFontsAndSettle(tester);
+    await tester.pump(const Duration(milliseconds: 300));
     expect(removed, ['com.first']);
+    expect(deleteAppCalls, [
+      {
+        'packages': ['com.first'],
+      },
+    ]);
+    expect(deleteAppCalls.single.containsKey('scope'), isFalse);
+    expect(find.text('Cleared activity for 1 app.'), findsOneWidget);
+    await flushFontsAndSettle(tester);
     expect(find.text('Second App'), findsWidgets);
     expect(find.text('First App'), findsNothing);
 
@@ -712,11 +723,513 @@ void main() {
     await tester.tap(clearAllFinder);
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('confirm-clear-all-activity')));
-    await flushFontsAndSettle(tester);
+    await tester.pump(const Duration(milliseconds: 300));
     expect(deleteAllCalled, isTrue);
+    expect(deleteAllCalls, [null]);
+    expect(find.text('Activity details cleared.'), findsOneWidget);
+    await flushFontsAndSettle(tester);
     expect(find.text('Second App'), findsNothing);
     expect(tester.takeException(), isNull);
   });
+
+  for (final scenario in [
+    (
+      scope: 'digest',
+      tabKey: 'activity-filter-digest',
+      sheetTitle: 'Clear Digest?',
+      warningText:
+          'You are clearing from Digest only. Selected entries are removed from Digest, while your Silenced, All, and other Activity logs and Insights counts remain.',
+      clearAllTitle: 'Clear entire Digest',
+      clearAllSubtitle: 'Remove Digest entries for all 2 apps',
+      confirmTitle: 'Clear all Digest?',
+      confirmMessageSnippet:
+          'Your Silenced, All, and other Activity logs and Insights counts remain.',
+      expectedPackages: ['com.digest.alpha', 'com.digest.beta'],
+      expectedAppNames: ['Digest Alpha', 'App name unavailable'],
+      excludedAppNames: [
+        'History One',
+        'History Two',
+        'Silenced One',
+        'Silenced Two',
+        'Allowed One',
+        'Allowed Two',
+      ],
+      selectedPkg: 'com.digest.alpha',
+      remainingPkg: 'com.digest.beta',
+      clearedSelectedToast: 'Cleared Digest for 1 app.',
+      clearedAllToast: 'Digest cleared.',
+    ),
+    (
+      scope: 'history',
+      tabKey: 'activity-filter-history',
+      sheetTitle: 'Clear History?',
+      warningText:
+          'You are clearing from History only. This removes History-only entries. Silenced, Allowed, Digest, and Insights counts remain.',
+      clearAllTitle: 'Clear all History',
+      clearAllSubtitle: 'Remove History entries for all 2 apps',
+      confirmTitle: 'Clear all History?',
+      confirmMessageSnippet: 'Silenced, Allowed, Digest, and Insights counts remain.',
+      expectedPackages: ['com.history.one', 'com.history.two'],
+      expectedAppNames: ['History One', 'History Two'],
+      excludedAppNames: [
+        'Digest Alpha',
+        'Silenced One',
+        'Silenced Two',
+        'Allowed One',
+        'Allowed Two',
+      ],
+      selectedPkg: 'com.history.one',
+      remainingPkg: 'com.history.two',
+      clearedSelectedToast: 'Cleared History for 1 app.',
+      clearedAllToast: 'History cleared.',
+    ),
+    (
+      scope: 'silenced',
+      tabKey: 'activity-filter-silenced',
+      sheetTitle: 'Clear Silenced?',
+      warningText:
+          'You are clearing from Silenced. This removes silenced notification details and any related Digest entries. Allowed entries and Insights counts remain.',
+      clearAllTitle: 'Clear all Silenced',
+      clearAllSubtitle: 'Remove Silenced entries for all 2 apps',
+      confirmTitle: 'Clear all Silenced?',
+      confirmMessageSnippet: 'Allowed entries and Insights counts remain.',
+      expectedPackages: ['com.silenced.one', 'com.silenced.two'],
+      expectedAppNames: ['Silenced One', 'Silenced Two'],
+      excludedAppNames: [
+        'History One',
+        'History Two',
+        'Allowed One',
+        'Allowed Two',
+      ],
+      selectedPkg: 'com.silenced.one',
+      remainingPkg: 'com.silenced.two',
+      clearedSelectedToast: 'Cleared Silenced for 1 app.',
+      clearedAllToast: 'Silenced log cleared.',
+    ),
+    (
+      scope: 'allowed',
+      tabKey: 'activity-filter-allowed',
+      sheetTitle: 'Clear Allowed?',
+      warningText:
+          'You are clearing from Allowed only. This removes allowed notification details. History, Silenced, Digest, and Insights counts remain.',
+      clearAllTitle: 'Clear all Allowed',
+      clearAllSubtitle: 'Remove Allowed entries for all 2 apps',
+      confirmTitle: 'Clear all Allowed?',
+      confirmMessageSnippet:
+          'History, Silenced, Digest, and Insights counts remain.',
+      expectedPackages: ['com.allowed.one', 'com.allowed.two'],
+      expectedAppNames: ['Allowed One', 'Allowed Two'],
+      excludedAppNames: [
+        'Digest Alpha',
+        'History One',
+        'History Two',
+        'Silenced One',
+        'Silenced Two',
+      ],
+      selectedPkg: 'com.allowed.one',
+      remainingPkg: 'com.allowed.two',
+      clearedSelectedToast: 'Cleared Allowed for 1 app.',
+      clearedAllToast: 'Allowed log cleared.',
+    ),
+  ]) {
+    testWidgets(
+      'Clear Log on ${scenario.scope} tab scopes apps, copy, and platform calls',
+      (tester) async {
+        tester.view.physicalSize = const Size(390, 1000);
+        tester.view.devicePixelRatio = 1;
+        const channel = MethodChannel('com.notificationhandler/bridge');
+        final messenger =
+            TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+        final deleteAppCalls = <Map<String, dynamic>>[];
+        final deleteAllCalls = <Map<String, dynamic>>[];
+        final removedFromDigest = <String>{};
+        final removedFromHistory = <String>{};
+        final removedFromSilenced = <String>{};
+        final removedFromAllowed = <String>{};
+        var digestClearedAll = false;
+        var historyClearedAll = false;
+        var silencedClearedAll = false;
+        var allowedClearedAll = false;
+
+        final nowMs = DateTime.now().millisecondsSinceEpoch;
+        final startMs = nowMs - const Duration(hours: 2).inMilliseconds;
+        final endMs = nowMs - const Duration(hours: 1).inMilliseconds;
+
+        messenger.setMockMethodCallHandler(channel, (call) async {
+          if (call.method == 'deleteActivityForApps') {
+            final args = Map<String, dynamic>.from(call.arguments as Map);
+            deleteAppCalls.add(args);
+            final pkgs = (args['packages'] as List).cast<String>();
+            switch (args['scope']) {
+              case 'digest':
+                removedFromDigest.addAll(pkgs);
+                break;
+              case 'history':
+                removedFromHistory.addAll(pkgs);
+                break;
+              case 'silenced':
+                removedFromSilenced.addAll(pkgs);
+                break;
+              case 'allowed':
+                removedFromAllowed.addAll(pkgs);
+                break;
+            }
+            return null;
+          }
+          if (call.method == 'deleteAllActivityDetails') {
+            final args = call.arguments == null
+                ? <String, dynamic>{}
+                : Map<String, dynamic>.from(call.arguments as Map);
+            deleteAllCalls.add(args);
+            switch (args['scope']) {
+              case 'digest':
+                digestClearedAll = true;
+                break;
+              case 'history':
+                historyClearedAll = true;
+                break;
+              case 'silenced':
+                silencedClearedAll = true;
+                break;
+              case 'allowed':
+                allowedClearedAll = true;
+                break;
+            }
+            return null;
+          }
+          if (call.method == 'getDigest') {
+            final windows = <Map<String, dynamic>>[
+              if (!digestClearedAll &&
+                  !removedFromDigest.contains('com.digest.alpha'))
+                {
+                  'id': 101,
+                  'packageName': 'com.digest.alpha',
+                  'appName': 'Digest Alpha',
+                  'ruleName': 'Focus',
+                  'startMs': startMs,
+                  'endMs': endMs,
+                  'reviewed': false,
+                  'isPriority': true,
+                  'events': [
+                    {
+                      'id': 'dg-1',
+                      'packageName': 'com.digest.alpha',
+                      'appName': 'Digest Alpha',
+                      'title': 'Msg 1',
+                      'message': 'In digest',
+                      'timestampMs': startMs + 1000,
+                      'isBlocked': true,
+                      'windowId': 101,
+                    },
+                  ],
+                },
+              if (!digestClearedAll &&
+                  !removedFromDigest.contains('com.digest.beta'))
+                {
+                  'id': 102,
+                  'packageName': 'com.digest.beta',
+                  'appName': 'com.digest.beta',
+                  'ruleName': 'Focus',
+                  'startMs': startMs,
+                  'endMs': endMs,
+                  'reviewed': false,
+                  'isPriority': false,
+                  'events': [
+                    {
+                      'id': 'dg-2',
+                      'packageName': 'com.digest.beta',
+                      'appName': 'com.digest.beta',
+                      'title': 'Msg 2',
+                      'message': 'Missing name',
+                      'timestampMs': startMs + 2000,
+                      'isBlocked': true,
+                      'windowId': 102,
+                    },
+                  ],
+                },
+            ];
+            return jsonEncode(windows);
+          }
+          if (call.method == 'getActivityLog') {
+            final events = <Map<String, dynamic>>[
+              if (!historyClearedAll &&
+                  !removedFromHistory.contains('com.history.one'))
+                {
+                  'id': 'hist-1',
+                  'packageName': 'com.history.one',
+                  'appName': 'History One',
+                  'timestampMs': nowMs - 1000,
+                  'isBlocked': false,
+                  'isHistoryOnly': true,
+                  'title': 'H1',
+                  'message': 'H1',
+                },
+              if (!historyClearedAll &&
+                  !removedFromHistory.contains('com.history.two'))
+                {
+                  'id': 'hist-2',
+                  'packageName': 'com.history.two',
+                  'appName': 'History Two',
+                  'timestampMs': nowMs - 2000,
+                  'isBlocked': false,
+                  'isHistoryOnly': true,
+                  'title': 'H2',
+                  'message': 'H2',
+                },
+              if (!silencedClearedAll &&
+                  !removedFromSilenced.contains('com.silenced.one'))
+                {
+                  'id': 'sil-1',
+                  'packageName': 'com.silenced.one',
+                  'appName': 'Silenced One',
+                  'timestampMs': nowMs - 3000,
+                  'isBlocked': true,
+                  'isHistoryOnly': false,
+                  'title': 'S1',
+                  'message': 'S1',
+                },
+              if (!silencedClearedAll &&
+                  !removedFromSilenced.contains('com.silenced.two'))
+                {
+                  'id': 'sil-2',
+                  'packageName': 'com.silenced.two',
+                  'appName': 'Silenced Two',
+                  'timestampMs': nowMs - 4000,
+                  'isBlocked': true,
+                  'isHistoryOnly': false,
+                  'title': 'S2',
+                  'message': 'S2',
+                },
+              if (!allowedClearedAll &&
+                  !removedFromAllowed.contains('com.allowed.one'))
+                {
+                  'id': 'alw-1',
+                  'packageName': 'com.allowed.one',
+                  'appName': 'Allowed One',
+                  'timestampMs': nowMs - 5000,
+                  'isBlocked': false,
+                  'isHistoryOnly': false,
+                  'title': 'A1',
+                  'message': 'A1',
+                },
+              if (!allowedClearedAll &&
+                  !removedFromAllowed.contains('com.allowed.two'))
+                {
+                  'id': 'alw-2',
+                  'packageName': 'com.allowed.two',
+                  'appName': 'Allowed Two',
+                  'timestampMs': nowMs - 6000,
+                  'isBlocked': false,
+                  'isHistoryOnly': false,
+                  'title': 'A2',
+                  'message': 'A2',
+                },
+            ];
+            return jsonEncode(events);
+          }
+          return null;
+        });
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+          messenger.setMockMethodCallHandler(channel, null);
+        });
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AppTheme.lightTheme,
+            home: Scaffold(body: ActivityScreen(repository: repository)),
+          ),
+        );
+        await flushFontsAndSettle(tester);
+
+        await tester.ensureVisible(find.byKey(ValueKey(scenario.tabKey)));
+        await tester.tap(find.byKey(ValueKey(scenario.tabKey)));
+        await flushFontsAndSettle(tester);
+
+        await tester.tap(find.text('Clear Log'));
+        await tester.pumpAndSettle();
+
+        expect(find.text(scenario.sheetTitle), findsOneWidget);
+        expect(find.text(scenario.warningText), findsOneWidget);
+        expect(find.text(scenario.clearAllTitle), findsOneWidget);
+        expect(find.text(scenario.clearAllSubtitle), findsOneWidget);
+        expect(find.text('APPS TO CLEAR'), findsOneWidget);
+
+        final sheetFinder = find.byType(BottomSheet);
+        for (final pkg in scenario.expectedPackages) {
+          expect(
+            find.byKey(ValueKey('clear-activity-$pkg')),
+            findsOneWidget,
+          );
+          expect(
+            find.byKey(ValueKey('clear-activity-icon-$pkg')),
+            findsOneWidget,
+          );
+          expect(
+            find.descendant(of: sheetFinder, matching: find.text(pkg)),
+            findsNothing,
+          );
+        }
+        for (final appName in scenario.expectedAppNames) {
+          expect(
+            find.descendant(of: sheetFinder, matching: find.text(appName)),
+            findsOneWidget,
+          );
+        }
+        for (final excluded in scenario.excludedAppNames) {
+          expect(
+            find.descendant(of: sheetFinder, matching: find.text(excluded)),
+            findsNothing,
+          );
+        }
+
+        await tester.tap(
+          find.byKey(ValueKey('clear-activity-${scenario.selectedPkg}')),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Clear selected (1)'));
+        await tester.pump(const Duration(milliseconds: 300));
+
+        expect(deleteAppCalls, [
+          {
+            'packages': [scenario.selectedPkg],
+            'scope': scenario.scope,
+          },
+        ]);
+        expect(find.text(scenario.clearedSelectedToast), findsOneWidget);
+        await flushFontsAndSettle(tester);
+
+        // Re-open sheet: only the remaining scoped app is listed.
+        await tester.tap(find.text('Clear Log'));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(ValueKey('clear-activity-${scenario.selectedPkg}')),
+          findsNothing,
+        );
+        expect(
+          find.byKey(ValueKey('clear-activity-${scenario.remainingPkg}')),
+          findsOneWidget,
+        );
+
+        final clearAllFinder = find.byKey(
+          const ValueKey('clear-activity-all-button'),
+        );
+        await tester.ensureVisible(clearAllFinder);
+        await tester.tap(clearAllFinder);
+        await tester.pumpAndSettle();
+
+        expect(find.text(scenario.confirmTitle), findsOneWidget);
+        expect(
+          find.textContaining('all 1 app'),
+          findsWidgets,
+        );
+        expect(
+          find.textContaining(scenario.confirmMessageSnippet),
+          findsWidgets,
+        );
+
+        await tester.tap(
+          find.byKey(const ValueKey('confirm-clear-all-activity')),
+        );
+        await tester.pump(const Duration(milliseconds: 300));
+
+        expect(deleteAllCalls, [
+          {'scope': scenario.scope},
+        ]);
+        expect(find.text(scenario.clearedAllToast), findsOneWidget);
+        await flushFontsAndSettle(tester);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
+  testWidgets(
+    'Clear Log shows scoped empty toast when active tab is empty even if other tabs have items',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 1000);
+      tester.view.devicePixelRatio = 1;
+      const channel = MethodChannel('com.notificationhandler/bridge');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      var onlySilenced = false;
+      final nowMs = DateTime.now().millisecondsSinceEpoch;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'getDigest') return '[]';
+        if (call.method == 'getActivityLog') {
+          return jsonEncode([
+            {
+              'id': 'ev-1',
+              'packageName': 'com.other.tab',
+              'appName': 'Other Tab App',
+              'timestampMs': nowMs - 1000,
+              'isBlocked': onlySilenced,
+              'isHistoryOnly': false,
+              'title': 'Ping',
+              'message': 'Ping',
+            },
+          ]);
+        }
+        return null;
+      });
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+        messenger.setMockMethodCallHandler(channel, null);
+      });
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme,
+          home: Scaffold(body: ActivityScreen(repository: repository)),
+        ),
+      );
+      await flushFontsAndSettle(tester);
+
+      for (final entry in [
+        (tabKey: 'activity-filter-digest', toast: 'Digest is already empty.'),
+        (tabKey: 'activity-filter-history', toast: 'History is already empty.'),
+        (
+          tabKey: 'activity-filter-silenced',
+          toast: 'Silenced log is already empty.',
+        ),
+      ]) {
+        await tester.ensureVisible(find.byKey(ValueKey(entry.tabKey)));
+        await tester.tap(find.byKey(ValueKey(entry.tabKey)));
+        await flushFontsAndSettle(tester);
+        await tester.tap(find.text('Clear Log'));
+        await tester.pump(const Duration(milliseconds: 500));
+        expect(find.text(entry.toast), findsOneWidget);
+        expect(find.byType(BottomSheet), findsNothing);
+      }
+
+      // Now switch data so only silenced has an event and allowed is empty.
+      onlySilenced = true;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme,
+          home: Scaffold(
+            body: ActivityScreen(
+              key: const ValueKey('silenced-only'),
+              repository: repository,
+            ),
+          ),
+        ),
+      );
+      await flushFontsAndSettle(tester);
+
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('activity-filter-allowed')),
+      );
+      await tester.tap(find.byKey(const ValueKey('activity-filter-allowed')));
+      await flushFontsAndSettle(tester);
+      await tester.tap(find.text('Clear Log'));
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(find.text('Allowed log is already empty.'), findsOneWidget);
+      expect(find.byType(BottomSheet), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   for (final scenario in [
     (name: 'light', theme: AppTheme.lightTheme, textScale: 1.0),
@@ -1201,6 +1714,64 @@ void main() {
       theme: AppTheme.darkTheme,
       home: Scaffold(body: child),
     );
+  }
+
+  for (final scenario in [
+    (width: 390.0, textScale: 1.0, count: 315),
+    (width: 320.0, textScale: 1.5, count: 1234),
+  ]) {
+    testWidgets('Dashboard metric cards fit large counts at $scenario', (
+      tester,
+    ) async {
+      tester.view.physicalSize = Size(scenario.width, 1000);
+      tester.view.devicePixelRatio = 1;
+      const channel = MethodChannel('com.notificationhandler/bridge');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'getActivityLog') {
+          return jsonEncode(
+            List.generate(
+              scenario.count,
+              (index) => {'id': '$index', 'isBlocked': false},
+            ),
+          );
+        }
+        return null;
+      });
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+        messenger.setMockMethodCallHandler(channel, null);
+      });
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme,
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context).copyWith(
+              textScaler: TextScaler.linear(scenario.textScale),
+            ),
+            child: child!,
+          ),
+          home: DashboardScreen(repository: repository, view: DashboardView.home),
+        ),
+      );
+      await flushFontsAndSettle(tester);
+
+      final card = find.byKey(const ValueKey('dashboard-permitted'));
+      final count = find.descendant(
+        of: card,
+        matching: find.text('${scenario.count}'),
+      );
+      final otherCard = find.byKey(const ValueKey('dashboard-intercepted'));
+      expect(count, findsOneWidget);
+      expect(tester.widget<Text>(count).style?.fontSize, 26);
+      expect(tester.getRect(count).right, lessThan(tester.getRect(card).right));
+      expect(tester.getSize(card).height, tester.getSize(otherCard).height);
+      expect(find.text('MUTED'), findsNothing);
+      expect(find.text('ALERTS'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
   }
 
   for (final size in [const Size(390, 844), const Size(1024, 1100)]) {
@@ -3345,7 +3916,7 @@ void main() {
         await flushFontsAndSettle(tester);
         expect(
           tester.widget<StitchHeader>(find.byType(StitchHeader)).title,
-          'Managed Apps',
+          'Apps',
         );
         expect(find.text('MANAGED APPS'), findsOneWidget);
 

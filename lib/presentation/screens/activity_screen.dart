@@ -458,15 +458,10 @@ class ActivityScreenState extends State<ActivityScreen>
   }
 
   void _confirmClearActivity() {
-    if (_events.isEmpty) {
-      AppToast.show(
-        context,
-        message: 'Activity log is already empty.',
-        type: AppToastType.info,
-      );
-      return;
-    }
-
+    final scope = _selectedFilter;
+    final scopedEvents = scope == 'digest'
+        ? [for (final w in _digest) ...?_digestEvents[w.id]]
+        : _filteredEvents;
     final appsByPackage =
         <
           String,
@@ -477,7 +472,7 @@ class ActivityScreenState extends State<ActivityScreen>
             IconData fallbackIcon,
           })
         >{};
-    for (final event in _events) {
+    for (final event in scopedEvents) {
       final package = event['packageName'] as String? ?? '';
       if (package.isEmpty) continue;
       final appName = (event['appName'] as String? ?? '').trim();
@@ -505,6 +500,15 @@ class ActivityScreenState extends State<ActivityScreen>
       }
     }
     final apps = appsByPackage.values.toList(growable: false);
+    final copy = _clearScopeCopy(scope, apps.length);
+    if (scopedEvents.isEmpty || apps.isEmpty) {
+      AppToast.show(
+        context,
+        message: copy.emptyToast,
+        type: AppToastType.info,
+      );
+      return;
+    }
     final selected = <String>{};
     final isDark = Theme.of(context).brightness == Brightness.dark;
     showModalBottomSheet<void>(
@@ -591,7 +595,7 @@ class ActivityScreenState extends State<ActivityScreen>
                             const SizedBox(width: 12),
                             Expanded(
                               child: Text(
-                                'Clear Activity Log?',
+                                copy.sheetTitle,
                                 style: Theme.of(context)
                                     .textTheme
                                     .headlineSmall,
@@ -612,7 +616,7 @@ class ActivityScreenState extends State<ActivityScreen>
                               const SizedBox(width: 10),
                               Expanded(
                                 child: Text(
-                                  'Clearing removes notification details and related Digest entries. Insights counts remain.',
+                                  copy.warningText,
                                   style: Theme.of(context).textTheme.bodyMedium,
                                 ),
                               ),
@@ -633,7 +637,7 @@ class ActivityScreenState extends State<ActivityScreen>
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
                                   Text(
-                                    'Clear entire log',
+                                    copy.clearAllTitle,
                                     style: Theme.of(context)
                                         .textTheme
                                         .bodyMedium
@@ -641,7 +645,7 @@ class ActivityScreenState extends State<ActivityScreen>
                                   ),
                                   const SizedBox(height: 2),
                                   Text(
-                                    'Remove details for all ${apps.length} ${apps.length == 1 ? 'app' : 'apps'}',
+                                    copy.clearAllSubtitle,
                                     style: Theme.of(context)
                                         .textTheme
                                         .bodySmall
@@ -660,10 +664,9 @@ class ActivityScreenState extends State<ActivityScreen>
                                     context: sheetContext,
                                     builder: (dialogContext) =>
                                         AppConfirmationDialog(
-                                          title: 'Clear all activity?',
+                                          title: copy.confirmTitle,
                                           icon: Icons.delete_forever_outlined,
-                                          message:
-                                              'This permanently removes notification details and related Digest entries for all ${apps.length} ${apps.length == 1 ? 'app' : 'apps'}. Insights counts remain.',
+                                          message: copy.confirmMessage,
                                           confirmLabel: 'Clear All',
                                           confirmKey: const ValueKey(
                                             'confirm-clear-all-activity',
@@ -680,7 +683,7 @@ class ActivityScreenState extends State<ActivityScreen>
                                   if (confirmed == true &&
                                       sheetContext.mounted) {
                                     Navigator.pop(sheetContext);
-                                    _clearActivityApps(null);
+                                    _clearActivityApps(null, scope: scope);
                                   }
                                 },
                                 style: OutlinedButton.styleFrom(
@@ -814,7 +817,10 @@ class ActivityScreenState extends State<ActivityScreen>
                                     : () {
                                         final packages = selected.toList();
                                         Navigator.pop(sheetContext);
-                                        _clearActivityApps(packages);
+                                        _clearActivityApps(
+                                          packages,
+                                          scope: scope,
+                                        );
                                       },
                                 style: FilledButton.styleFrom(
                                   backgroundColor: colors.error,
@@ -848,24 +854,41 @@ class ActivityScreenState extends State<ActivityScreen>
     );
   }
 
-  Future<void> _clearActivityApps(List<String>? packages) async {
+  Future<void> _clearActivityApps(
+    List<String>? packages, {
+    String scope = 'all',
+  }) async {
+    final copy = _clearScopeCopy(scope, packages?.length ?? 0);
     try {
       if (packages == null) {
-        await AndroidNotificationPlatform.deleteAllActivityDetails();
+        await AndroidNotificationPlatform.deleteAllActivityDetails(
+          scope: scope,
+        );
       } else {
-        await AndroidNotificationPlatform.deleteActivityForApps(packages);
+        await AndroidNotificationPlatform.deleteActivityForApps(
+          packages,
+          scope: scope,
+        );
       }
       if (!mounted) return;
       await _loadNativeEvents();
-      if (mounted) AppToast.show(context, message: 'Activity details cleared.');
+      if (mounted) {
+        AppToast.show(
+          context,
+          message: packages == null
+              ? copy.clearedAllToast
+              : copy.clearedAppsToast(packages.length),
+        );
+      }
     } on Exception catch (error) {
       debugPrint('Could not clear Activity: $error');
-      if (mounted)
+      if (mounted) {
         AppToast.show(
           context,
           message: 'Could not clear Activity. Please try again.',
           type: AppToastType.warning,
         );
+      }
     }
   }
 
@@ -2776,4 +2799,92 @@ class _ScrollableDetailMessageBoxState
       ),
     );
   }
+}
+
+typedef _ClearScopeCopy = ({
+  String emptyToast,
+  String sheetTitle,
+  String warningText,
+  String clearAllTitle,
+  String clearAllSubtitle,
+  String confirmTitle,
+  String confirmMessage,
+  String clearedAllToast,
+  String Function(int count) clearedAppsToast,
+});
+
+_ClearScopeCopy _clearScopeCopy(String scope, int appCount) {
+  final appsPhrase = '$appCount ${appCount == 1 ? 'app' : 'apps'}';
+  return switch (scope) {
+    'digest' => (
+      emptyToast: 'Digest is already empty.',
+      sheetTitle: 'Clear Digest?',
+      warningText:
+          'You are clearing from Digest only. Selected entries are removed from Digest, while your Silenced, All, and other Activity logs and Insights counts remain.',
+      clearAllTitle: 'Clear entire Digest',
+      clearAllSubtitle: 'Remove Digest entries for all $appsPhrase',
+      confirmTitle: 'Clear all Digest?',
+      confirmMessage:
+          'This removes Digest entries for all $appsPhrase. Your Silenced, All, and other Activity logs and Insights counts remain.',
+      clearedAllToast: 'Digest cleared.',
+      clearedAppsToast: (n) =>
+          'Cleared Digest for $n ${n == 1 ? 'app' : 'apps'}.',
+    ),
+    'history' => (
+      emptyToast: 'History is already empty.',
+      sheetTitle: 'Clear History?',
+      warningText:
+          'You are clearing from History only. This removes History-only entries. Silenced, Allowed, Digest, and Insights counts remain.',
+      clearAllTitle: 'Clear all History',
+      clearAllSubtitle: 'Remove History entries for all $appsPhrase',
+      confirmTitle: 'Clear all History?',
+      confirmMessage:
+          'This permanently removes History-only entries for all $appsPhrase. Silenced, Allowed, Digest, and Insights counts remain.',
+      clearedAllToast: 'History cleared.',
+      clearedAppsToast: (n) =>
+          'Cleared History for $n ${n == 1 ? 'app' : 'apps'}.',
+    ),
+    'silenced' => (
+      emptyToast: 'Silenced log is already empty.',
+      sheetTitle: 'Clear Silenced?',
+      warningText:
+          'You are clearing from Silenced. This removes silenced notification details and any related Digest entries. Allowed entries and Insights counts remain.',
+      clearAllTitle: 'Clear all Silenced',
+      clearAllSubtitle: 'Remove Silenced entries for all $appsPhrase',
+      confirmTitle: 'Clear all Silenced?',
+      confirmMessage:
+          'This permanently removes silenced notification details and any related Digest entries for all $appsPhrase. Allowed entries and Insights counts remain.',
+      clearedAllToast: 'Silenced log cleared.',
+      clearedAppsToast: (n) =>
+          'Cleared Silenced for $n ${n == 1 ? 'app' : 'apps'}.',
+    ),
+    'allowed' => (
+      emptyToast: 'Allowed log is already empty.',
+      sheetTitle: 'Clear Allowed?',
+      warningText:
+          'You are clearing from Allowed only. This removes allowed notification details. History, Silenced, Digest, and Insights counts remain.',
+      clearAllTitle: 'Clear all Allowed',
+      clearAllSubtitle: 'Remove Allowed entries for all $appsPhrase',
+      confirmTitle: 'Clear all Allowed?',
+      confirmMessage:
+          'This permanently removes allowed notification details for all $appsPhrase. History, Silenced, Digest, and Insights counts remain.',
+      clearedAllToast: 'Allowed log cleared.',
+      clearedAppsToast: (n) =>
+          'Cleared Allowed for $n ${n == 1 ? 'app' : 'apps'}.',
+    ),
+    _ => (
+      emptyToast: 'Activity log is already empty.',
+      sheetTitle: 'Clear Activity Log?',
+      warningText:
+          'You are clearing from All. This removes all notification details and related Digest entries. Insights counts remain.',
+      clearAllTitle: 'Clear entire log',
+      clearAllSubtitle: 'Remove details for all $appsPhrase',
+      confirmTitle: 'Clear all activity?',
+      confirmMessage:
+          'This permanently removes all notification details and related Digest entries for all $appsPhrase. Insights counts remain.',
+      clearedAllToast: 'Activity details cleared.',
+      clearedAppsToast: (n) =>
+          'Cleared activity for $n ${n == 1 ? 'app' : 'apps'}.',
+    ),
+  };
 }
