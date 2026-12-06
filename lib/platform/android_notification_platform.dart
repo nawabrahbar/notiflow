@@ -288,6 +288,7 @@ class AndroidNotificationPlatform implements NotificationPlatformInterface {
 
   static final Set<VoidCallback> _activityUpdatedListeners = {};
   static final Set<VoidCallback> _openDigestListeners = {};
+  static final Set<VoidCallback> _openInsightsListeners = {};
   static bool _isMethodCallHandlerRegistered = false;
 
   static void _ensureMethodCallHandler() {
@@ -297,6 +298,7 @@ class AndroidNotificationPlatform implements NotificationPlatformInterface {
       final listeners = switch (call.method) {
         'onActivityUpdated' => _activityUpdatedListeners,
         'openDigest' => _openDigestListeners,
+        'openInsights' => _openInsightsListeners,
         _ => const <VoidCallback>{},
       };
       for (final l in List.of(listeners)) {
@@ -337,6 +339,28 @@ class AndroidNotificationPlatform implements NotificationPlatformInterface {
     }
   }
 
+  /// Registers a listener invoked when the weekly Insights notification is
+  /// tapped while the app is already running.
+  static void addOpenInsightsListener(VoidCallback listener) {
+    _openInsightsListeners.add(listener);
+    _ensureMethodCallHandler();
+  }
+
+  static void removeOpenInsightsListener(VoidCallback listener) {
+    _openInsightsListeners.remove(listener);
+  }
+
+  /// Returns true once if the app was opened from the weekly Insights
+  /// notification.
+  static Future<bool> consumePendingInsightsOpen() async {
+    try {
+      return await _channel.invokeMethod<bool>('consumePendingInsightsOpen') ??
+          false;
+    } on Exception {
+      return false;
+    }
+  }
+
   /// Reads installed package metadata, including Flutter build overrides.
   static Future<({String version, String buildNumber})>
   fetchAppVersion() async {
@@ -364,6 +388,13 @@ class AndroidNotificationPlatform implements NotificationPlatformInterface {
       return DigestNotificationSettings(
         enabled: raw['enabled'] as bool? ?? true,
         permissionGranted: raw['permissionGranted'] as bool? ?? false,
+        morningMinutes:
+            (raw['morningMinutes'] as num?)?.toInt() ??
+            DigestNotificationSettings.defaultMorningMinutes,
+        eveningMinutes:
+            (raw['eveningMinutes'] as num?)?.toInt() ??
+            DigestNotificationSettings.defaultEveningMinutes,
+        weeklyInsightsEnabled: raw['weeklyInsightsEnabled'] as bool? ?? true,
       );
     } on Exception {
       return null;
@@ -373,6 +404,30 @@ class AndroidNotificationPlatform implements NotificationPlatformInterface {
   static Future<void> setDigestEnabled(bool enabled) async {
     try {
       await _channel.invokeMethod<void>('setDigestEnabled', {
+        'enabled': enabled,
+      });
+    } on Exception {
+      // Keep the previous native value.
+    }
+  }
+
+  static Future<void> setDigestTimes({
+    required int morningMinutes,
+    required int eveningMinutes,
+  }) async {
+    try {
+      await _channel.invokeMethod<void>('setDigestTimes', {
+        'morningMinutes': morningMinutes,
+        'eveningMinutes': eveningMinutes,
+      });
+    } on Exception {
+      // Keep the previous native value.
+    }
+  }
+
+  static Future<void> setWeeklyInsightsEnabled(bool enabled) async {
+    try {
+      await _channel.invokeMethod<void>('setWeeklyInsightsEnabled', {
         'enabled': enabled,
       });
     } on Exception {
@@ -511,11 +566,37 @@ class AndroidNotificationPlatform implements NotificationPlatformInterface {
 }
 
 class DigestNotificationSettings {
+  static const defaultMorningMinutes = 420;
+  static const defaultEveningMinutes = 1140;
+
   const DigestNotificationSettings({
     required this.enabled,
     required this.permissionGranted,
+    this.morningMinutes = defaultMorningMinutes,
+    this.eveningMinutes = defaultEveningMinutes,
+    this.weeklyInsightsEnabled = true,
   });
 
   final bool enabled;
   final bool permissionGranted;
+  final int morningMinutes;
+  final int eveningMinutes;
+  final bool weeklyInsightsEnabled;
+
+  DigestNotificationSettings copyWith({
+    bool? enabled,
+    bool? permissionGranted,
+    int? morningMinutes,
+    int? eveningMinutes,
+    bool? weeklyInsightsEnabled,
+  }) {
+    return DigestNotificationSettings(
+      enabled: enabled ?? this.enabled,
+      permissionGranted: permissionGranted ?? this.permissionGranted,
+      morningMinutes: morningMinutes ?? this.morningMinutes,
+      eveningMinutes: eveningMinutes ?? this.eveningMinutes,
+      weeklyInsightsEnabled:
+          weeklyInsightsEnabled ?? this.weeklyInsightsEnabled,
+    );
+  }
 }

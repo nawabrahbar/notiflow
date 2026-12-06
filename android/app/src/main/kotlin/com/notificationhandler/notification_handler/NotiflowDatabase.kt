@@ -338,6 +338,9 @@ class NotiflowDatabase internal constructor(context: Context, databaseName: Stri
     }
 
     @Synchronized
+    fun isInsightsCollectionEnabled(): Boolean = insightsEnabled(readableDatabase)
+
+    @Synchronized
     fun setInsightsEnabled(enabled: Boolean) {
         val db = writableDatabase
         db.beginTransaction()
@@ -1092,6 +1095,13 @@ class NotiflowDatabase internal constructor(context: Context, databaseName: Stri
 
     data class DueWindow(val id: Long, val packageName: String, val appName: String, val endMs: Long, val count: Int)
 
+    data class WeeklyInsightsSummary(
+        val enabled: Boolean,
+        val totalRecorded: Int,
+        val totalSilenced: Int,
+        val busiestAppName: String?
+    )
+
     /** Records that [key] is snoozed until [releaseAtMs] and marks its event "snoozed". */
     @Synchronized
     fun holdNotification(key: String, packageName: String, windowId: Long?, releaseAtMs: Long) {
@@ -1211,6 +1221,54 @@ class NotiflowDatabase internal constructor(context: Context, databaseName: Stri
         "w.end_ms + 60000 <= ? AND $pendingDigestFilter",
         arrayOf(nowMs.toString())
     )
+
+    /** Unreviewed ended windows whose release minute falls in (startMs, endMs] and <= nowMs. */
+    @Synchronized
+    fun getUnreviewedEndedWindowsInRange(startMs: Long, endMs: Long, nowMs: Long): List<DueWindow> =
+        queryDigestWindows(
+            "w.end_ms + 60000 <= ? AND w.end_ms + 60000 > ? AND w.end_ms + 60000 <= ? AND $pendingDigestFilter",
+            arrayOf(nowMs.toString(), startMs.toString(), endMs.toString())
+        )
+
+    @Synchronized
+    fun getWeeklyInsightsSummary(rangeStartMs: Long, rangeEndMs: Long): WeeklyInsightsSummary {
+        val db = readableDatabase
+        val enabled = insightsEnabled(db)
+        var totalAllowed = 0
+        var totalSilenced = 0
+        db.rawQuery(
+            "SELECT COALESCE(SUM(allowed), 0), COALESCE(SUM(silenced), 0) " +
+                "FROM insight_hours WHERE hour_ms >= ? AND hour_ms <= ?",
+            arrayOf(rangeStartMs.toString(), rangeEndMs.toString())
+        ).use { c ->
+            if (c.moveToFirst()) {
+                totalAllowed = c.getInt(0)
+                totalSilenced = c.getInt(1)
+            }
+        }
+        val totalRecorded = totalAllowed + totalSilenced
+        var busiestAppName: String? = null
+        if (totalRecorded > 0) {
+            db.rawQuery(
+                "SELECT COALESCE(MAX(NULLIF(TRIM(app_name), '')), package_name) AS display_name, " +
+                    "SUM(allowed + silenced) AS total " +
+                    "FROM insight_hours WHERE hour_ms >= ? AND hour_ms <= ? " +
+                    "GROUP BY package_name HAVING total > 0 " +
+                    "ORDER BY total DESC, LOWER(display_name) ASC LIMIT 1",
+                arrayOf(rangeStartMs.toString(), rangeEndMs.toString())
+            ).use { c ->
+                if (c.moveToFirst()) {
+                    busiestAppName = c.getString(0)?.takeIf { it.isNotBlank() }
+                }
+            }
+        }
+        return WeeklyInsightsSummary(
+            enabled = enabled,
+            totalRecorded = totalRecorded,
+            totalSilenced = totalSilenced,
+            busiestAppName = busiestAppName
+        )
+    }
 
     /** Windows shown in the Notiflow notification that the user has not reviewed yet. */
     @Synchronized

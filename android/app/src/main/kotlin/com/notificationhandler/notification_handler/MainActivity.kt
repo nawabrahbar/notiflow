@@ -11,6 +11,7 @@ class MainActivity : FlutterActivity() {
     private var bridge: AndroidNotificationBridge? = null
     private var updates: PlayAppUpdateBridge? = null
     private var pendingDigestOpen = false
+    private var pendingInsightsOpen = false
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -37,18 +38,32 @@ class MainActivity : FlutterActivity() {
         handleDigestIntent(intent)
     }
 
-    /** A tapped catch-up notification opens Activity -> Digest and marks its windows reviewed. */
+    /** A tapped summary notification opens Activity -> Digest (marking windows reviewed) or Insights. */
     private fun handleDigestIntent(intent: Intent?) {
-        if (intent?.action != DigestNotifier.ACTION_OPEN_DIGEST) return
-        DigestNotifier.markReviewed(applicationContext, intent.getLongArrayExtra(DigestNotifier.EXTRA_WINDOW_IDS))
-        intent.action = Intent.ACTION_MAIN
-        pendingDigestOpen = true
-        bridge?.notifyOpenDigest()
+        when (intent?.action) {
+            DigestNotifier.ACTION_OPEN_DIGEST -> {
+                DigestNotifier.markReviewed(applicationContext, intent.getLongArrayExtra(DigestNotifier.EXTRA_WINDOW_IDS))
+                intent.action = Intent.ACTION_MAIN
+                pendingDigestOpen = true
+                bridge?.notifyOpenDigest()
+            }
+            DigestNotifier.ACTION_OPEN_INSIGHTS -> {
+                intent.action = Intent.ACTION_MAIN
+                pendingInsightsOpen = true
+                bridge?.notifyOpenInsights()
+            }
+        }
     }
 
     fun consumePendingDigestOpen(): Boolean {
         val pending = pendingDigestOpen
         pendingDigestOpen = false
+        return pending
+    }
+
+    fun consumePendingInsightsOpen(): Boolean {
+        val pending = pendingInsightsOpen
+        pendingInsightsOpen = false
         return pending
     }
 

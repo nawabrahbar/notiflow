@@ -513,4 +513,108 @@ class NotiflowDatabaseTest {
         )
         assertEquals(insightsAfterAdds, insightTotals())
     }
+
+    @Test
+    fun unreviewedEndedWindowsInRangeFiltersBySlotBoundsAndState() {
+        val slotStart = 1_000_000L
+        val slotEnd = 2_000_000L
+        val now = 2_500_000L
+
+        // Ends exactly at slotStart (release = slotStart) -> excluded from (slotStart, slotEnd]
+        val beforeSlot = database.upsertWindow("com.before", "Before", "Work", slotStart - 120_000, slotStart - 60_000)
+        database.recordEvent(event("k1", slotStart - 90_000).copy(packageName = "com.before", appName = "Before"), beforeSlot, 2000)
+
+        // Ends inside slot -> included
+        val insideSlot = database.upsertWindow("com.inside", "Inside", "Work", slotStart + 10_000, slotStart + 120_000)
+        database.recordEvent(event("k2", slotStart + 60_000).copy(packageName = "com.inside", appName = "Inside"), insideSlot, 2000)
+
+        // Ends exactly at slotEnd (release = slotEnd) -> included
+        val atSlotEnd = database.upsertWindow("com.atend", "AtEnd", "Work", slotEnd - 120_000, slotEnd - 60_000)
+        database.recordEvent(event("k3", slotEnd - 90_000).copy(packageName = "com.atend", appName = "AtEnd"), atSlotEnd, 2000)
+
+        // Already posted -> excluded
+        val alreadyPosted = database.upsertWindow("com.posted", "Posted", "Work", slotStart + 20_000, slotStart + 80_000)
+        database.recordEvent(event("k4", slotStart + 30_000).copy(packageName = "com.posted", appName = "Posted"), alreadyPosted, 2000)
+        database.markDigestPosted(listOf(alreadyPosted), NotiflowDatabase.DIGEST_SHOWN)
+
+        // Already reviewed -> excluded
+        val alreadyReviewed = database.upsertWindow("com.reviewed", "Reviewed", "Work", slotStart + 20_000, slotStart + 80_000)
+        database.recordEvent(event("k5", slotStart + 30_000).copy(packageName = "com.reviewed", appName = "Reviewed"), alreadyReviewed, 2000)
+        database.markWindowsReviewed(listOf(alreadyReviewed), now)
+
+        // Still running at now -> excluded
+        val stillRunning = database.upsertWindow("com.running", "Running", "Work", slotStart + 20_000, now)
+        database.recordEvent(event("k6", slotStart + 30_000).copy(packageName = "com.running", appName = "Running"), stillRunning, 2000)
+
+        // Only group summary event -> excluded
+        val summaryOnly = database.upsertWindow("com.summary", "Summary", "Work", slotStart + 20_000, slotStart + 80_000)
+        database.recordEvent(
+            event("k7", slotStart + 30_000).copy(packageName = "com.summary", appName = "Summary", isGroupSummary = true),
+            summaryOnly,
+            2000
+        )
+
+        val due = database.getUnreviewedEndedWindowsInRange(slotStart, slotEnd, now)
+        assertEquals(listOf(insideSlot, atSlotEnd), due.map { it.id })
+    }
+
+    @Test
+    fun weeklyInsightsSummaryAggregatesRangeAndUsesDisplayNames() {
+        val rangeStart = 3_600_000L * 100
+        val rangeEnd = rangeStart + 3_600_000L * 10
+        val db = database.writableDatabase
+
+        // Outside range (before and after)
+        db.execSQL(
+            "INSERT INTO insight_hours(package_name, app_name, hour_ms, allowed, silenced) VALUES(?, ?, ?, ?, ?)",
+            arrayOf<Any>("com.outside", "Outside", rangeStart - 3_600_000L, 50, 50)
+        )
+        db.execSQL(
+            "INSERT INTO insight_hours(package_name, app_name, hour_ms, allowed, silenced) VALUES(?, ?, ?, ?, ?)",
+            arrayOf<Any>("com.outside", "Outside", rangeEnd + 3_600_000L, 40, 40)
+        )
+
+        // Inside range
+        db.execSQL(
+            "INSERT INTO insight_hours(package_name, app_name, hour_ms, allowed, silenced) VALUES(?, ?, ?, ?, ?)",
+            arrayOf<Any>("com.example.chat", "Chat App", rangeStart, 3, 2)
+        )
+        db.execSQL(
+            "INSERT INTO insight_hours(package_name, app_name, hour_ms, allowed, silenced) VALUES(?, ?, ?, ?, ?)",
+            arrayOf<Any>("com.example.chat", "Chat App", rangeEnd, 4, 1)
+        )
+        db.execSQL(
+            "INSERT INTO insight_hours(package_name, app_name, hour_ms, allowed, silenced) VALUES(?, ?, ?, ?, ?)",
+            arrayOf<Any>("com.example.mail", "Mail", rangeStart + 3_600_000L, 2, 1)
+        )
+
+        val summary = database.getWeeklyInsightsSummary(rangeStart, rangeEnd)
+        assertTrue(summary.enabled)
+        assertEquals(13, summary.totalRecorded)
+        assertEquals(4, summary.totalSilenced)
+        assertEquals("Chat App", summary.busiestAppName)
+
+        // Blank app_name falls back to package name only when no display name exists
+        db.execSQL(
+            "INSERT INTO insight_hours(package_name, app_name, hour_ms, allowed, silenced) VALUES(?, ?, ?, ?, ?)",
+            arrayOf<Any>("com.unnamed", " ", rangeStart + 7_200_000L, 20, 0)
+        )
+        val fallbackSummary = database.getWeeklyInsightsSummary(rangeStart, rangeEnd)
+        assertEquals("com.unnamed", fallbackSummary.busiestAppName)
+
+        // Empty range
+        val emptySummary = database.getWeeklyInsightsSummary(rangeEnd + 10_000_000L, rangeEnd + 20_000_000L)
+        assertEquals(0, emptySummary.totalRecorded)
+        assertEquals(0, emptySummary.totalSilenced)
+        assertNull(emptySummary.busiestAppName)
+    }
+
+    @Test
+    fun isInsightsCollectionEnabledReflectsToggle() {
+        assertTrue(database.isInsightsCollectionEnabled())
+        database.setInsightsEnabled(false)
+        assertFalse(database.isInsightsCollectionEnabled())
+        database.setInsightsEnabled(true)
+        assertTrue(database.isInsightsCollectionEnabled())
+    }
 }

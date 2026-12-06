@@ -2,8 +2,6 @@ package com.notificationhandler.notification_handler
 
 import android.app.Notification
 import android.os.Build
-import android.os.Handler
-import android.os.Looper
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import android.util.Log
@@ -32,11 +30,7 @@ class NotificationHandlerListenerService : NotificationListenerService(), HeldNo
     }
 
     private lateinit var scheduleStore: NativeScheduleStore
-    private val mainHandler = Handler(Looper.getMainLooper())
     private val worker = Executors.newSingleThreadExecutor()
-    private val postDigestRunnable = Runnable {
-        worker.execute { DigestNotifier.postDue(applicationContext) }
-    }
 
     override fun onCreate() {
         super.onCreate()
@@ -172,9 +166,6 @@ class NotificationHandlerListenerService : NotificationListenerService(), HeldNo
             )
 
             if (decision.isReturningOriginal && !decision.shouldBlock) {
-                // An original is back after its window: post the digest once returns settle.
-                mainHandler.removeCallbacks(postDigestRunnable)
-                mainHandler.postDelayed(postDigestRunnable, DigestPlanner.SETTLE_MS)
                 return
             }
 
@@ -241,12 +232,12 @@ class NotificationHandlerListenerService : NotificationListenerService(), HeldNo
         worker.execute {
             scheduleStore.dropLostHeld(present)
             scheduleStore.reconcileHeld(this)
-            DigestNotifier.postDue(applicationContext)
+            DigestNotifier.postDueIfScheduled(applicationContext)
+            DigestNotifier.rescheduleAll(applicationContext)
         }
     }
 
     override fun onDestroy() {
-        mainHandler.removeCallbacks(postDigestRunnable)
         worker.shutdown()
         super.onDestroy()
     }

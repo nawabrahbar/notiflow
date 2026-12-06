@@ -12,6 +12,19 @@ seen-version marker are retained to avoid replaying first-run prompts. Android
 permissions and backup files saved outside the app are not erased. New activity
 can be collected after a reset.
 
+Reset All also resets native summary notification state via
+`DigestNotifier.reset`: it clears all Catch-up Digest and Weekly Insights
+notification preferences in `notiflow_digest`
+(`digest_notifications_enabled`, `digest_morning_minutes`,
+`digest_evening_minutes`, `last_posted_digest_slot_id`,
+`weekly_insights_notifications_enabled`, and `last_posted_insights_week_id`) so
+defaults (enabled, `7:00 AM` / `7:00 PM`, Sunday `9:00 AM` Insights enabled) are
+restored, cancels both active notification IDs (`7001` for Catch-up Digest and
+`7002` for Weekly Insights), and cancels both scheduled alarms.
+The Catch-up Digest card also has one reset control that restores both times
+to the same `7:00 AM` and `7:00 PM` defaults. It is disabled when both already
+match those defaults.
+
 App update reminder dismissals and check cooldowns are memory-only and are
 cleared for the current Settings session on Reset All. Google Play owns any
 update download, which is not user data and is not cancelled by Reset All.

@@ -63,6 +63,7 @@ class AndroidNotificationBridge(
                 }
             }
         }
+        executor.execute { DigestNotifier.rescheduleAll(context) }
     }
 
     private fun startPermissionGrantWatcher() {
@@ -212,6 +213,16 @@ class AndroidNotificationBridge(
         mainHandler.post {
             try {
                 methodChannel.invokeMethod("openDigest", null)
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    /** Tells Flutter a weekly insights notification was tapped; Flutter then consumes the pending open. */
+    fun notifyOpenInsights() {
+        mainHandler.post {
+            try {
+                methodChannel.invokeMethod("openInsights", null)
             } catch (_: Exception) {
             }
         }
@@ -466,12 +477,35 @@ class AndroidNotificationBridge(
                 result.success(
                     mapOf(
                         "enabled" to DigestNotifier.isEnabled(context),
-                        "permissionGranted" to DigestNotifier.canPostNotifications(context)
+                        "permissionGranted" to DigestNotifier.canPostNotifications(context),
+                        "morningMinutes" to DigestNotifier.getMorningMinutes(context),
+                        "eveningMinutes" to DigestNotifier.getEveningMinutes(context),
+                        "weeklyInsightsEnabled" to DigestNotifier.isWeeklyInsightsEnabled(context)
                     )
                 )
             }
             "setDigestEnabled" -> {
                 DigestNotifier.setEnabled(context, call.argument<Boolean>("enabled") ?: true)
+                result.success(null)
+            }
+            "setDigestTimes" -> {
+                val morningMinutes = call.argument<Number>("morningMinutes")?.toInt()
+                val eveningMinutes = call.argument<Number>("eveningMinutes")?.toInt()
+                if (morningMinutes == null || eveningMinutes == null ||
+                    !DigestPlanner.areValidDailyTimes(morningMinutes, eveningMinutes)
+                ) {
+                    result.error(
+                        "INVALID_ARGUMENT",
+                        "Morning and evening times must be valid minutes of day at least 60 minutes apart.",
+                        null
+                    )
+                    return
+                }
+                DigestNotifier.setDigestTimes(context, morningMinutes, eveningMinutes)
+                result.success(null)
+            }
+            "setWeeklyInsightsEnabled" -> {
+                DigestNotifier.setWeeklyInsightsEnabled(context, call.argument<Boolean>("enabled") ?: true)
                 result.success(null)
             }
             "requestNotificationPermission" -> {
@@ -486,6 +520,9 @@ class AndroidNotificationBridge(
             }
             "consumePendingDigestOpen" -> {
                 result.success((activity as? MainActivity)?.consumePendingDigestOpen() ?: false)
+            }
+            "consumePendingInsightsOpen" -> {
+                result.success((activity as? MainActivity)?.consumePendingInsightsOpen() ?: false)
             }
             "exportBackupFile" -> {
                 val fileName = call.argument<String>("fileName") ?: "notiflow_backup.notiflow"
@@ -613,7 +650,14 @@ class AndroidNotificationBridge(
                         val db = NotiflowDatabase.getInstance(context)
                         val output = when (call.method) {
                             "getInsights" -> db.getInsightsJson()
-                            "setInsightsEnabled" -> { db.setInsightsEnabled(enabled!!); null }
+                            "setInsightsEnabled" -> {
+                                db.setInsightsEnabled(enabled!!)
+                                if (!enabled) {
+                                    NotificationManagerCompat.from(context).cancel(DigestNotifier.INSIGHTS_NOTIFICATION_ID)
+                                }
+                                DigestNotifier.rescheduleWeeklyInsights(context)
+                                null
+                            }
                             "clearInsights" -> { db.clearInsights(); null }
                             "deleteAllActivityDetails" -> {
                                 db.deleteAllActivityDetails(scope)

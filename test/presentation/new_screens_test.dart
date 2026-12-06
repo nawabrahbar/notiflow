@@ -141,7 +141,6 @@ class MockPlatformService implements NotificationPlatformInterface {
     required String content,
   }) async => null;
 
-  @override
   Completer<String?>? backupPicker;
 
   @override
@@ -456,7 +455,10 @@ void main() {
         await flushFontsAndSettle(tester);
         expect(enabled, isFalse);
         expect(find.byKey(const ValueKey('clear-insights')), findsNothing);
-        if (find.byKey(const ValueKey('settings-subpage-back')).evaluate().isNotEmpty) {
+        if (find
+            .byKey(const ValueKey('settings-subpage-back'))
+            .evaluate()
+            .isNotEmpty) {
           await tester.tap(find.byKey(const ValueKey('settings-subpage-back')));
           await flushFontsAndSettle(tester);
         }
@@ -758,13 +760,11 @@ void main() {
       scope: 'digest',
       tabKey: 'activity-filter-digest',
       sheetTitle: 'Clear Digest?',
-      warningText:
-          'You are clearing from Digest only. Selected entries are removed from Digest, while your Silenced, All, and other Activity logs and Insights counts remain.',
+      warningText: 'You are clearing from Digest only. Selected entries are removed from Digest, while your Silenced, All, and other Activity logs and Insights counts remain.',
       clearAllTitle: 'Clear entire Digest',
       clearAllSubtitle: 'Remove Digest entries for all 2 apps',
       confirmTitle: 'Clear all Digest?',
-      confirmMessageSnippet:
-          'Your Silenced, All, and other Activity logs and Insights counts remain.',
+      confirmMessageSnippet: 'Your Silenced, All, and other Activity logs and Insights counts remain.',
       expectedPackages: ['com.digest.alpha', 'com.digest.beta'],
       expectedAppNames: ['Digest Alpha', 'App name unavailable'],
       excludedAppNames: [
@@ -784,12 +784,12 @@ void main() {
       scope: 'history',
       tabKey: 'activity-filter-history',
       sheetTitle: 'Clear History?',
-      warningText:
-          'You are clearing from History only. This removes History-only entries. Silenced, Allowed, Digest, and Insights counts remain.',
+      warningText: 'You are clearing from History only. This removes History-only entries. Silenced, Allowed, Digest, and Insights counts remain.',
       clearAllTitle: 'Clear all History',
       clearAllSubtitle: 'Remove History entries for all 2 apps',
       confirmTitle: 'Clear all History?',
-      confirmMessageSnippet: 'Silenced, Allowed, Digest, and Insights counts remain.',
+      confirmMessageSnippet:
+          'Silenced, Allowed, Digest, and Insights counts remain.',
       expectedPackages: ['com.history.one', 'com.history.two'],
       expectedAppNames: ['History One', 'History Two'],
       excludedAppNames: [
@@ -808,8 +808,7 @@ void main() {
       scope: 'silenced',
       tabKey: 'activity-filter-silenced',
       sheetTitle: 'Clear Silenced?',
-      warningText:
-          'You are clearing from Silenced. This removes silenced notification details and any related Digest entries. Allowed entries and Insights counts remain.',
+      warningText: 'You are clearing from Silenced. This removes silenced notification details and any related Digest entries. Allowed entries and Insights counts remain.',
       clearAllTitle: 'Clear all Silenced',
       clearAllSubtitle: 'Remove Silenced entries for all 2 apps',
       confirmTitle: 'Clear all Silenced?',
@@ -831,8 +830,7 @@ void main() {
       scope: 'allowed',
       tabKey: 'activity-filter-allowed',
       sheetTitle: 'Clear Allowed?',
-      warningText:
-          'You are clearing from Allowed only. This removes allowed notification details. History, Silenced, Digest, and Insights counts remain.',
+      warningText: 'You are clearing from Allowed only. This removes allowed notification details. History, Silenced, Digest, and Insights counts remain.',
       clearAllTitle: 'Clear all Allowed',
       clearAllSubtitle: 'Remove Allowed entries for all 2 apps',
       confirmTitle: 'Clear all Allowed?',
@@ -1079,10 +1077,7 @@ void main() {
 
         final sheetFinder = find.byType(BottomSheet);
         for (final pkg in scenario.expectedPackages) {
-          expect(
-            find.byKey(ValueKey('clear-activity-$pkg')),
-            findsOneWidget,
-          );
+          expect(find.byKey(ValueKey('clear-activity-$pkg')), findsOneWidget);
           expect(
             find.byKey(ValueKey('clear-activity-icon-$pkg')),
             findsOneWidget,
@@ -1141,10 +1136,7 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.text(scenario.confirmTitle), findsOneWidget);
-        expect(
-          find.textContaining('all 1 app'),
-          findsWidgets,
-        );
+        expect(find.textContaining('all 1 app'), findsWidgets);
         expect(
           find.textContaining(scenario.confirmMessageSnippet),
           findsWidgets,
@@ -1755,7 +1747,10 @@ void main() {
       await tester.pumpWidget(
         MaterialApp(
           theme: scenario.dark ? AppTheme.darkTheme : AppTheme.lightTheme,
-          home: DashboardScreen(repository: repository, view: DashboardView.home),
+          home: DashboardScreen(
+            repository: repository,
+            view: DashboardView.home,
+          ),
         ),
       );
       await flushFontsAndSettle(tester);
@@ -1784,8 +1779,14 @@ void main() {
           ..sort();
         final labelLight = [color.computeLuminance(), label.computeLuminance()]
           ..sort();
-        expect((light.last + 0.05) / (light.first + 0.05), greaterThanOrEqualTo(4.5));
-        expect((labelLight.last + 0.05) / (labelLight.first + 0.05), greaterThanOrEqualTo(4.5));
+        expect(
+          (light.last + 0.05) / (light.first + 0.05),
+          greaterThanOrEqualTo(4.5),
+        );
+        expect(
+          (labelLight.last + 0.05) / (labelLight.first + 0.05),
+          greaterThanOrEqualTo(4.5),
+        );
       }
     });
   }
@@ -1822,12 +1823,14 @@ void main() {
         MaterialApp(
           theme: AppTheme.lightTheme,
           builder: (context, child) => MediaQuery(
-            data: MediaQuery.of(context).copyWith(
-              textScaler: TextScaler.linear(scenario.textScale),
-            ),
+            data: MediaQuery.of(context)
+                .copyWith(textScaler: TextScaler.linear(scenario.textScale)),
             child: child!,
           ),
-          home: DashboardScreen(repository: repository, view: DashboardView.home),
+          home: DashboardScreen(
+            repository: repository,
+            view: DashboardView.home,
+          ),
         ),
       );
       await flushFontsAndSettle(tester);
@@ -2349,20 +2352,21 @@ void main() {
         matching: find.byIcon(Icons.stop_circle_outlined),
       );
       expect(stopIconFinder, findsOneWidget);
-      expect(
-        tester.widget<Icon>(stopIconFinder).color,
-        AppTheme.darkError,
-      );
+      expect(tester.widget<Icon>(stopIconFinder).color, AppTheme.darkError);
       expect(
         tester.getTopLeft(extendFinder).dy,
         greaterThan(
-          tester.getBottomLeft(find.byKey(const Key('quick_mute_all_progress'))).dy,
+          tester
+              .getBottomLeft(find.byKey(const Key('quick_mute_all_progress')))
+              .dy,
         ),
       );
       expect(
         tester.getTopLeft(endFinder).dy,
         greaterThan(
-          tester.getBottomLeft(find.byKey(const Key('quick_mute_all_progress'))).dy,
+          tester
+              .getBottomLeft(find.byKey(const Key('quick_mute_all_progress')))
+              .dy,
         ),
       );
 
@@ -2389,9 +2393,24 @@ void main() {
   );
 
   for (final scenario in [
-    (name: 'light', theme: AppTheme.lightTheme, expectedError: AppTheme.lightError, scale: 1.0),
-    (name: 'dark', theme: AppTheme.darkTheme, expectedError: AppTheme.darkError, scale: 1.0),
-    (name: 'dark-large-text', theme: AppTheme.darkTheme, expectedError: AppTheme.darkError, scale: 1.4),
+    (
+      name: 'light',
+      theme: AppTheme.lightTheme,
+      expectedError: AppTheme.lightError,
+      scale: 1.0,
+    ),
+    (
+      name: 'dark',
+      theme: AppTheme.darkTheme,
+      expectedError: AppTheme.darkError,
+      scale: 1.0,
+    ),
+    (
+      name: 'dark-large-text',
+      theme: AppTheme.darkTheme,
+      expectedError: AppTheme.darkError,
+      scale: 1.4,
+    ),
   ]) {
     testWidgets(
       'QuickMuteAllCard active card fits 360px phone without overflow (${scenario.name})',
@@ -2407,9 +2426,8 @@ void main() {
           MaterialApp(
             theme: scenario.theme,
             builder: (context, child) => MediaQuery(
-              data: MediaQuery.of(context).copyWith(
-                textScaler: TextScaler.linear(scenario.scale),
-              ),
+              data: MediaQuery.of(context)
+                  .copyWith(textScaler: TextScaler.linear(scenario.scale)),
               child: child!,
             ),
             home: Scaffold(
@@ -2427,7 +2445,10 @@ void main() {
 
         expect(find.text('All apps muted'), findsOneWidget);
         expect(find.text('ACTIVE'), findsOneWidget);
-        expect(find.byKey(const Key('quick_mute_all_progress')), findsOneWidget);
+        expect(
+          find.byKey(const Key('quick_mute_all_progress')),
+          findsOneWidget,
+        );
         final stopIcon = tester.widget<Icon>(
           find.descendant(
             of: find.byKey(const Key('quick_mute_all_end')),
@@ -2590,10 +2611,7 @@ void main() {
       expect(resets, 2);
       expect(repository.managedApps, isEmpty);
       expect(repository.savedTemplates, isEmpty);
-      expect(
-        find.byKey(const ValueKey('settings-subpage-back')),
-        findsNothing,
-      );
+      expect(find.byKey(const ValueKey('settings-subpage-back')), findsNothing);
       expect(find.text('Settings'), findsOneWidget);
       expect(find.text('App data cleared and settings reset.'), findsOneWidget);
     },
@@ -2834,15 +2852,11 @@ void main() {
       );
       await flushFontsAndSettle(tester);
       final isTablet = size.width >= 900;
-      if (isTablet) {
-        await openSettingsCategory(tester, 'settings-category-about');
-      }
-      await tester.scrollUntilVisible(
-        find.text(
-          isTablet ? 'Notiflow Loading version...' : 'Loading version...',
-        ),
-        400,
-        scrollable: find.byType(Scrollable).last,
+      await openSettingsCategory(tester, 'settings-category-about');
+      await tester.ensureVisible(
+        isTablet
+            ? find.text('Notiflow Loading version...')
+            : find.byKey(const ValueKey('settings-version-footer')),
       );
       metadata.complete({'version': '9.8.7', 'buildNumber': '321'});
       await flushFontsAndSettle(tester);
@@ -2858,7 +2872,6 @@ void main() {
           ),
           findsOneWidget,
         );
-        await openSettingsCategory(tester, 'settings-category-about');
       }
       await tester.ensureVisible(
         find.byKey(const ValueKey('settings-licenses')),
@@ -2899,6 +2912,7 @@ void main() {
           wrapWithTheme(SettingsScreen(repository: repository)),
         );
         await flushFontsAndSettle(tester);
+        await openSettingsCategory(tester, 'settings-category-about');
         final footer = find.byKey(const ValueKey('settings-version-footer'));
         await tester.scrollUntilVisible(footer, 400);
         expect(
@@ -2984,9 +2998,7 @@ void main() {
       );
       await flushFontsAndSettle(tester);
       final isTablet = scenario.size.width >= 900;
-      if (isTablet) {
-        await openSettingsCategory(tester, 'settings-category-about');
-      }
+      await openSettingsCategory(tester, 'settings-category-about');
       final check = find.byKey(
         ValueKey(
           isTablet ? 'settings-check-updates' : 'settings-version-footer',
@@ -7395,7 +7407,9 @@ void main() {
 
         Future<void> returnToHubIfPhone() async {
           if (!scenario.tablet) {
-            await tester.tap(find.byKey(const ValueKey('settings-subpage-back')));
+            await tester.tap(
+              find.byKey(const ValueKey('settings-subpage-back')),
+            );
             await flushFontsAndSettle(tester);
           }
         }
@@ -7422,7 +7436,7 @@ void main() {
         );
         expect(
           find.byKey(const ValueKey('settings-version-footer')),
-          scenario.tablet ? findsNothing : findsOneWidget,
+          findsNothing,
         );
         expect(
           find.byKey(const ValueKey('settings-detail-savedRules')),
@@ -7430,10 +7444,10 @@ void main() {
         );
         if (!scenario.tablet) {
           expect(find.text('Check for updates'), findsNothing);
-          final footer = tester.widget<InkWell>(
-            find.byKey(const ValueKey('settings-version-footer')),
+          expect(
+            find.text('100% On-Device · Zero Telemetry · Offline Engine'),
+            findsNothing,
           );
-          expect(footer.onTap, isNotNull);
         }
 
         // Saved Rules
@@ -7518,7 +7532,10 @@ void main() {
 
         // About & Updates
         await openSettingsCategory(tester, 'settings-category-about');
-        expect(find.byKey(const ValueKey('settings-whats-new')), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('settings-whats-new')),
+          findsOneWidget,
+        );
         expect(find.byKey(const ValueKey('settings-rate-app')), findsOneWidget);
         expect(find.byKey(const ValueKey('settings-licenses')), findsOneWidget);
         expect(
@@ -7535,6 +7552,18 @@ void main() {
         );
         if (!scenario.tablet) {
           expect(find.text('Check for updates'), findsNothing);
+          expect(
+            find.byKey(const ValueKey('settings-version-footer')),
+            findsOneWidget,
+          );
+          expect(
+            find.text('100% On-Device · Zero Telemetry · Offline Engine'),
+            findsOneWidget,
+          );
+          final footer = tester.widget<InkWell>(
+            find.byKey(const ValueKey('settings-version-footer')),
+          );
+          expect(footer.onTap, isNotNull);
         }
         await returnToHubIfPhone();
         expect(tester.takeException(), isNull);
@@ -7590,7 +7619,7 @@ void main() {
         await openSettingsCategory(tester, 'settings-category-notifications');
 
         expect(find.text('CATCH-UP DIGEST'), findsOneWidget);
-        expect(find.text('Notify When Quiet Hours End'), findsOneWidget);
+        expect(find.text('Daily Catch-up Summary'), findsOneWidget);
         expect(find.text('NEEDS PERMISSION'), findsNothing);
 
         final toggle = find.descendant(
@@ -7610,7 +7639,7 @@ void main() {
         permission = true;
         await tester.tap(find.byKey(const ValueKey('settings-digest-allow')));
         await flushFontsAndSettle(tester);
-        expect(find.text('ALLOWED'), findsOneWidget);
+        expect(find.text('ALLOWED'), findsNothing);
         expect(
           find.byKey(const ValueKey('settings-digest-allow')),
           findsNothing,
@@ -7626,6 +7655,1037 @@ void main() {
       },
     );
   }
+
+  Future<void> pickTimeInDialog(
+    WidgetTester tester, {
+    required int hour24,
+    required int minute,
+  }) async {
+    final inputModeBtn = find.byIcon(Icons.keyboard_outlined);
+    expect(inputModeBtn, findsOneWidget);
+    await tester.tap(inputModeBtn);
+    await tester.pumpAndSettle();
+
+    final fields = find.byType(TextFormField);
+    expect(fields, findsNWidgets(2));
+    final hour12 = hour24 % 12 == 0 ? 12 : hour24 % 12;
+    await tester.enterText(fields.at(0), hour12.toString());
+    await tester.enterText(fields.at(1), minute.toString().padLeft(2, '0'));
+    await tester.pump();
+    await tester.tap(find.text(hour24 >= 12 ? 'PM' : 'AM'));
+    await tester.pump();
+    await tester.tap(find.text('OK'));
+  }
+
+  Finder notificationsHubAttentionDot() => find.descendant(
+    of: find.byKey(const ValueKey('settings-category-notifications')),
+    matching: find.byWidgetPredicate(
+      (w) =>
+          w is Container &&
+          w.decoration is BoxDecoration &&
+          (w.decoration! as BoxDecoration).shape == BoxShape.circle &&
+          w.constraints?.maxWidth == 8 &&
+          w.constraints?.maxHeight == 8,
+    ),
+  );
+
+  for (final scenario in [
+    (name: 'light phone', size: const Size(390, 844), mode: ThemeMode.light),
+    (name: 'dark phone', size: const Size(390, 844), mode: ThemeMode.dark),
+    (name: 'light tablet', size: const Size(1024, 1100), mode: ThemeMode.light),
+    (name: 'dark tablet', size: const Size(1024, 1100), mode: ThemeMode.dark),
+  ]) {
+    testWidgets(
+      'Daily Catch-up Summary customizable times, 24h toggle, 1h validation, and Hub subtitle (${scenario.name})',
+      (WidgetTester tester) async {
+        tester.view.physicalSize = scenario.size;
+        tester.view.devicePixelRatio = 1.0;
+        const channel = MethodChannel('com.notificationhandler/bridge');
+        final messenger =
+            TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+        var digestEnabled = true;
+        var morningMinutes = 420;
+        var eveningMinutes = 1140;
+        final setDigestTimesCalls = <Map<String, int>>[];
+
+        messenger.setMockMethodCallHandler(channel, (call) async {
+          switch (call.method) {
+            case 'getDigestSettings':
+              return {
+                'enabled': digestEnabled,
+                'permissionGranted': true,
+                'morningMinutes': morningMinutes,
+                'eveningMinutes': eveningMinutes,
+                'weeklyInsightsEnabled': true,
+              };
+            case 'setDigestEnabled':
+              digestEnabled = (call.arguments as Map)['enabled'] as bool;
+              return null;
+            case 'setDigestTimes':
+              final args = Map<String, dynamic>.from(call.arguments as Map);
+              morningMinutes = (args['morningMinutes'] as num).toInt();
+              eveningMinutes = (args['eveningMinutes'] as num).toInt();
+              setDigestTimesCalls.add({
+                'morningMinutes': morningMinutes,
+                'eveningMinutes': eveningMinutes,
+              });
+              return null;
+            case 'getInsights':
+              return jsonEncode({
+                'enabled': true,
+                'buckets': [],
+                'coverage': [],
+              });
+            case 'getAppVersion':
+              return {'version': '1.6.3', 'buildNumber': '13'};
+          }
+          return null;
+        });
+        addTearDown(() {
+          messenger.setMockMethodCallHandler(channel, null);
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+          AppToast.hide();
+        });
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AppTheme.lightTheme,
+            darkTheme: AppTheme.darkTheme,
+            themeMode: scenario.mode,
+            home: SettingsScreen(repository: repository),
+          ),
+        );
+        await flushFontsAndSettle(tester);
+
+        expect(
+          find.descendant(
+            of: find.byKey(const ValueKey('settings-category-notifications')),
+            matching: find.text(
+              'Summaries at 7:00 AM & 7:00 PM · Weekly Insights · Triage',
+            ),
+          ),
+          findsOneWidget,
+        );
+
+        await openSettingsCategory(tester, 'settings-category-notifications');
+
+        final morningCard = find.byKey(
+          const ValueKey('settings-digest-morning-time'),
+        );
+        final eveningCard = find.byKey(
+          const ValueKey('settings-digest-evening-time'),
+        );
+        final digestCard = find.byKey(const ValueKey('settings-digest-card'));
+        final digestToggle = find.byKey(const ValueKey('toggle-digest'));
+        final digestReset = find.byKey(const ValueKey('settings-digest-reset'));
+        expect(
+          find.byKey(const ValueKey('settings-digest-morning-reset')),
+          findsNothing,
+        );
+        expect(
+          find.byKey(const ValueKey('settings-digest-evening-reset')),
+          findsNothing,
+        );
+        await tester.scrollUntilVisible(
+          morningCard,
+          200,
+          scrollable: find.byType(Scrollable).last,
+        );
+        await tester.ensureVisible(morningCard);
+        await tester.pumpAndSettle();
+        expect(digestReset, findsOneWidget);
+        expect(
+          find.descendant(of: digestCard, matching: digestReset),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(of: digestToggle, matching: digestReset),
+          findsOneWidget,
+        );
+        expect(
+          tester.getRect(digestReset).right,
+          closeTo(
+            tester
+                .getRect(
+                  find.descendant(
+                    of: digestToggle,
+                    matching: find.byType(StitchSwitch),
+                  ),
+                )
+                .right,
+            1,
+          ),
+        );
+        expect(
+          tester.getRect(digestReset).bottom,
+          lessThan(
+            tester
+                .getRect(
+                  find.descendant(
+                    of: digestToggle,
+                    matching: find.byType(StitchSwitch),
+                  ),
+                )
+                .top,
+          ),
+        );
+        expect(
+          tester.getRect(digestReset).center.dy,
+          closeTo(
+            tester.getRect(find.text('Daily Catch-up Summary')).center.dy,
+            12,
+          ),
+        );
+        expect(tester.widget<IconButton>(digestReset).onPressed, isNull);
+
+        expect(
+          find.descendant(of: morningCard, matching: find.text('7:00 AM')),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(of: morningCard, matching: find.text('Morning')),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: morningCard,
+            matching: find.text('7:00 PM \u2013 7:00 AM'),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(of: eveningCard, matching: find.text('7:00 PM')),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(of: eveningCard, matching: find.text('Evening')),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: eveningCard,
+            matching: find.text('7:00 AM \u2013 7:00 PM'),
+          ),
+          findsOneWidget,
+        );
+
+        // Toggle 24-hour format ON and verify morning/evening cards update.
+        final toggle24h = find.byKey(const ValueKey('toggle-24h'));
+        await tester.scrollUntilVisible(
+          toggle24h,
+          -200,
+          scrollable: find.byType(Scrollable).last,
+        );
+        await tester.ensureVisible(toggle24h);
+        await tester.tap(
+          find.descendant(of: toggle24h, matching: find.byType(StitchSwitch)),
+        );
+        await flushFontsAndSettle(tester);
+
+        await tester.scrollUntilVisible(
+          morningCard,
+          200,
+          scrollable: find.byType(Scrollable).last,
+        );
+        await tester.ensureVisible(morningCard);
+        await tester.pumpAndSettle();
+        expect(
+          find.descendant(of: morningCard, matching: find.text('07:00')),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: morningCard,
+            matching: find.text('19:00 \u2013 07:00'),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(of: eveningCard, matching: find.text('19:00')),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: eveningCard,
+            matching: find.text('07:00 \u2013 19:00'),
+          ),
+          findsOneWidget,
+        );
+
+        // Restore 12-hour format before picking in AM/PM mode.
+        await tester.scrollUntilVisible(
+          toggle24h,
+          -200,
+          scrollable: find.byType(Scrollable).last,
+        );
+        await tester.ensureVisible(toggle24h);
+        await tester.tap(
+          find.descendant(of: toggle24h, matching: find.byType(StitchSwitch)),
+        );
+        await flushFontsAndSettle(tester);
+
+        // Pick new valid Morning time (8:30 AM = 510 minutes).
+        await tester.scrollUntilVisible(
+          morningCard,
+          200,
+          scrollable: find.byType(Scrollable).last,
+        );
+        await tester.ensureVisible(morningCard);
+        await tester.pumpAndSettle();
+        await tester.tap(morningCard);
+        await tester.pumpAndSettle();
+        await pickTimeInDialog(tester, hour24: 8, minute: 30);
+        await flushFontsAndSettle(tester);
+
+        expect(setDigestTimesCalls, [
+          {'morningMinutes': 510, 'eveningMinutes': 1140},
+        ]);
+        expect(
+          find.descendant(of: morningCard, matching: find.text('8:30 AM')),
+          findsOneWidget,
+        );
+
+        // Pick new valid Evening time (9:00 PM = 1260 minutes).
+        await tester.ensureVisible(eveningCard);
+        await tester.tap(eveningCard);
+        await tester.pumpAndSettle();
+        await pickTimeInDialog(tester, hour24: 21, minute: 0);
+        await flushFontsAndSettle(tester);
+
+        expect(setDigestTimesCalls, [
+          {'morningMinutes': 510, 'eveningMinutes': 1140},
+          {'morningMinutes': 510, 'eveningMinutes': 1260},
+        ]);
+        expect(
+          find.descendant(of: eveningCard, matching: find.text('9:00 PM')),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(of: eveningCard, matching: find.text('Evening')),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: morningCard,
+            matching: find.text('9:00 PM \u2013 8:30 AM'),
+          ),
+          findsOneWidget,
+        );
+
+        // Verify labels and period hints follow each selected time even when
+        // the earlier slot falls in the evening and the later slot in morning.
+        await tester.tap(morningCard);
+        await tester.pumpAndSettle();
+        await pickTimeInDialog(tester, hour24: 18, minute: 0);
+        await flushFontsAndSettle(tester);
+        expect(
+          find.descendant(of: morningCard, matching: find.text('Evening')),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(of: morningCard, matching: find.text('Morning')),
+          findsNothing,
+        );
+        await tester.tap(eveningCard);
+        await tester.pumpAndSettle();
+        await pickTimeInDialog(tester, hour24: 7, minute: 0);
+        await flushFontsAndSettle(tester);
+        expect(
+          find.descendant(
+            of: morningCard,
+            matching: find.text('7:00 AM \u2013 6:00 PM'),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(of: eveningCard, matching: find.text('Morning')),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: eveningCard,
+            matching: find.text('6:00 PM \u2013 7:00 AM'),
+          ),
+          findsOneWidget,
+        );
+
+        await tester.tap(morningCard);
+        await tester.pumpAndSettle();
+        await pickTimeInDialog(tester, hour24: 8, minute: 30);
+        await flushFontsAndSettle(tester);
+        expect(
+          find.descendant(of: morningCard, matching: find.text('Morning')),
+          findsOneWidget,
+        );
+        await tester.tap(eveningCard);
+        await tester.pumpAndSettle();
+        await pickTimeInDialog(tester, hour24: 21, minute: 0);
+        await flushFontsAndSettle(tester);
+
+        // Pick a Morning time < 60 minutes from Evening (8:30 PM -> 30 min diff).
+        await tester.ensureVisible(morningCard);
+        await tester.tap(morningCard);
+        await tester.pumpAndSettle();
+        await pickTimeInDialog(tester, hour24: 20, minute: 30);
+        await pumpFor(tester, const Duration(milliseconds: 400));
+
+        expect(setDigestTimesCalls, hasLength(6));
+        expect(
+          find.text('Choose times at least 1 hour apart.'),
+          findsOneWidget,
+        );
+        await pumpFor(tester, const Duration(seconds: 5));
+
+        // Verify live Hub subtitle reflects updated Morning & Evening times.
+        final backBtn = find.byKey(const ValueKey('settings-subpage-back'));
+        final isPhone = backBtn.evaluate().isNotEmpty;
+        if (isPhone) {
+          await tester.tap(backBtn);
+          await flushFontsAndSettle(tester);
+        }
+        expect(
+          find.descendant(
+            of: find.byKey(const ValueKey('settings-category-notifications')),
+            matching: find.text(
+              'Summaries at 8:30 AM & 9:00 PM · Weekly Insights · Triage',
+            ),
+          ),
+          findsOneWidget,
+        );
+
+        if (isPhone) {
+          await openSettingsCategory(tester, 'settings-category-notifications');
+        }
+        await tester.ensureVisible(digestReset);
+        expect(tester.widget<IconButton>(digestReset).onPressed, isNotNull);
+        await tester.tap(digestReset);
+        await flushFontsAndSettle(tester);
+        expect(
+          find.descendant(of: morningCard, matching: find.text('7:00 AM')),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(of: eveningCard, matching: find.text('7:00 PM')),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: morningCard,
+            matching: find.text('7:00 PM \u2013 7:00 AM'),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: eveningCard,
+            matching: find.text('7:00 AM \u2013 7:00 PM'),
+          ),
+          findsOneWidget,
+        );
+        expect(setDigestTimesCalls, hasLength(7));
+        expect(tester.widget<IconButton>(digestReset).onPressed, isNull);
+
+        if (isPhone) {
+          await tester.tap(backBtn);
+          await flushFontsAndSettle(tester);
+        }
+        expect(
+          find.descendant(
+            of: find.byKey(const ValueKey('settings-category-notifications')),
+            matching: find.text(
+              'Summaries at 7:00 AM & 7:00 PM · Weekly Insights · Triage',
+            ),
+          ),
+          findsOneWidget,
+        );
+
+        // Toggle Daily Catch-up Summary OFF: cards hide and Hub subtitle updates.
+        if (isPhone) {
+          await openSettingsCategory(tester, 'settings-category-notifications');
+        }
+        await tester.scrollUntilVisible(
+          digestToggle,
+          -200,
+          scrollable: find.byType(Scrollable).last,
+        );
+        await tester.ensureVisible(digestToggle);
+        await tester.tap(
+          find.descendant(
+            of: digestToggle,
+            matching: find.byType(StitchSwitch),
+          ),
+        );
+        await flushFontsAndSettle(tester);
+
+        expect(morningCard, findsNothing);
+        expect(eveningCard, findsNothing);
+
+        if (isPhone) {
+          await tester.tap(backBtn);
+          await flushFontsAndSettle(tester);
+        }
+        expect(
+          find.descendant(
+            of: find.byKey(const ValueKey('settings-category-notifications')),
+            matching: find.text(
+              'Daily summaries off · Weekly Insights · Triage',
+            ),
+          ),
+          findsOneWidget,
+        );
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'Sunday Insights Summary toggle, shared permission state, Collect Insights gating, and Hub dot (${scenario.name})',
+      (WidgetTester tester) async {
+        tester.view.physicalSize = scenario.size;
+        tester.view.devicePixelRatio = 1.0;
+        const channel = MethodChannel('com.notificationhandler/bridge');
+        final messenger =
+            TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+        var digestEnabled = false;
+        var weeklyEnabled = false;
+        var insightsEnabled = true;
+        var permissionGranted = false;
+        final weeklyCalls = <bool>[];
+        var permissionRequests = 0;
+
+        messenger.setMockMethodCallHandler(channel, (call) async {
+          switch (call.method) {
+            case 'getDigestSettings':
+              return {
+                'enabled': digestEnabled,
+                'permissionGranted': permissionGranted,
+                'morningMinutes': 420,
+                'eveningMinutes': 1140,
+                'weeklyInsightsEnabled': weeklyEnabled,
+              };
+            case 'setDigestEnabled':
+              digestEnabled = (call.arguments as Map)['enabled'] as bool;
+              return null;
+            case 'setWeeklyInsightsEnabled':
+              weeklyEnabled = (call.arguments as Map)['enabled'] as bool;
+              weeklyCalls.add(weeklyEnabled);
+              return null;
+            case 'requestNotificationPermission':
+              permissionRequests++;
+              return permissionGranted;
+            case 'getInsights':
+              return jsonEncode({
+                'enabled': insightsEnabled,
+                'buckets': [],
+                'coverage': [],
+              });
+            case 'setInsightsEnabled':
+              insightsEnabled = (call.arguments as Map)['enabled'] as bool;
+              return null;
+            case 'getAppVersion':
+              return {'version': '1.6.3', 'buildNumber': '13'};
+          }
+          return null;
+        });
+        addTearDown(() {
+          messenger.setMockMethodCallHandler(channel, null);
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AppTheme.lightTheme,
+            darkTheme: AppTheme.darkTheme,
+            themeMode: scenario.mode,
+            home: SettingsScreen(repository: repository),
+          ),
+        );
+        await flushFontsAndSettle(tester);
+
+        // Both summaries off -> no attention dot, disabled Hub subtitle.
+        expect(
+          find.descendant(
+            of: find.byKey(const ValueKey('settings-category-notifications')),
+            matching: find.text(
+              'Daily summaries off · Weekly Insights · Triage',
+            ),
+          ),
+          findsOneWidget,
+        );
+        expect(notificationsHubAttentionDot(), findsNothing);
+
+        await openSettingsCategory(tester, 'settings-category-notifications');
+
+        final weeklyRow = find.byKey(
+          const ValueKey('toggle-weekly-insights-notify'),
+        );
+        final insightsRow = find.byKey(const ValueKey('insights-collection'));
+        final digestRow = find.byKey(const ValueKey('toggle-digest'));
+
+        await tester.scrollUntilVisible(
+          weeklyRow,
+          200,
+          scrollable: find.byType(Scrollable).last,
+        );
+        await tester.ensureVisible(weeklyRow);
+        await tester.pumpAndSettle();
+
+        expect(find.text('Sunday Insights Summary'), findsOneWidget);
+        expect(find.text('NEEDS PERMISSION'), findsNothing);
+        expect(
+          find.byKey(const ValueKey('settings-digest-allow')),
+          findsNothing,
+        );
+
+        // Turn Sunday Insights Summary ON while permission is missing.
+        await tester.tap(
+          find.descendant(of: weeklyRow, matching: find.byType(StitchSwitch)),
+        );
+        await flushFontsAndSettle(tester);
+
+        expect(weeklyCalls, [true]);
+        expect(permissionRequests, 1);
+        expect(
+          find.descendant(
+            of: weeklyRow,
+            matching: find.text('NEEDS PERMISSION'),
+          ),
+          findsOneWidget,
+        );
+        expect(find.text('NEEDS PERMISSION'), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('settings-digest-allow')),
+          findsOneWidget,
+        );
+
+        // Verify Hub attention dot is shown when Sunday Insights Summary lacks permission.
+        final backBtn = find.byKey(const ValueKey('settings-subpage-back'));
+        final isPhone = backBtn.evaluate().isNotEmpty;
+        if (isPhone) {
+          await tester.tap(backBtn);
+          await flushFontsAndSettle(tester);
+          expect(notificationsHubAttentionDot(), findsOneWidget);
+          await openSettingsCategory(tester, 'settings-category-notifications');
+        } else {
+          expect(notificationsHubAttentionDot(), findsOneWidget);
+        }
+
+        // Enable Daily Catch-up Summary too -> still only ONE NEEDS PERMISSION and ONE Allow row.
+        await tester.scrollUntilVisible(
+          digestRow,
+          -200,
+          scrollable: find.byType(Scrollable).last,
+        );
+        await tester.ensureVisible(digestRow);
+        await tester.tap(
+          find.descendant(of: digestRow, matching: find.byType(StitchSwitch)),
+        );
+        await flushFontsAndSettle(tester);
+
+        expect(find.text('NEEDS PERMISSION'), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('settings-digest-allow')),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: weeklyRow,
+            matching: find.text('NEEDS PERMISSION'),
+          ),
+          findsNothing,
+        );
+
+        // Turn Daily Catch-up Summary back OFF.
+        await tester.tap(
+          find.descendant(of: digestRow, matching: find.byType(StitchSwitch)),
+        );
+        await flushFontsAndSettle(tester);
+
+        // Turn Collect Insights OFF -> dims/disables Sunday Insights Summary and clears Hub dot.
+        await tester.scrollUntilVisible(
+          insightsRow,
+          200,
+          scrollable: find.byType(Scrollable).last,
+        );
+        await tester.ensureVisible(insightsRow);
+        await tester.tap(
+          find.descendant(of: insightsRow, matching: find.byType(StitchSwitch)),
+        );
+        await flushFontsAndSettle(tester);
+
+        expect(insightsEnabled, isFalse);
+        final weeklyOpacity = tester.widget<Opacity>(
+          find.ancestor(of: weeklyRow, matching: find.byType(Opacity)).first,
+        );
+        final weeklyAbsorb = tester.widget<AbsorbPointer>(
+          find
+              .ancestor(of: weeklyRow, matching: find.byType(AbsorbPointer))
+              .first,
+        );
+        expect(weeklyOpacity.opacity, 0.5);
+        expect(weeklyAbsorb.absorbing, isTrue);
+        expect(
+          find.text('Turn on Collect Insights to receive weekly summaries.'),
+          findsOneWidget,
+        );
+        expect(find.text('NEEDS PERMISSION'), findsNothing);
+        expect(
+          find.byKey(const ValueKey('settings-digest-allow')),
+          findsNothing,
+        );
+
+        if (isPhone) {
+          await tester.tap(backBtn);
+          await flushFontsAndSettle(tester);
+          expect(notificationsHubAttentionDot(), findsNothing);
+          await openSettingsCategory(tester, 'settings-category-notifications');
+          await tester.scrollUntilVisible(
+            insightsRow,
+            200,
+            scrollable: find.byType(Scrollable).last,
+          );
+        } else {
+          expect(notificationsHubAttentionDot(), findsNothing);
+        }
+
+        // Turn Collect Insights back ON, then grant permission via Allow row under Weekly Insights.
+        await tester.ensureVisible(insightsRow);
+        await tester.tap(
+          find.descendant(of: insightsRow, matching: find.byType(StitchSwitch)),
+        );
+        await flushFontsAndSettle(tester);
+
+        final allowBtn = find.byKey(const ValueKey('settings-digest-allow'));
+        await tester.scrollUntilVisible(
+          allowBtn,
+          200,
+          scrollable: find.byType(Scrollable).last,
+        );
+        await Scrollable.ensureVisible(
+          tester.element(allowBtn),
+          alignment: 0.5,
+        );
+        await tester.pumpAndSettle();
+        permissionGranted = true;
+        await tester.tap(allowBtn);
+        await flushFontsAndSettle(tester);
+
+        expect(
+          find.descendant(of: weeklyRow, matching: find.text('ALLOWED')),
+          findsNothing,
+        );
+        expect(find.text('ALLOWED'), findsNothing);
+        expect(find.text('NEEDS PERMISSION'), findsNothing);
+        expect(allowBtn, findsNothing);
+        if (isPhone) {
+          await tester.tap(backBtn);
+          await flushFontsAndSettle(tester);
+        }
+        expect(notificationsHubAttentionDot(), findsNothing);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'Notifications & Behavior renders without overflow at 1.3x text scale (${scenario.name})',
+      (WidgetTester tester) async {
+        tester.view.physicalSize = scenario.size;
+        tester.view.devicePixelRatio = 1.0;
+        const channel = MethodChannel('com.notificationhandler/bridge');
+        final messenger =
+            TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+        var digestEnabled = true;
+
+        messenger.setMockMethodCallHandler(channel, (call) async {
+          switch (call.method) {
+            case 'getDigestSettings':
+              return {
+                'enabled': digestEnabled,
+                'permissionGranted': false,
+                'morningMinutes': 420,
+                'eveningMinutes': 1140,
+                'weeklyInsightsEnabled': true,
+              };
+            case 'setDigestEnabled':
+              digestEnabled = (call.arguments as Map)['enabled'] as bool;
+              return null;
+            case 'getInsights':
+              return jsonEncode({
+                'enabled': true,
+                'buckets': [],
+                'coverage': [],
+              });
+            case 'getAppVersion':
+              return {'version': '1.6.3', 'buildNumber': '13'};
+          }
+          return null;
+        });
+        addTearDown(() {
+          messenger.setMockMethodCallHandler(channel, null);
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AppTheme.lightTheme,
+            darkTheme: AppTheme.darkTheme,
+            themeMode: scenario.mode,
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(context)
+                  .copyWith(textScaler: const TextScaler.linear(1.3)),
+              child: child!,
+            ),
+            home: SettingsScreen(repository: repository),
+          ),
+        );
+        await flushFontsAndSettle(tester);
+
+        await openSettingsCategory(tester, 'settings-category-notifications');
+        expect(
+          find.byKey(const ValueKey('settings-digest-morning-time')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('settings-digest-evening-time')),
+          findsOneWidget,
+        );
+        await tester.scrollUntilVisible(
+          find.byKey(const ValueKey('toggle-weekly-insights-notify')),
+          200,
+          scrollable: find.byType(Scrollable).last,
+        );
+        expect(
+          find.byKey(const ValueKey('toggle-weekly-insights-notify')),
+          findsOneWidget,
+        );
+
+        // Also check 1.3x text scale when Catch-up Digest is OFF and Allow appears under Weekly Insights.
+        final digestToggle = find.byKey(const ValueKey('toggle-digest'));
+        await tester.scrollUntilVisible(
+          digestToggle,
+          -200,
+          scrollable: find.byType(Scrollable).last,
+        );
+        await tester.tap(
+          find.descendant(
+            of: digestToggle,
+            matching: find.byType(StitchSwitch),
+          ),
+        );
+        await flushFontsAndSettle(tester);
+        await tester.scrollUntilVisible(
+          find.byKey(const ValueKey('settings-digest-allow')),
+          200,
+          scrollable: find.byType(Scrollable).last,
+        );
+        expect(
+          find.byKey(const ValueKey('settings-digest-allow')),
+          findsOneWidget,
+        );
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
+  group('MainNavigationShell Insights deep-linking', () {
+    testWidgets(
+      'Cold start with pending Insights open switches to Dashboard, pushes InsightsScreen once, and pops cleanly',
+      (tester) async {
+        tester.view.physicalSize = const Size(390, 844);
+        tester.view.devicePixelRatio = 1.0;
+        SharedPreferences.setMockInitialValues({
+          whatsNewSeenVersionKey: '1.6.3',
+        });
+
+        const bridge = MethodChannel('com.notificationhandler/bridge');
+        const updates = MethodChannel('com.notificationhandler/app_updates');
+        const states = MethodChannel(
+          'com.notificationhandler/app_update_states',
+        );
+        final messenger =
+            TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+        var pendingInsights = true;
+        final now = DateTime.now();
+
+        messenger.setMockMethodCallHandler(bridge, (call) async {
+          switch (call.method) {
+            case 'getAppVersion':
+              return {'version': '1.6.3', 'buildNumber': '13'};
+            case 'requestNotificationPermissionOnStartup':
+              return true;
+            case 'consumePendingDigestOpen':
+              return false;
+            case 'consumePendingInsightsOpen':
+              final pending = pendingInsights;
+              pendingInsights = false;
+              return pending;
+            case 'getInsights':
+              return jsonEncode({
+                'enabled': true,
+                'coverage': [
+                  {
+                    'startMs': now
+                        .subtract(const Duration(days: 8))
+                        .millisecondsSinceEpoch,
+                  },
+                ],
+                'buckets': [
+                  {
+                    'packageName': 'com.chat',
+                    'appName': 'Chat',
+                    'hourMs': now
+                        .subtract(const Duration(hours: 1))
+                        .millisecondsSinceEpoch,
+                    'allowed': 1,
+                    'silenced': 2,
+                  },
+                ],
+              });
+          }
+          return null;
+        });
+        messenger.setMockMethodCallHandler(updates, (_) async => null);
+        messenger.setMockMethodCallHandler(states, (_) async => null);
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+          messenger.setMockMethodCallHandler(bridge, null);
+          messenger.setMockMethodCallHandler(updates, null);
+          messenger.setMockMethodCallHandler(states, null);
+        });
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AppTheme.lightTheme,
+            home: MainNavigationShell(
+              repository: repository,
+              initialIndex: MainNavigationShell.settingsTab,
+            ),
+          ),
+        );
+        await flushFontsAndSettle(tester);
+
+        expect(find.byType(InsightsScreen), findsOneWidget);
+        expect(find.text('Weekly Insights'), findsOneWidget);
+
+        await tester.binding.handlePopRoute();
+        await flushFontsAndSettle(tester);
+
+        expect(find.byType(InsightsScreen), findsNothing);
+        expect(
+          find.byKey(const ValueKey('dashboard-insights')),
+          findsOneWidget,
+        );
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'Live openInsights MethodChannel callback switches to Dashboard and avoids duplicate pushes when already open',
+      (tester) async {
+        tester.view.physicalSize = const Size(390, 844);
+        tester.view.devicePixelRatio = 1.0;
+        SharedPreferences.setMockInitialValues({
+          whatsNewSeenVersionKey: '1.6.3',
+        });
+
+        const bridge = MethodChannel('com.notificationhandler/bridge');
+        const updates = MethodChannel('com.notificationhandler/app_updates');
+        const states = MethodChannel(
+          'com.notificationhandler/app_update_states',
+        );
+        final messenger =
+            TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+        var pendingInsights = false;
+        final now = DateTime.now();
+
+        messenger.setMockMethodCallHandler(bridge, (call) async {
+          switch (call.method) {
+            case 'getAppVersion':
+              return {'version': '1.6.3', 'buildNumber': '13'};
+            case 'requestNotificationPermissionOnStartup':
+              return true;
+            case 'consumePendingDigestOpen':
+              return false;
+            case 'consumePendingInsightsOpen':
+              final pending = pendingInsights;
+              pendingInsights = false;
+              return pending;
+            case 'getInsights':
+              return jsonEncode({
+                'enabled': true,
+                'coverage': [
+                  {
+                    'startMs': now
+                        .subtract(const Duration(days: 8))
+                        .millisecondsSinceEpoch,
+                  },
+                ],
+                'buckets': [],
+              });
+          }
+          return null;
+        });
+        messenger.setMockMethodCallHandler(updates, (_) async => null);
+        messenger.setMockMethodCallHandler(states, (_) async => null);
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+          messenger.setMockMethodCallHandler(bridge, null);
+          messenger.setMockMethodCallHandler(updates, null);
+          messenger.setMockMethodCallHandler(states, null);
+        });
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AppTheme.darkTheme,
+            home: MainNavigationShell(
+              repository: repository,
+              initialIndex: MainNavigationShell.rulesTab,
+            ),
+          ),
+        );
+        await flushFontsAndSettle(tester);
+
+        expect(find.byType(InsightsScreen), findsNothing);
+
+        Future<void> triggerOpenInsights() async {
+          pendingInsights = true;
+          await messenger.handlePlatformMessage(
+            bridge.name,
+            const StandardMethodCodec().encodeMethodCall(
+              const MethodCall('openInsights'),
+            ),
+            (_) {},
+          );
+          await flushFontsAndSettle(tester);
+        }
+
+        await triggerOpenInsights();
+        expect(find.byType(InsightsScreen), findsOneWidget);
+
+        // Sending openInsights again while InsightsScreen is open must not push a duplicate route.
+        await triggerOpenInsights();
+        expect(find.byType(InsightsScreen), findsOneWidget);
+
+        // Single back press returns directly to Dashboard.
+        await tester.binding.handlePopRoute();
+        await flushFontsAndSettle(tester);
+        expect(find.byType(InsightsScreen), findsNothing);
+        expect(
+          find.byKey(const ValueKey('dashboard-insights')),
+          findsOneWidget,
+        );
+
+        // After closing, another openInsights callback opens InsightsScreen again.
+        await triggerOpenInsights();
+        expect(find.byType(InsightsScreen), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  });
 
   group('SettingsScreen Hub and Split View', () {
     const categories = [
@@ -7676,14 +8736,20 @@ void main() {
                 theme: AppTheme.lightTheme,
                 darkTheme: AppTheme.darkTheme,
                 themeMode: currentMode,
-                home: SettingsScreen(repository: repository, showBackButton: true),
+                home: SettingsScreen(
+                  repository: repository,
+                  showBackButton: true,
+                ),
               ),
             ),
           );
           await flushFontsAndSettle(tester);
 
           expect(find.text('Settings'), findsOneWidget);
-          expect(find.byKey(const ValueKey('settings-version-footer')), findsOneWidget);
+          expect(
+            find.byKey(const ValueKey('settings-version-footer')),
+            findsNothing,
+          );
 
           for (final category in categories) {
             await openSettingsCategory(tester, category.key);
@@ -7692,20 +8758,36 @@ void main() {
               findsOneWidget,
             );
             expect(find.text(category.title), findsOneWidget);
+            if (category.key == 'settings-category-about') {
+              expect(
+                find.byKey(const ValueKey('settings-version-footer')),
+                findsOneWidget,
+              );
+              expect(
+                find.text('100% On-Device · Zero Telemetry · Offline Engine'),
+                findsOneWidget,
+              );
+            }
 
             final initialBrightness = Theme.of(
-              tester.element(find.byKey(const ValueKey('settings-subpage-back'))),
+              tester.element(
+                find.byKey(const ValueKey('settings-subpage-back')),
+              ),
             ).brightness;
             await tester.tap(find.byType(StitchThemeSwitch));
             await flushFontsAndSettle(tester);
             final toggledBrightness = Theme.of(
-              tester.element(find.byKey(const ValueKey('settings-subpage-back'))),
+              tester.element(
+                find.byKey(const ValueKey('settings-subpage-back')),
+              ),
             ).brightness;
             expect(toggledBrightness, isNot(initialBrightness));
             await tester.tap(find.byType(StitchThemeSwitch));
             await flushFontsAndSettle(tester);
 
-            await tester.tap(find.byKey(const ValueKey('settings-subpage-back')));
+            await tester.tap(
+              find.byKey(const ValueKey('settings-subpage-back')),
+            );
             await flushFontsAndSettle(tester);
             expect(
               find.byKey(const ValueKey('settings-subpage-back')),
@@ -7751,8 +8833,14 @@ void main() {
           );
           await flushFontsAndSettle(tester);
 
-          expect(find.byKey(const ValueKey('settings-subpage-back')), findsNothing);
-          expect(find.byKey(const ValueKey('settings-version-footer')), findsNothing);
+          expect(
+            find.byKey(const ValueKey('settings-subpage-back')),
+            findsNothing,
+          );
+          expect(
+            find.byKey(const ValueKey('settings-version-footer')),
+            findsNothing,
+          );
           expect(find.textContaining('Focus Shield'), findsOneWidget);
 
           for (final category in categories) {
@@ -7807,7 +8895,7 @@ void main() {
         expect(find.text('Settings'), findsOneWidget);
         expect(
           find.byKey(const ValueKey('settings-version-footer')),
-          findsOneWidget,
+          findsNothing,
         );
         expect(
           find.byKey(const ValueKey('settings-detail-savedRules')),
@@ -7821,6 +8909,16 @@ void main() {
             findsOneWidget,
           );
           expect(find.byKey(ValueKey(category.detailKey)), findsNothing);
+          if (category.key == 'settings-category-about') {
+            expect(
+              find.byKey(const ValueKey('settings-check-updates')),
+              findsOneWidget,
+            );
+            expect(
+              find.byKey(const ValueKey('settings-version-footer')),
+              findsNothing,
+            );
+          }
           await tester.tap(find.byKey(const ValueKey('settings-subpage-back')));
           await flushFontsAndSettle(tester);
           expect(tester.takeException(), isNull);
@@ -7842,9 +8940,8 @@ void main() {
           MaterialApp(
             theme: AppTheme.lightTheme,
             builder: (context, child) => MediaQuery(
-              data: MediaQuery.of(context).copyWith(
-                textScaler: const TextScaler.linear(1.3),
-              ),
+              data: MediaQuery.of(context)
+                  .copyWith(textScaler: const TextScaler.linear(1.3)),
               child: child!,
             ),
             home: SettingsScreen(repository: repository, showBackButton: true),
@@ -8089,7 +9186,10 @@ void main() {
   });
 
   group('Rate Notiflow integration', () {
-    void mockBridgeForShell(WidgetTester tester, {bool updateAvailable = false}) {
+    void mockBridgeForShell(
+      WidgetTester tester, {
+      bool updateAvailable = false,
+    }) {
       const bridge = MethodChannel('com.notificationhandler/bridge');
       const updates = MethodChannel('com.notificationhandler/app_updates');
       const states = MethodChannel('com.notificationhandler/app_update_states');
