@@ -36,8 +36,8 @@ proposals to fit existing phone/tablet, light/dark and accessibility patterns.
 
 | Place | Control or action | Expected behavior |
 | --- | --- | --- |
-| Settings → Backup | Export backup | Open export choices first, then the system save picker after confirmation. |
-| Settings → Backup | Import backup | Open the system file picker, inspect the file, then show import choices before changing anything. |
+| Settings → Backup & Data | Export backup | Open export choices first, then the system save picker after confirmation. |
+| Settings → Backup & Data | Import backup | Open the system file picker, inspect the file, then show import choices before changing anything. |
 | First-time onboarding | Import backup | Use the same inspection, selections, merge/replace semantics and result summary, while preserving the onboarding continuation. |
 | Export choices | Required rules and saved rules | Checked, visibly locked, with an explanation; the user cannot uncheck them. |
 | Export choices | Optional Settings, Insights, Activity and Activity categories | Initially unchecked; selecting one does not silently select unrelated content. Explain category overlap. |

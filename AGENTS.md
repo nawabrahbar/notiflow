@@ -1,5 +1,11 @@
 # Repository instructions
 
+Document every new feature, feature update, and bug fix in `docs/`. Update the
+relevant existing Markdown file, or create one when no suitable document exists.
+Keep documentation aligned with the implemented behavior.
+`APP_FEATURES.md` is the main documentation entry point. Keep its documentation
+index linked to every Markdown file under `docs/`, including new files.
+
 When creating or substantially revising Markdown documentation, follow
 [`docs/documentation-protocol.md`](docs/documentation-protocol.md). Adapt the
 protocol to the document's purpose; do not invent decisions or claim that all

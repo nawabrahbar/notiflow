@@ -167,22 +167,26 @@ When Notiflow silences an app during a rule window, the user has to open the Act
 
 **Decided**
 
-- New bottom navigation on phone: **Dashboard | Rules | Activity | Settings** (revised; originally Dashboard | Rules | Apps | Activity with a header gear for Settings). Add Apps opens as its own page from the Rules tab.
+- Current bottom navigation on phone: **Dashboard | Apps | Activity | Settings**.
+  Add Apps opens as its own page from Apps. The original Rules destination was
+  renamed; see [Dashboard and Activity UI](dashboard-activity-ui.md).
 - The app opens on the **Dashboard** tab at launch.
 - The top-right profile icon is removed, because a profile icon implies user accounts, which Notiflow does not have.
-- Tablet: the left navigation rail shows the same four tabs (Dashboard | Rules | Activity | Settings).
+- Tablet: the left navigation rail shows the same four tabs (Dashboard | Apps | Activity | Settings).
 - Built from the current home page styling — same theme, fonts (Tangerine header, existing body fonts) and colours. The product owner may suggest design changes later; no separate design-reference image yet.
 
 ### Dashboard contents, top to bottom (Decided)
 
 1. Greeting card (moved from the current home page).
-2. Intercepted and Permitted cards (moved, same format, grid and alignment).
+2. Intercepted and Permitted recorded-notification counts, linking to the
+   corresponding Activity filters. Current colors and layout are documented in
+   [Dashboard and Activity UI](dashboard-activity-ui.md).
 3. Quick pause buttons (moved, same format, grid and alignment).
 4. Digest overview, e.g. "8 silenced notifications — review now" (unreviewed count; tapping opens the Activity Digest view).
 
 **Decided:** no status line such as "WhatsApp quiet until 5:00 PM" (it does not scale when many apps are scheduled).
 
-### Rules tab
+### Apps tab
 
 - Keeps the managed app list and rules management (the current home page minus the items moved to the Dashboard).
 
@@ -192,7 +196,7 @@ When Notiflow silences an app during a rule window, the user has to open the Act
 
 ### Settings
 
-- **Decided:** a "Catch-up digest" group with an on/off toggle for the Notiflow end-of-rule notification (default: on).
+- **Decided:** a "Catch-up digest" group (in **Settings → Notifications & Behavior**, see [Settings layout](settings-layout.md)) with an on/off toggle for the Notiflow end-of-rule notification (default: on).
 - **Decided:** digests arrive **only when a rule ends**. There is no "deliver at a chosen time" option.
 
 All new UI must support light and dark mode on phone and tablet.

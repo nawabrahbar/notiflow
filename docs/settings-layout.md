@@ -1,0 +1,168 @@
+# Settings Layout and Navigation
+
+**Status:** Implemented and widget-tested (`flutter analyze` reports 0 errors and 0 warnings on changed/added code; 59/59 Settings, Hub, and Split View widget tests pass in `test/presentation/new_screens_test.dart`; physical-device and TalkBack checks remain pending).
+
+**Documentation protocol:** [documentation-protocol.md](documentation-protocol.md).
+
+---
+
+## 1. Status and purpose
+
+The Settings tab previously rendered all sections (Focus Shield, Saved Rules, Rules Backup & Portability, Triage & Automation, Catch-up Digest, Weekly Insights, On-Device Integrity, What's new, Rate Notiflow, Danger Zone, and version/diagnostics) in one long scrolling column. As sections grew, locating specific controls required significant scrolling on phones and portrait tablets.
+
+- **Intended audience:** Contributors maintaining `SettingsScreen`, related feature documentation, and Settings widget or integration tests.
+- **Goal:** Organize Settings into a WhatsApp-style **Hub → Sub-Pages** hierarchy on phones and portrait tablets (`< 900 dp`), and a **Master-Detail Split View** on wide tablets (`>= 900 dp`), while keeping Focus Shield access visible at the top and adapting every surface to Notiflow's light and dark themes.
+- **Explicit non-goals:**
+  - Changing underlying rule, backup, digest, insights, rating, update, or Reset All business logic.
+  - Adding a search bar, extra bottom-navigation tab, or user account/profile section.
+  - Removing or renaming existing inner-control `ValueKey` identifiers used by automated tests.
+
+---
+
+## 2. Decisions
+
+- **Breakpoint split at `900 dp` (`LayoutBuilder` `constraints.maxWidth`):**
+  - `< 900 dp` uses the single-column Root Hub and pushes `_SettingsCategoryPage` via `MaterialPageRoute` when a category row is tapped.
+  - `>= 900 dp` uses a two-pane Master-Detail Split View (`340 dp` left master pane, `1 dp` vertical divider, `Expanded` right detail pane).
+  - Within `< 900 dp`, `isTablet` (`constraints.maxWidth >= 600`) still selects tablet card styling, spacing (`32 dp` vs `20 dp` horizontal padding), circular icon containers, and the tablet `About & Updates` cards (`Diagnostics & System Metrics` and the detailed version card).
+- **Five top-level categories (`enum SettingsCategory`):**
+  `savedRules`, `notifications`, `backupAndData`, `privacy`, `about`.
+- **`initialCategory` parameter:** `SettingsScreen` accepts `SettingsCategory initialCategory = SettingsCategory.savedRules`, initializing `_selectedCategory` in `_SettingsScreenState` for wide-tablet initial selection.
+- **Focus Shield pinned on the root/master surface:** Notification Access status (`Focus Shield Active` / `Focus Shield Paused`) and `Manage Notification Access` remain visible immediately upon opening Settings rather than buried inside a category.
+- **Attention dot without duplicate badge text:** When Catch-up Digest is enabled without notification permission (`_digestSettings != null && _digestSettings!.enabled && !_digestSettings!.permissionGranted`), the **Notifications & Behavior** category row shows an `8×8` circular error-colored dot (`p.error`), avoiding duplicate `'NEEDS PERMISSION'` text alongside the right detail pane in wide-tablet split view.
+- **Version entry placement:**
+  - `< 900 dp` Root Hub keeps `_buildPhoneFooter` (`settings-version-footer`) at the bottom, tappable to check updates without idle `'Check for updates'` text.
+  - Phone (`< 600 dp`) **About & Updates** sub-page shows **What's new**, **Rate Notiflow**, and **Open-source Licenses** (`settings-licenses`), without repeating `settings-version-footer`.
+  - Tablet (`>= 600 dp`) **About & Updates** detail view shows **What's new**, **Rate Notiflow**, **Diagnostics & System Metrics**, and `_buildVersionCard` (`settings-check-updates`, `settings-licenses`, and conditional `Open Google Play`).
+- **Version footer wrapping at large text scales:** `_buildPhoneFooter` uses a centered `Wrap(spacing: 6, runSpacing: 2)` for `Notiflow` and `_versionLabel` instead of a `Row`, preventing right-edge `RenderFlex` overflow at `2.0x` text scale on `390 dp` phones when `_versionLabel` is `'Version unavailable'`.
+- **Pending verification:** Physical Android phone/tablet checks, TalkBack navigation order, and `360 dp` phone widths at `1.4x`+ text scaling remain to be tested on real devices.
+
+---
+
+## 3. Entry points and layout
+
+### Entry point
+- Hosted as Tab 4 (`Settings`) inside `MainNavigationShell` (`lib/presentation/screens/main_navigation_shell.dart`), or opened standalone with `showBackButton: true` (renders `StitchHeader(title: 'Settings')`).
+
+### Layout 1: Phone & Portrait Tablet Root Hub (`constraints.maxWidth < 900`)
+Top-to-bottom `ListView` inside `HeaderScrollTransition` (padding `20, 12, 20, 32` on phone `< 600 dp`; `32, 16, 32, 40` on portrait tablet `600–899 dp`):
+1. Conditional `AppUpdateNotice(controller: _updates)` (when `widget.updateController == null`).
+2. Focus Shield card (`_buildEngineSection(p)`):
+   - Phone (`< 600 dp`): compact card with shield status icon, `Focus Shield Active` / `Focus Shield Paused`, `ACTIVE` / `NEEDS ACCESS` pill, explanatory text, and `Manage Notification Access` (`settings-manage-access`).
+   - Portrait tablet (`600–899 dp`): labeled `ENGINE & BACKGROUND SERVICES`, full-width card with `System IPC connection nominal` / `offline` indicator and `Manage Notification Access` (`settings-manage-access`).
+3. Grouped Category Card (`_cardDecoration(p)`, `clipBehavior: Clip.antiAlias`) containing the 5 category rows separated by `16 dp` inset horizontal dividers.
+4. Bottom version footer (`_buildPhoneFooter`, `settings-version-footer`): `Notiflow` and installed version label inside a centered `Wrap(spacing: 6, runSpacing: 2)` (preventing overflow at large text scales), conditional active update status / `Open Google Play` link, and `'100% On-Device · Zero Telemetry · Offline Engine'`.
+
+### Layout 2: Pushed Category Sub-Page (`_SettingsCategoryPage`, `< 900 dp`)
+Pushed via `Navigator.of(ctx).push(MaterialPageRoute<void>(...))` when tapping any category row on `< 900 dp`:
+- Borderless `60 dp` app bar (plus status-bar top padding) matching the screen background:
+  - Back `IconButton` (`ValueKey('settings-subpage-back')`, tooltip `'Back'`)
+  - Category title (`GoogleFonts.newsreader`, `22`, `FontWeight.w600`)
+  - Trailing `StitchThemeSwitch()`
+- `HeaderScrollTransition` wrapping a `ListView` (`20, 12, 20, 32` on phone; `32, 16, 32, 40` on portrait tablet) containing the selected category's sections.
+
+### Layout 3: Wide Tablet Master-Detail Split View (`constraints.maxWidth >= 900`)
+Horizontal `Row` with two independent scrolling panes separated by a `1 dp` vertical divider (`p.divider`):
+- **Left Master Pane (`width: 340`, padding `24, 16, 16, 32`):**
+  1. Conditional `AppUpdateNotice(controller: _updates)` (when `widget.updateController == null`).
+  2. Compact Focus Shield (`_buildEngineSection(p, compact: true)`): `ENGINE & BACKGROUND SERVICES` label, status icon + title + pill, explanatory body, and full-width `Manage Notification Access` (`settings-manage-access`) button stacked to fit `340 dp` without overflow.
+  3. Grouped 5-category card (`isSplit: true`). The active category (`_selectedCategory`) is highlighted with `p.secContainer.withValues(alpha: p.isDark ? 0.45 : 0.7)` and matching accent icon/chevron colors.
+- **Right Detail Pane (`Expanded`, `ListView` keyed `ValueKey('settings-detail-${_selectedCategory.name}')`, padding `28, 16, 32, 40`):**
+  - Category title (`GoogleFonts.newsreader`, `26`, `FontWeight.w600`) and subtitle, followed by that category's sections.
+
+### Theme support
+`_SettingsPalette.of(isDark: ..., isTablet: ...)` supplies light/dark and phone/tablet colors from `AppTheme` and the phone design reference. Both the root `SettingsScreen` and pushed `_SettingsCategoryPage` read `Theme.of(...)` inside reactive builders so toggling `StitchThemeSwitch` on a sub-page updates both the sub-page and the underlying hub immediately.
+
+---
+
+## 4. Controls and flow
+
+### Category rows and destinations
+
+| Category | Row `ValueKey` | Icon | Title | Subtitle | Detail sections |
+| --- | --- | --- | --- | --- | --- |
+| `savedRules` | `settings-category-saved-rules` | `Icons.bookmark_outline_rounded` | **Saved Rules** | `<count> saved rule(s) · Reusable templates` | **Saved Rules** list (fixed `DEFAULT` Focus Hours rule, custom templates with **Edit** / **Delete**, and **Add rule** `settings-add-saved-rule`) |
+| `notifications` | `settings-category-notifications` | `Icons.notifications_outlined` | **Notifications & Behavior** | `Unmanaged apps, Catch-up Digest, Weekly Insights, time format` (+ `8×8` `p.error` dot if Digest needs permission) | **Triage & Automation Preferences** (`toggle-unmanaged` **Keep Unmanaged Apps Untouched**, `toggle-24h` **24-Hour Time Format**); **Catch-up Digest** (`toggle-digest` **Notify When Quiet Hours End** with `ALLOWED`/`NEEDS PERMISSION` pill, conditional `settings-digest-allow` **Allow Notiflow Notifications**); **Weekly Insights** (`insights-collection` **Collect Insights**) |
+| `backupAndData` | `settings-category-backup-data` | `Icons.backup_outlined` | **Backup & Data** | `Export, import, Dormant Vault (<N>), Insights data, reset` (omits `(<N>)` when `0`) | **Rules Backup & Portability** (`settings-export` **Export Rules** / **Export Rules Backup**, `settings-import` **Import Rules** / **Import Rules Backup**, `settings-dormant-vault` **Dormant Vault**); **Insights Data** (**Weekly Insights Data**, `clear-insights` **Clear Insights data**); **Danger Zone** (`settings-reset` **Reset All**) |
+| `privacy` | `settings-category-privacy` | `Icons.lock_outline_rounded` | **Privacy & Security** | `On-device storage, zero telemetry, audit report` | **On-Device Integrity & Storage** (**Encrypted Locally** / **Encrypted Local Storage** with `AES-256` pill, **Zero Telemetry Guarantee**, `settings-audit-report` **View Security & Privacy Audit Report**) |
+| `about` | `settings-category-about` | `Icons.info_outline_rounded` | **About & Updates** | `What's new, Rate Notiflow, app version & licenses` | `settings-whats-new` (**What's new**); `settings-rate-app` (**Rate Notiflow**); on phone `< 600 dp`: `settings-licenses` (**Open-source Licenses**); on tablet `>= 600 dp`: **Diagnostics & System Metrics** + tablet version card (`settings-check-updates`, conditional **Open Google Play**, `settings-licenses`) |
+
+### Navigation, confirmation, and feedback flows
+- **Saved Rules:** **Add rule** and **Edit** push `ScheduleEditorScreen`; **Delete** opens `AppConfirmationDialog` (**Delete Saved Rule?**) anchored to the active `BuildContext`.
+- **Notifications & Behavior:**
+  - Toggling `toggle-unmanaged` or `toggle-24h` updates `ScheduleRepository` immediately.
+  - Toggling `toggle-digest` calls `AndroidNotificationPlatform.setDigestEnabled`; enabling when notification permission is missing requests permission and refreshes `_digestSettings`.
+  - Toggling `insights-collection` disables the control while `_insightsBusy` is true; failures show a warning toast (`'Could not change Insights collection.'`).
+- **Backup & Data:**
+  - **Export** opens `showBackupExportDialog`, writes the `.notiflow` file, and shows a toast (`'Backup saved to: ...'`) or error toast.
+  - **Import** opens the system picker via `restoreBackupFromFile` and presents the import summary sheet on completion.
+  - **Dormant Vault** opens `showDormantVaultSheet`.
+  - **Clear Insights data** opens `AppConfirmationDialog` (`'Clear Insights data?'`); confirming clears aggregate counts while keeping Activity and settings.
+  - **Reset All** opens `AppConfirmationDialog` (`'Reset All?'`) listing all erased stores (`APPS`, `SCHEDULES`, `SAVED RULES`, `OVERRIDES`, `ACTIVITY`, `DIGEST`, `INSIGHTS`).
+    - Cancel leaves data unchanged and stays on the current page.
+    - Failure shows warning toast (`'Reset could not finish. Some data may already be cleared. Please try again.'`) and keeps the sub-page open for retry.
+    - Success resets `themeModeNotifier.value = ThemeMode.system`, clears repository/native stores and update reminders, shows warning toast (`'App data cleared and settings reset.'`), and pops `_SettingsCategoryPage` back to the hub when `popOnResetSuccess` is `true` (`< 900 dp`).
+- **Privacy & Security:** **View Security & Privacy Audit Report** opens the modal bottom sheet (`'Local Privacy & Security Audit'`) with a **Close Audit** button.
+- **About & Updates:**
+  - **What's new** opens `showWhatsNewSheet`. If the user selects a destination (`WhatsNewDestination`) while on a pushed sub-page (`popSubPage: true`), the sub-page pops before invoking `onWhatsNewDestination` (or pushing `MainNavigationShell` in standalone mode).
+  - **Rate Notiflow** opens Google Play via `AppRatingController.openStoreForRating()`, showing `'Could not open Google Play.'` warning toast on failure.
+  - **Open-source Licenses** opens Flutter's `showLicensePage` with `applicationName: 'Notiflow'` and `applicationVersion` (when loaded).
+  - **Version footer / Check for updates** triggers `_handleCheckForUpdate` (or `_updates.act()` when an update is available/downloaded).
+- **Back behavior:** System Back or `settings-subpage-back` pops `_SettingsCategoryPage` to the Root Hub; on the Root Hub or wide tablet Split View inside `MainNavigationShell`, Back returns to the Dashboard tab.
+
+---
+
+## 5. Data and invariants
+
+- **Local state reactivity (`_SettingsStateNotifier`):** `_SettingsScreenState` notifies `_SettingsCategoryPage`'s `ListenableBuilder` (`Listenable.merge([widget.repository, _updates, _stateNotifier])`) whenever `_mutateState` runs—covering Notification Access status, `_digestSettings`, `_insightsEnabled`/`_insightsBusy`/`_insightsLoadFailed`, `_installedVersion`/`_versionError`, `_isResetting`, `_selectedCategory`, and `_updates` notifications.
+- **Active context anchoring:** All dialogs, bottom sheets, toasts, license pages, and navigations launched from inside `_SettingsCategoryPage` receive the sub-page's active `BuildContext ctx` rather than the underlying hub's `BuildContext`, preventing orphaned sheets or wrong-route pops.
+- **Version source:** Uses `AndroidNotificationPlatform.fetchAppVersion()`, showing `'Loading version...'` while pending or `'Version unavailable'` on failure rather than a hardcoded string.
+- **Privacy and Reset All:** This layout refactor adds no new `SharedPreferences`, SQLite tables, or backup fields; Reset All behavior remains governed by [reset-all-protocol.md](reset-all-protocol.md).
+
+---
+
+## 6. Interactions and risks
+
+- **Rotation / viewport resize across `900 dp`:** Rotating or resizing a tablet across the `900 dp` boundary switches between Hub → Sub-Pages and Master-Detail Split View. `_selectedCategory` stays preserved in `_SettingsScreenState`, though an already-pushed `_SettingsCategoryPage` remains on the navigator stack until popped.
+- **Narrow wide-tablet detail pane (`900–1024 dp`):** With a `340 dp` master pane and `1 dp` divider, the detail pane starts at `~559 dp` (`~499 dp` inside horizontal padding). The tablet version card uses `Flexible` around version header text and `Wrap` for action buttons and badge grids (`2` columns below `720 dp`, `4` columns at `>= 720 dp`) to avoid `RenderFlex` overflow.
+- **Sub-page staleness risk (mitigated by design):** Moving sections into pushed `MaterialPageRoute`s can freeze UI when repository or async state changes unless the pushed route listens to both `widget.repository` and `_SettingsScreenState` changes. Keep `_mutateState` used for all local state updates in `_SettingsScreenState`.
+
+---
+
+## 7. Implementation context
+
+- `lib/presentation/screens/settings_screen.dart`:
+  - `SettingsCategory`, `SettingsScreen` (`initialCategory`), `_SettingsScreenState`, `_SettingsStateNotifier`, `_SettingsCategoryPage`, `_SettingsPalette`.
+- Related entry/overlay files (unmodified by this layout):
+  - `lib/presentation/screens/main_navigation_shell.dart`
+  - `lib/presentation/screens/schedule_editor_screen.dart`
+  - `lib/presentation/widgets/app_update_notice.dart`
+  - `lib/presentation/widgets/whats_new_sheet.dart`
+  - `lib/presentation/widgets/selective_backup_dialogs.dart`
+  - `lib/presentation/widgets/stitch_header.dart` (`HeaderScrollTransition`, `StitchThemeSwitch`)
+
+---
+
+## 8. Verification
+
+### Verified in automated checks (from `@settings-verifier`, `#54`)
+- `flutter analyze lib/presentation/screens/settings_screen.dart test/presentation/new_screens_test.dart`: 0 errors and 0 warnings on changed/added code (only pre-existing lint/deprecation infos and a pre-existing warning at `test/presentation/new_screens_test.dart:145`).
+- Targeted Settings widget tests (`flutter test test/presentation/new_screens_test.dart --name "Settings|Reset All|Update check|What's New|Saved Rules|Dormant Vault|Rate|Insights|Hub|Split View|Portrait tablet|text scale"`): **59 passed, 0 failed**, covering:
+  - Phone (`390×844`, light & dark) Root Hub → all 5 pushed sub-pages → `settings-subpage-back`, live `StitchThemeSwitch` inside sub-pages, and return to Hub with zero overflow.
+  - Wide tablet (`1024×1100`, light & dark) Master-Detail Split View keeping Focus Shield + 5 categories on the left pane, switching `settings-detail-<category.name>` on the right pane, zero overflow, and no duplicate `'NEEDS PERMISSION'` or version keys.
+  - Portrait tablet (`800×1200`) Hub → pushed sub-page flow with zero overflow.
+  - Large text scale checks (`1.3x` across phone Hub and all 5 sub-pages; `2.0x` on `390×844` Insights/Settings with `'Version unavailable'`) with zero overflow.
+  - All existing Settings feature flows (Saved Rules Edit/Delete/Add, Triage toggles, Catch-up Digest permission flow, Insights toggle & Clear Insights, Export/Import/Dormant Vault, Privacy Audit, What's new destination pop, Rate Notiflow, Open-source Licenses, version metadata/footer/tablet card update checks, and Reset All cancel/failure/retry/success pop).
+- Full widget suite (`flutter test --reporter expanded`): 300 passed, 4 failed (only the 4 pre-existing `DashboardScreen overrides section matches design` failures on `HEAD`; 0 new failures).
+
+### Pending verification (not covered by automated widget tests)
+- **Physical-device & accessibility checks:**
+  - Zero `RenderFlex` overflow at `360 dp` phone width with `1.4x`+ text scaling and across live rotation/resizing across the `900 dp` breakpoint.
+  - TalkBack focus order and semantic announcements across hub rows, sub-page headers, and split-view panes on physical Android phone and tablet hardware.
+
+---
+
+## 9. Maintenance
+
+- Keep this document aligned with `lib/presentation/screens/settings_screen.dart` whenever categories, keys, breakpoints, or sub-page behaviors change.
+- Update verification status once widget and device checks for the categorized layout are completed.

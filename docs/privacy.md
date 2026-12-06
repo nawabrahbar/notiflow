@@ -23,7 +23,7 @@ When the Android `NotificationListenerService` intercepts an incoming notificati
 - **Strictly Private On-Device Activity Log**:
   - Silenced and allowed notification events for managed apps, including paused apps, are stored strictly in a private on-device SQLite database (`notiflow.db` in the app sandbox) so users can review alerts in the **Activity** tab and its **Digest** view.
   - Each event keeps the app package and name, title, message text (truncated to 1,000 characters), sub-text, category, timestamp, Android notification and conversation keys (used only to count unique notifications), and the rule that applied. Finished rule windows are stored alongside so the Digest can group what each window silenced.
-  - Records older than **30 days** are deleted automatically. **Clear Log** in Activity and **Reset All Rules & Log** in Settings delete everything immediately.
+  - Records older than **30 days** are deleted automatically. **Clear Log** in Activity and **Reset All** in **Settings → Backup & Data** delete everything immediately.
   - Cloud backup and device-to-device extraction are explicitly disabled (`android:allowBackup="false"` and `data_extraction_rules.xml`, which also excludes `notiflow.db`).
 
 ### 2.3 Release-Safe Logging
@@ -37,3 +37,7 @@ The app requests only what is strictly required to execute its core scheduling f
 - `android.permission.RECEIVE_BOOT_COMPLETED`: To re-schedule a pending Catch-up digest after a restart.
 - `<queries>` launcher intent filter (`CATEGORY_LAUNCHER`): To allow the user to select which installed apps to schedule without requesting `QUERY_ALL_PACKAGES`.
 - Zero `INTERNET`, SMS, Contacts, Location, Camera, Microphone, or broad Storage permissions.
+
+### 2.5 External Intents (Google Play Store)
+- **Rate Notiflow** (from **Settings → About & Updates → Rate Notiflow** or the optional automatic prompt) opens Notiflow's official Google Play Store listing via an explicit Android `ACTION_VIEW` intent (`market://details?id=<package>` targeted at `com.android.vending`).
+- This adds zero `INTERNET` permissions, embeds no third-party rating or review SDK, and collects zero telemetry. Once Google Play opens, that external store session is handled by Google Play under its own permissions and connectivity.

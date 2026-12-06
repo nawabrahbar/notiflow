@@ -1,7 +1,7 @@
 # Interactive What's New
 
 **Status:** Implemented.
-The current app version is **1.6.3+13** (version name 1.6.3, build 13).
+The current app version is **1.6.4+14** (version name 1.6.4, build 14).
 
 ## Goal
 
@@ -13,15 +13,15 @@ explain changes briefly and, where useful, take users to the relevant feature.
 
 - Show the sheet automatically once on a fresh install and once after an app
   version update. Do not show it on every app launch.
-- Also provide **Settings → What's new**, where it can be opened at any time.
+- Also provide **Settings → About & Updates → What's new**, where it can be opened at any time.
 - On a fresh install, wait until onboarding and startup permission prompts are
   finished before presenting it.
-- Show the current release first. For the current 1.6.3 release, retain useful
+- Show the current release first. For the current 1.6.4 release (and 1.6.3), retain useful
   1.6.2 features under an expandable **Previous highlights** section.
 - Make suitable items interactive: tapping an action opens the relevant page or
   feature. Informational changes do not need a navigation action.
-- Keep the existing phone version-footer tap and tablet **Check Updates** action
-  for checking updates; What's New is a separate, clearly labeled entry.
+- Keep the existing `< 900 dp` hub version-footer tap and tablet **About & Updates**
+  update-check action for checking updates; What's New is a separate, clearly labeled entry under **About & Updates**.
 
 ## Sheet
 
@@ -30,12 +30,12 @@ Sans body text, light/dark colors, rounded surface and a scrollable layout.
 Follow the existing 560 dp maximum-width pattern for tablet sheets and respect
 safe areas, larger text sizes and reduced motion.
 
-- Heading: **What's new** with the installed version, for example **1.6.3**.
+- Heading: **What's new** with the installed version, for example **1.6.4**.
 - Concise items with an icon, title and explanation of the change.
 - Actionable cards include a visible, specific action such as **Explore
   History**. Make the action accessible by screen reader and keyboard.
 - An expandable **Previous highlights** section contains older feature cards
-  without presenting them as new in 1.6.3.
+  without presenting them as new in 1.6.4.
 - Provide a clear **Done** or close control; tapping outside or system Back
   should also dismiss the sheet consistently with the app's other sheets.
 - Avoid decorative animations or interactive elements that do not help users
@@ -45,6 +45,15 @@ safe areas, larger text sizes and reduced motion.
 ## Initial content and destinations
 
 Bundled content:
+
+### Version 1.6.4
+
+| Change | Suggested explanation | Action |
+| --- | --- | --- |
+| Categorized Settings | Focus Shield stays at the top, with five clean categories on phones and a split view on tablets. | Informational; no action required. |
+| Tab-scoped Clear Log | Clear Activity for your active tab only—Digest clearing keeps your notification history intact. | **Open Digest** → Activity → Digest. |
+| Refreshed Quick Mute card | Track active focus timers with a live progress bar, +15m extension, and End now controls. | **Open Dashboard** → Dashboard. |
+| Saved Rules & Rate Notiflow | Create reusable schedule rules directly in Saved Rules, and share a rating anytime from About & Updates. | Informational; no action required. |
 
 ### Version 1.6.3
 
@@ -69,7 +78,7 @@ description. Examples:
 | Catch-up Digest | Review notifications silenced during completed rule windows. | **Open Digest** → Activity → Digest. |
 | Apply rules to multiple apps | Reuse saved rules across several apps. | **Apply rules** → existing Apply rules flow, or Rules if it cannot be opened safely. |
 | Quick Mute | Temporarily mute notifications without changing recurring rules. | **Open Dashboard** → Dashboard. |
-| Backup and restore | Export or import a `.notiflow` configuration backup. Notification content is not included. | Informational or navigate to the Settings backup section. |
+| Backup and restore | Export or import a `.notiflow` configuration backup. Notification content is not included. | Informational or navigate to **Settings → Backup & Data**. |
 
 If History or Digest is empty, the normal empty state should appear; navigation
 must work without existing data. The sheet should not open a picker or trigger
@@ -83,7 +92,7 @@ Implementation:
 1. Determine the installed **version name**, rather than assuming a hardcoded
    version. The current version source used by Settings is
    `AndroidNotificationPlatform.fetchAppVersion()`. Using the version name
-   means rebuilding the same 1.6.3 version with another build number does not
+   means rebuilding the same 1.6.4 version with another build number does not
    repeatedly show the sheet.
 2. Keep the last successfully presented version in local preferences, separate
    from rules and backups. For a fresh install there is no recorded version.
@@ -106,7 +115,7 @@ Clearing app data or uninstalling resets the local seen state. Failed
 preference writes are logged and may allow another presentation. Missing
 version information prevents automatic presentation; the Settings entry
 remains available with an unavailable-version message. Unknown releases use
-fallback text rather than incorrectly presenting 1.6.3 notes as current.
+fallback text rather than incorrectly presenting 1.6.4 notes as current.
 
 ## Existing code and integration points
 
@@ -119,8 +128,8 @@ fallback text rather than incorrectly presenting 1.6.3 notes as current.
   and exposes History and Digest entry points.
 - `lib/presentation/screens/dashboard_screen.dart`: opens Add Apps and the
   bulk Apply rules flow; the shell already exposes Dashboard and Rules tabs.
-- `lib/presentation/screens/settings_screen.dart`: version details, update
-  checks, and the permanent What's New entry.
+- `lib/presentation/screens/settings_screen.dart`: hub/tablet version details, update
+  checks, and the permanent **About & Updates → What's new** entry.
 - `lib/presentation/widgets/whats_new_sheet.dart`: release content, sheet
   presentation and seen-version persistence.
 - `lib/presentation/widgets/import_summary_sheet.dart`: existing root-navigator,
@@ -137,7 +146,7 @@ Bundle release notes with the app so the feature remains offline and requires
 no network permission or remote service. Associate content with release
 versions, keep historical items clearly labeled, and update it when preparing a
 new release. When a release has no curated notes, use an honest fallback rather
-than displaying 1.6.3 notes as if they were new for a later version.
+than displaying 1.6.4 notes as if they were new for a later version.
 
 ## Verification checklist
 

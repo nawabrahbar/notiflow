@@ -22,13 +22,19 @@ mandatory minimum version. Other platforms do not query Google Play.
   completion, not consent, enables **Restart to update**. Restart happens only
   after this explicit action. Closing the progress notice does not cancel the
   Play-managed download.
-- Settings has a labeled update action below the phone version and in the
-  tablet version card. It shares the shell's update state, so it can start a
-  known update or install a downloaded update. Otherwise, a manual check
-  bypasses the normal cooldown and reports up-to-date or unavailable results.
+- Settings shares the shell's update state. On `< 900 dp` (phone and portrait
+  tablet), the Root Hub version footer remains tappable to check manually, but
+  its action label appears only while checking, an update is available,
+  downloading, downloaded, or installing; idle, unavailable and up-to-date states
+  do not add an ordinary action label below the version, and the phone
+  **About & Updates** sub-page omits the footer and idle check label. On tablet
+  (`>= 600 dp`, under **Settings → About & Updates**), the version card keeps
+  its update controls. A manual check bypasses the normal cooldown and reports
+  up-to-date or unavailable results; a known update or downloaded update uses
+  the corresponding action.
 - If an in-app update is not allowed, **Open Google Play** opens the official
-  Play Store app. When a check is unavailable, Settings keeps a retry action
-  and offers this separate fallback. Neither path opens an embedded browser.
+  Play Store app. When a check is unavailable, the phone footer remains a retry
+  target and Settings offers this separate fallback. Neither path opens an embedded browser.
   If the Play Store is missing, disabled or inaccessible, the app reports the
   failure instead of silently routing elsewhere.
 - Normal releases use the flexible flow only when Play allows it. Notiflow

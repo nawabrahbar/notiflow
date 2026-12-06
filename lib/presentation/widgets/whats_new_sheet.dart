@@ -81,6 +81,7 @@ class _WhatsNewSheetState extends State<_WhatsNewSheet> {
         : AppTheme.lightOnSurfaceVariant;
     final accent = dark ? AppTheme.darkPrimary : AppTheme.lightPrimary;
     final version = widget.version;
+    final current164 = version == '1.6.4';
     final current163 = version == '1.6.3';
     final current162 = version == '1.6.2';
 
@@ -131,7 +132,36 @@ class _WhatsNewSheetState extends State<_WhatsNewSheet> {
                   ),
                 ),
                 const SizedBox(height: 16),
-                if (current163) ...[
+                if (current164) ...[
+                  _item(
+                    context,
+                    Icons.tune_rounded,
+                    'Categorized Settings',
+                    'Focus Shield stays at the top, with five clean categories on phones and a split view on tablets.',
+                  ),
+                  _item(
+                    context,
+                    Icons.delete_sweep_outlined,
+                    'Tab-scoped Clear Log',
+                    'Clear Activity for your active tab only—Digest clearing keeps your notification history intact.',
+                    action: 'Open Digest',
+                    destination: WhatsNewDestination.digest,
+                  ),
+                  _item(
+                    context,
+                    Icons.notifications_paused_outlined,
+                    'Refreshed Quick Mute card',
+                    'Track active focus timers with a live progress bar, +15m extension, and End now controls.',
+                    action: 'Open Dashboard',
+                    destination: WhatsNewDestination.dashboard,
+                  ),
+                  _item(
+                    context,
+                    Icons.bookmark_add_outlined,
+                    'Saved Rules & Rate Notiflow',
+                    'Create reusable schedule rules directly in Saved Rules, and share a rating anytime from About & Updates.',
+                  ),
+                ] else if (current163) ...[
                   _item(
                     context,
                     Icons.phone_disabled_outlined,

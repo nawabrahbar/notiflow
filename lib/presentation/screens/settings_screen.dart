@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import '../../data/repositories/schedule_repository.dart';
+import '../../data/services/app_rating_controller.dart';
 import '../../data/services/app_update_controller.dart';
 import '../../domain/models/rule_template.dart';
 import '../../domain/models/schedule_rule.dart';
@@ -23,22 +24,26 @@ import 'import_rules_screen.dart';
 import 'main_navigation_shell.dart';
 import 'schedule_editor_screen.dart';
 
+/// Top-level categories shown on [SettingsScreen].
+enum SettingsCategory { savedRules, notifications, backupAndData, privacy, about }
+
 /// Settings screen matching Botanical Sanctuary & Botanical Nocturne specifications.
-/// Fully responsive across Phone (<600dp) and Tablet (≥600dp, 6:6 two-column bento).
+/// Responsive across Phone & Portrait Tablet (<900dp, Hub -> Sub-Pages) and
+/// Wide Tablet (>=900dp, Master-Detail Split View).
 /// Features:
-/// - Engine & Background Services (Notification Interceptor, 12h/24h toggle)
-/// - Rules Backup & Portability (.notiflow export, smart import)
-/// - Dormant Vault Status (uninstalled app rules auto-applied upon install)
-/// - Triage & Automation preferences
-/// - Catch-up Digest notification (Android only, with notification permission state)
-/// - In-App Update Checker (Play Core IPC, zero INTERNET permission)
-/// - Zero Telemetry & On-Device Security Audit
-/// - Danger Zone reset
+/// - Engine & Background Services (Focus Shield & notification access)
+/// - Saved Rules (reusable schedule templates)
+/// - Notifications & Behavior (Triage preferences, 12h/24h toggle, Catch-up Digest, Weekly Insights)
+/// - Backup & Data (.notiflow export/import, Dormant Vault, Danger Zone reset)
+/// - Privacy & Security (On-device storage, zero telemetry, security audit)
+/// - About & Updates (What's new, Rate Notiflow, in-app updates, licenses)
 class SettingsScreen extends StatefulWidget {
   final ScheduleRepository repository;
   final bool showBackButton;
   final ValueChanged<WhatsNewDestination>? onWhatsNewDestination;
   final AppUpdateController? updateController;
+  final AppRatingController? ratingController;
+  final SettingsCategory initialCategory;
 
   const SettingsScreen({
     super.key,
@@ -46,10 +51,16 @@ class SettingsScreen extends StatefulWidget {
     this.showBackButton = false,
     this.onWhatsNewDestination,
     this.updateController,
+    this.ratingController,
+    this.initialCategory = SettingsCategory.savedRules,
   });
 
   @override
   State<SettingsScreen> createState() => _SettingsScreenState();
+}
+
+class _SettingsStateNotifier extends ChangeNotifier {
+  void notify() => notifyListeners();
 }
 
 class _SettingsScreenState extends State<SettingsScreen>
@@ -57,12 +68,16 @@ class _SettingsScreenState extends State<SettingsScreen>
   late final NotificationPlatformInterface _platform;
   bool _isAccessGranted = false;
   late final AppUpdateController _updates;
+  late final AppRatingController _rating;
+  late SettingsCategory _selectedCategory;
+  final _SettingsStateNotifier _stateNotifier = _SettingsStateNotifier();
   bool get _isCheckingUpdate =>
       _updates.busy ||
       (_updates.error == null &&
           (_updates.status == AppUpdateStatus.downloading ||
               _updates.status == AppUpdateStatus.installing));
   bool _isWhatsNewOpen = false;
+  bool _isOpeningStore = false;
   bool _isResetting = false;
   late final Future<void> _versionLoading;
   DigestNotificationSettings? _digestSettings;
@@ -76,8 +91,10 @@ class _SettingsScreenState extends State<SettingsScreen>
   @override
   void initState() {
     super.initState();
+    _selectedCategory = widget.initialCategory;
     _updates = widget.updateController ?? AppUpdateController();
     _updates.addListener(_onUpdateChanged);
+    _rating = widget.ratingController ?? AppRatingController();
     WidgetsBinding.instance.addObserver(this);
     _platform = PlatformFactory.createPlatformService();
     _checkStatus();
@@ -89,12 +106,18 @@ class _SettingsScreenState extends State<SettingsScreen>
   void dispose() {
     _updates.removeListener(_onUpdateChanged);
     if (widget.updateController == null) _updates.dispose();
+    _stateNotifier.dispose();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
 
+  void _mutateState(VoidCallback fn) {
+    setState(fn);
+    _stateNotifier.notify();
+  }
+
   void _onUpdateChanged() {
-    if (mounted) setState(() {});
+    if (mounted) _mutateState(() {});
   }
 
   @override
@@ -109,7 +132,7 @@ class _SettingsScreenState extends State<SettingsScreen>
     final granted = await _platform.isNotificationAccessGranted();
     final digest = await AndroidNotificationPlatform.fetchDigestSettings();
     if (mounted) {
-      setState(() {
+      _mutateState(() {
         _isAccessGranted = granted;
         _digestSettings = digest;
       });
@@ -120,13 +143,13 @@ class _SettingsScreenState extends State<SettingsScreen>
     try {
       final version = await AndroidNotificationPlatform.fetchAppVersion();
       if (!mounted) return;
-      setState(() {
+      _mutateState(() {
         _installedVersion = version;
         _versionError = null;
       });
     } on Exception catch (error) {
       debugPrint('Could not load installed app version: $error');
-      if (mounted) setState(() => _versionError = 'Version unavailable');
+      if (mounted) _mutateState(() => _versionError = 'Version unavailable');
     }
   }
 
@@ -137,23 +160,26 @@ class _SettingsScreenState extends State<SettingsScreen>
         : 'v${installed.version}';
   }
 
-  Future<void> _openWhatsNew() async {
+  Future<void> _openWhatsNew(BuildContext ctx, {bool popSubPage = false}) async {
     if (_isWhatsNewOpen) return;
     _isWhatsNewOpen = true;
     WhatsNewDestination? destination;
     try {
       await _versionLoading;
-      if (!mounted) return;
+      if (!ctx.mounted) return;
       destination = await showWhatsNewSheet(
-        context,
+        ctx,
         version: _installedVersion?.version,
       );
     } finally {
       _isWhatsNewOpen = false;
     }
-    if (!mounted || destination == null) return;
+    if (!ctx.mounted || destination == null) return;
     final navigate = widget.onWhatsNewDestination;
     if (navigate != null) {
+      if (popSubPage && Navigator.of(ctx).canPop()) {
+        Navigator.of(ctx).pop();
+      }
       navigate(destination);
       return;
     }
@@ -163,6 +189,10 @@ class _SettingsScreenState extends State<SettingsScreen>
       WhatsNewDestination.rules => MainNavigationShell.rulesTab,
       WhatsNewDestination.dashboard => MainNavigationShell.dashboardTab,
     };
+    if (popSubPage && Navigator.of(ctx).canPop()) {
+      Navigator.of(ctx).pop();
+    }
+    if (!mounted) return;
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => MainNavigationShell(
@@ -174,10 +204,29 @@ class _SettingsScreenState extends State<SettingsScreen>
     );
   }
 
+  Future<void> _rateApp(BuildContext ctx) async {
+    if (_isOpeningStore) return;
+    _isOpeningStore = true;
+    try {
+      await _rating.openStoreForRating();
+    } on Exception catch (error) {
+      debugPrint('Could not open Google Play: $error');
+      if (ctx.mounted) {
+        AppToast.show(
+          ctx,
+          message: 'Could not open Google Play.',
+          type: AppToastType.warning,
+        );
+      }
+    } finally {
+      _isOpeningStore = false;
+    }
+  }
+
   Future<void> _setDigestEnabled(bool enabled) async {
     final current = _digestSettings;
     if (current == null) return;
-    setState(() {
+    _mutateState(() {
       _digestSettings = DigestNotificationSettings(
         enabled: enabled,
         permissionGranted: current.permissionGranted,
@@ -201,14 +250,14 @@ class _SettingsScreenState extends State<SettingsScreen>
     try {
       final insights = await AndroidNotificationPlatform.fetchInsights();
       if (!mounted || revision != _insightsRevision) return;
-      setState(() {
+      _mutateState(() {
         _insightsEnabled = insights.enabled;
         _insightsLoadFailed = false;
       });
     } catch (error) {
       debugPrint('Could not load Insights settings: $error');
       if (mounted && revision == _insightsRevision) {
-        setState(() {
+        _mutateState(() {
           _insightsEnabled = null;
           _insightsLoadFailed = true;
         });
@@ -216,54 +265,55 @@ class _SettingsScreenState extends State<SettingsScreen>
     }
   }
 
-  Future<void> _setInsightsEnabled(bool enabled) async {
+  Future<void> _setInsightsEnabled(BuildContext ctx, bool enabled) async {
     if (_insightsBusy) return;
     _insightsRevision++;
-    setState(() => _insightsBusy = true);
+    _mutateState(() => _insightsBusy = true);
     try {
       await AndroidNotificationPlatform.setInsightsEnabled(enabled);
-      if (mounted) setState(() => _insightsEnabled = enabled);
+      if (mounted) _mutateState(() => _insightsEnabled = enabled);
     } catch (error) {
       debugPrint('Could not change Insights collection: $error');
-      if (mounted) {
+      if (ctx.mounted) {
         AppToast.show(
-          context,
+          ctx,
           message: 'Could not change Insights collection.',
           type: AppToastType.warning,
         );
       }
     } finally {
-      if (mounted) setState(() => _insightsBusy = false);
+      if (mounted) _mutateState(() => _insightsBusy = false);
     }
   }
 
-  Future<void> _clearInsights() async {
+  Future<void> _clearInsights(BuildContext ctx) async {
     final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AppConfirmationDialog(
+      context: ctx,
+      builder: (dialogCtx) => AppConfirmationDialog(
         title: 'Clear Insights data?',
-        message: 'This removes saved Insights counts. Activity details and settings will remain.',
+        message:
+            'This removes saved Insights counts. Activity details and settings will remain.',
         confirmLabel: 'Clear counts',
         destructive: true,
-        onCancel: () => Navigator.pop(context, false),
-        onConfirm: () => Navigator.pop(context, true),
+        onCancel: () => Navigator.pop(dialogCtx, false),
+        onConfirm: () => Navigator.pop(dialogCtx, true),
       ),
     );
     if (confirmed != true || !mounted || _insightsBusy) return;
-    setState(() => _insightsBusy = true);
+    _mutateState(() => _insightsBusy = true);
     try {
       await AndroidNotificationPlatform.clearInsights();
     } catch (error) {
       debugPrint('Could not clear Insights: $error');
-      if (mounted) {
+      if (ctx.mounted) {
         AppToast.show(
-          context,
+          ctx,
           message: 'Could not clear Insights data.',
           type: AppToastType.warning,
         );
       }
     } finally {
-      if (mounted) setState(() => _insightsBusy = false);
+      if (mounted) _mutateState(() => _insightsBusy = false);
     }
   }
 
@@ -271,19 +321,19 @@ class _SettingsScreenState extends State<SettingsScreen>
     await _platform.openNotificationAccessSettings();
   }
 
-  Future<void> _exportBackup() async {
+  Future<void> _exportBackup(BuildContext ctx) async {
     try {
-      final selection = await showBackupExportDialog(context);
+      final selection = await showBackupExportDialog(ctx);
       if (!mounted || selection == null) return;
       final savedFile = await widget.repository.exportSelectiveBackupToFile(
         selection,
       );
-      if (!mounted || savedFile == null || savedFile.isEmpty) return;
-      AppToast.show(context, message: 'Backup saved to: $savedFile');
+      if (!ctx.mounted || savedFile == null || savedFile.isEmpty) return;
+      AppToast.show(ctx, message: 'Backup saved to: $savedFile');
     } catch (e) {
-      if (mounted) {
+      if (ctx.mounted) {
         AppToast.show(
-          context,
+          ctx,
           message: 'Failed to export backup file: $e',
           type: AppToastType.error,
         );
@@ -293,18 +343,18 @@ class _SettingsScreenState extends State<SettingsScreen>
 
   bool _isImporting = false;
 
-  Future<void> _importBackupFile() async {
+  Future<void> _importBackupFile(BuildContext ctx) async {
     if (_isImporting) return;
     _isImporting = true;
     try {
-      final restored = await restoreBackupFromFile(context, widget.repository);
-      if (restored && mounted) setState(() {});
+      final restored = await restoreBackupFromFile(ctx, widget.repository);
+      if (restored && mounted) _mutateState(() {});
     } finally {
       _isImporting = false;
     }
   }
 
-  Future<void> _handleCheckForUpdate() async {
+  Future<void> _handleCheckForUpdate(BuildContext ctx) async {
     if (_isCheckingUpdate) return;
     if (_updates.status == AppUpdateStatus.available ||
         _updates.status == AppUpdateStatus.downloaded) {
@@ -312,28 +362,28 @@ class _SettingsScreenState extends State<SettingsScreen>
       return;
     }
     await _updates.check(force: true);
-    if (!mounted) return;
+    if (!ctx.mounted) return;
     if (_updates.status == AppUpdateStatus.upToDate) {
       final installed = _installedVersion;
       AppToast.show(
-        context,
+        ctx,
         message: installed == null
             ? 'Notiflow is up to date.'
             : 'Notiflow is up to date (v${installed.version}).',
       );
     } else if (_updates.status == AppUpdateStatus.unavailable) {
       AppToast.show(
-        context,
+        ctx,
         message: 'Unable to check for updates. Please try again later.',
         type: AppToastType.warning,
       );
     }
   }
 
-  void _showResetDialog(BuildContext context) {
-    showDialog(
-      context: context,
-      builder: (ctx) => AppConfirmationDialog(
+  void _showResetDialog(BuildContext ctx, {bool popOnSuccess = false}) {
+    showDialog<void>(
+      context: ctx,
+      builder: (dialogCtx) => AppConfirmationDialog(
         title: 'Reset All?',
         message:
             'This permanently deletes:\n\n'
@@ -348,44 +398,51 @@ class _SettingsScreenState extends State<SettingsScreen>
         icon: Icons.warning_amber_rounded,
         destructive: true,
         confirmLabel: 'Reset All',
-        onCancel: () => Navigator.of(ctx).pop(),
+        onCancel: () => Navigator.of(dialogCtx).pop(),
         onConfirm: () async {
-          Navigator.of(ctx).pop();
-          setState(() => _isResetting = true);
+          Navigator.of(dialogCtx).pop();
+          if (!mounted) return;
+          _mutateState(() => _isResetting = true);
           _insightsRevision++;
+          var succeeded = false;
           try {
             await AndroidNotificationPlatform.resetAllData();
             themeModeNotifier.value = ThemeMode.system;
             await widget.repository.resetAllData();
             _updates.resetReminder();
+            succeeded = true;
           } catch (error, stackTrace) {
             debugPrint('Could not reset all data: $error\n$stackTrace');
-            if (!context.mounted) return;
-            AppToast.show(
-              context,
-              message: 'Reset could not finish. Some data may already be cleared. Please try again.',
-              type: AppToastType.warning,
-            );
-            return;
+            if (ctx.mounted) {
+              AppToast.show(
+                ctx,
+                message:
+                    'Reset could not finish. Some data may already be cleared. Please try again.',
+                type: AppToastType.warning,
+              );
+            }
           } finally {
             if (mounted) {
               await _checkStatus();
               await _loadInsightsSettings();
-              if (mounted) setState(() => _isResetting = false);
+              if (mounted) _mutateState(() => _isResetting = false);
             }
           }
-          if (!context.mounted) return;
+          if (!succeeded || !ctx.mounted) return;
           AppToast.show(
-            context,
+            ctx,
             message: 'App data cleared and settings reset.',
             type: AppToastType.warning,
           );
+          if (popOnSuccess && Navigator.of(ctx).canPop()) {
+            Navigator.of(ctx).pop();
+          }
         },
       ),
     );
   }
 
-  void _showPrivacyAuditDialog(BuildContext context, bool isDark) {
+  void _showPrivacyAuditDialog(BuildContext ctx, bool isDark) {
     final bg = isDark
         ? AppTheme.darkSurfaceContainerLow
         : AppTheme.lightSurfaceContainerLow;
@@ -397,15 +454,15 @@ class _SettingsScreenState extends State<SettingsScreen>
     final onPrimary = isDark ? AppTheme.darkOnPrimary : AppTheme.lightOnPrimary;
 
     showModalBottomSheet(
-      context: context,
+      context: ctx,
       isScrollControlled: true,
       useSafeArea: true,
-      constraints: bottomSheetConstraints(context),
+      constraints: bottomSheetConstraints(ctx),
       backgroundColor: bg,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
-      builder: (ctx) => SafeArea(
+      builder: (sheetCtx) => SafeArea(
         top: false,
         child: SingleChildScrollView(
           padding: const EdgeInsets.all(24),
@@ -455,7 +512,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                     ),
                     padding: const EdgeInsets.symmetric(vertical: 14),
                   ),
-                  onPressed: () => Navigator.of(ctx).pop(),
+                  onPressed: () => Navigator.of(sheetCtx).pop(),
                   child: Text(
                     'Close Audit',
                     style: GoogleFonts.plusJakartaSans(
@@ -463,6 +520,266 @@ class _SettingsScreenState extends State<SettingsScreen>
                     ),
                   ),
                 ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  ({
+    ValueKey<String> key,
+    IconData icon,
+    String title,
+    String subtitle,
+    Color iconBg,
+    Color iconFg,
+    bool showAttentionDot,
+  }) _categoryMeta(SettingsCategory category, _SettingsPalette p) {
+    switch (category) {
+      case SettingsCategory.savedRules:
+        final count = widget.repository.ruleTemplates.length;
+        return (
+          key: const ValueKey('settings-category-saved-rules'),
+          icon: Icons.bookmark_outline_rounded,
+          title: 'Saved Rules',
+          subtitle:
+              '$count saved ${count == 1 ? 'rule' : 'rules'} · Reusable templates',
+          iconBg: p.primaryFixed,
+          iconFg: p.isDark ? p.primaryContainer : p.primary,
+          showAttentionDot: false,
+        );
+      case SettingsCategory.notifications:
+        final needsPermission =
+            _digestSettings != null &&
+            _digestSettings!.enabled &&
+            !_digestSettings!.permissionGranted;
+        return (
+          key: const ValueKey('settings-category-notifications'),
+          icon: Icons.notifications_outlined,
+          title: 'Notifications & Behavior',
+          subtitle:
+              'Unmanaged apps, Catch-up Digest, Weekly Insights, time format',
+          iconBg: p.secContainer,
+          iconFg: p.onSecContainer,
+          showAttentionDot: needsPermission,
+        );
+      case SettingsCategory.backupAndData:
+        final dormantCount = widget.repository.dormantVaultApps.length;
+        return (
+          key: const ValueKey('settings-category-backup-data'),
+          icon: Icons.backup_outlined,
+          title: 'Backup & Data',
+          subtitle: dormantCount > 0
+              ? 'Export, import, Dormant Vault ($dormantCount), Insights data, reset'
+              : 'Export, import, Dormant Vault, Insights data, reset',
+          iconBg: p.primaryFixed,
+          iconFg: p.isDark ? p.primaryContainer : p.primary,
+          showAttentionDot: false,
+        );
+      case SettingsCategory.privacy:
+        return (
+          key: const ValueKey('settings-category-privacy'),
+          icon: Icons.lock_outline_rounded,
+          title: 'Privacy & Security',
+          subtitle: 'On-device storage, zero telemetry, audit report',
+          iconBg: p.tertiaryFixed,
+          iconFg: p.tertiary,
+          showAttentionDot: false,
+        );
+      case SettingsCategory.about:
+        return (
+          key: const ValueKey('settings-category-about'),
+          icon: Icons.info_outline_rounded,
+          title: 'About & Updates',
+          subtitle: "What's new, Rate Notiflow, app version & licenses",
+          iconBg: p.secContainer,
+          iconFg: p.onSecContainer,
+          showAttentionDot: false,
+        );
+    }
+  }
+
+  List<Widget> _buildCategoryDetailWidgets(
+    BuildContext ctx,
+    _SettingsPalette p,
+    SettingsCategory category, {
+    required bool popSubPage,
+  }) {
+    switch (category) {
+      case SettingsCategory.savedRules:
+        return [_buildSavedRulesSection(p, ctx)];
+      case SettingsCategory.notifications:
+        return [
+          _buildTriageSection(p),
+          if (_digestSettings != null) ...[
+            const SizedBox(height: 24),
+            _buildDigestSection(p, _digestSettings!),
+          ],
+          const SizedBox(height: 24),
+          _buildInsightsSection(p, ctx),
+        ];
+      case SettingsCategory.backupAndData:
+        return [
+          _buildBackupSection(p, ctx),
+          const SizedBox(height: 24),
+          _buildInsightsDataSection(p, ctx),
+          const SizedBox(height: 24),
+          _buildDangerZoneSection(p, ctx, popOnResetSuccess: popSubPage),
+        ];
+      case SettingsCategory.privacy:
+        return [_buildIntegritySection(p, ctx)];
+      case SettingsCategory.about:
+        return [
+          _buildWhatsNewEntry(p, ctx, popSubPage: popSubPage),
+          SizedBox(height: p.isTablet ? 16 : 12),
+          _buildRateAppEntry(p, ctx),
+          if (p.isTablet) ...[
+            const SizedBox(height: 24),
+            _buildDiagnosticsSection(p),
+            const SizedBox(height: 24),
+            _buildVersionCard(p, ctx),
+          ] else ...[
+            const SizedBox(height: 12),
+            _buildLicensesEntry(p, ctx),
+          ],
+        ];
+    }
+  }
+
+  void _openCategoryPage(BuildContext ctx, SettingsCategory category) {
+    final title = _categoryMeta(category, _SettingsPalette.of(
+      isDark: Theme.of(ctx).brightness == Brightness.dark,
+      isTablet: MediaQuery.sizeOf(ctx).width >= 600,
+    )).title;
+
+    Navigator.of(ctx).push(
+      MaterialPageRoute<void>(
+        builder: (_) => _SettingsCategoryPage(
+          title: title,
+          listenable: Listenable.merge([
+            widget.repository,
+            _updates,
+            _stateNotifier,
+          ]),
+          bodyBuilder: (pageContext, p) => _buildCategoryDetailWidgets(
+            pageContext,
+            p,
+            category,
+            popSubPage: true,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildCategoryCard(
+    BuildContext ctx,
+    _SettingsPalette p, {
+    required bool isSplit,
+  }) {
+    const categories = SettingsCategory.values;
+    return Container(
+      decoration: _cardDecoration(p),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        children: [
+          for (var i = 0; i < categories.length; i++) ...[
+            if (i > 0)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: _divider(p),
+              ),
+            _buildCategoryRow(
+              ctx,
+              p,
+              categories[i],
+              isSplit: isSplit,
+              selected: isSplit && _selectedCategory == categories[i],
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildCategoryRow(
+    BuildContext ctx,
+    _SettingsPalette p,
+    SettingsCategory category, {
+    required bool isSplit,
+    required bool selected,
+  }) {
+    final meta = _categoryMeta(category, p);
+    final rowBg = selected
+        ? p.secContainer.withValues(alpha: p.isDark ? 0.45 : 0.7)
+        : Colors.transparent;
+    final iconBg = selected ? p.secContainer : meta.iconBg;
+    final iconFg = selected ? p.onSecContainer : meta.iconFg;
+    final iconBorder = selected
+        ? p.onSecContainer.withValues(alpha: p.isDark ? 0.35 : 0.2)
+        : null;
+    final titleColor = selected
+        ? (p.isDark ? p.onSecContainer : p.textMain)
+        : p.textMain;
+
+    return Material(
+      color: rowBg,
+      child: InkWell(
+        key: meta.key,
+        onTap: isSplit
+            ? () => _mutateState(() => _selectedCategory = category)
+            : () => _openCategoryPage(ctx, category),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+          child: Row(
+            children: [
+              _iconBox(
+                meta.icon,
+                bg: iconBg,
+                fg: iconFg,
+                size: 40,
+                iconSize: 20,
+                circle: p.isTablet,
+                border: iconBorder,
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      meta.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: _titleStyle(p, size: 15, color: titleColor),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      meta.subtitle,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: _bodyStyle(p),
+                    ),
+                  ],
+                ),
+              ),
+              if (meta.showAttentionDot) ...[
+                const SizedBox(width: 8),
+                Container(
+                  width: 8,
+                  height: 8,
+                  decoration: BoxDecoration(
+                    color: p.error,
+                    shape: BoxShape.circle,
+                  ),
+                ),
+              ],
+              const SizedBox(width: 6),
+              Icon(
+                Icons.chevron_right_rounded,
+                color: selected ? p.onSecContainer : p.textMuted,
               ),
             ],
           ),
@@ -494,93 +811,70 @@ class _SettingsScreenState extends State<SettingsScreen>
                   isTablet: isTablet,
                 );
 
-                if (!isTablet) {
+                if (!twoColumns) {
                   return ListView(
-                    padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
+                    padding: isTablet
+                        ? const EdgeInsets.fromLTRB(32, 16, 32, 40)
+                        : const EdgeInsets.fromLTRB(20, 12, 20, 32),
                     children: [
                       if (widget.updateController == null)
                         AppUpdateNotice(controller: _updates),
-                      _buildWhatsNewEntry(p),
-                      const SizedBox(height: 24),
                       _buildEngineSection(p),
+                      SizedBox(height: isTablet ? 24 : 20),
+                      _buildCategoryCard(context, p, isSplit: false),
                       const SizedBox(height: 24),
-                      _buildBackupSection(p),
-                      const SizedBox(height: 24),
-                      _buildSavedRulesSection(p),
-                      const SizedBox(height: 24),
-                      _buildTriageSection(p),
-                      if (_digestSettings != null) ...[
-                        const SizedBox(height: 24),
-                        _buildDigestSection(p, _digestSettings!),
-                      ],
-                      const SizedBox(height: 24),
-                      _buildInsightsSection(p),
-                      const SizedBox(height: 24),
-                      _buildIntegritySection(p),
-                      const SizedBox(height: 24),
-                      _buildDangerZoneSection(p),
-                      const SizedBox(height: 24),
-                      _buildPhoneFooter(p),
+                      _buildPhoneFooter(p, context),
                     ],
                   );
                 }
 
-                final left = <Widget>[
-                  _buildEngineSection(p),
-                  const SizedBox(height: 32),
-                  _buildTriageSection(p),
-                  if (_digestSettings != null) ...[
-                    const SizedBox(height: 32),
-                    _buildDigestSection(p, _digestSettings!),
-                  ],
-                  const SizedBox(height: 32),
-                  _buildInsightsSection(p),
-                  const SizedBox(height: 32),
-                  _buildDangerZoneSection(p),
-                ];
-                final right = <Widget>[
-                  _buildBackupSection(p),
-                  const SizedBox(height: 32),
-                  _buildSavedRulesSection(p),
-                  const SizedBox(height: 32),
-                  _buildIntegritySection(p),
-                  const SizedBox(height: 32),
-                  _buildDiagnosticsSection(p),
-                ];
-
-                return ListView(
-                  padding: const EdgeInsets.fromLTRB(32, 16, 32, 40),
+                final selectedMeta = _categoryMeta(_selectedCategory, p);
+                return Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    if (widget.updateController == null)
-                      AppUpdateNotice(controller: _updates),
-                    _buildWhatsNewEntry(p),
-                    const SizedBox(height: 32),
-                    if (twoColumns)
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: left,
+                    SizedBox(
+                      width: 340,
+                      child: HeaderScrollTransition(
+                        child: ListView(
+                          padding: const EdgeInsets.fromLTRB(24, 16, 16, 32),
+                          children: [
+                            if (widget.updateController == null)
+                              AppUpdateNotice(controller: _updates),
+                            _buildEngineSection(p, compact: true),
+                            const SizedBox(height: 16),
+                            _buildCategoryCard(context, p, isSplit: true),
+                          ],
+                        ),
+                      ),
+                    ),
+                    Container(width: 1, color: p.divider),
+                    Expanded(
+                      child: HeaderScrollTransition(
+                        child: ListView(
+                          key: ValueKey('settings-detail-${_selectedCategory.name}'),
+                          padding: const EdgeInsets.fromLTRB(28, 16, 32, 40),
+                          children: [
+                            Text(
+                              selectedMeta.title,
+                              style: GoogleFonts.newsreader(
+                                fontSize: 26,
+                                fontWeight: FontWeight.w600,
+                                color: p.textMain,
+                              ),
                             ),
-                          ),
-                          const SizedBox(width: 24),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: right,
+                            const SizedBox(height: 4),
+                            Text(selectedMeta.subtitle, style: _bodyStyle(p)),
+                            const SizedBox(height: 20),
+                            ..._buildCategoryDetailWidgets(
+                              context,
+                              p,
+                              _selectedCategory,
+                              popSubPage: false,
                             ),
-                          ),
-                        ],
-                      )
-                    else ...[
-                      ...left,
-                      const SizedBox(height: 32),
-                      ...right,
-                    ],
-                    const SizedBox(height: 32),
-                    _buildVersionCard(p),
+                          ],
+                        ),
+                      ),
+                    ),
                   ],
                 );
               },
@@ -594,14 +888,18 @@ class _SettingsScreenState extends State<SettingsScreen>
   // ---------------------------------------------------------------------------
   // Shared building blocks
   // ---------------------------------------------------------------------------
-  Widget _buildWhatsNewEntry(_SettingsPalette p) {
+  Widget _buildWhatsNewEntry(
+    _SettingsPalette p,
+    BuildContext ctx, {
+    bool popSubPage = false,
+  }) {
     return Material(
       color: p.card,
       borderRadius: BorderRadius.circular(16),
       child: InkWell(
         key: const ValueKey('settings-whats-new'),
         borderRadius: BorderRadius.circular(16),
-        onTap: _openWhatsNew,
+        onTap: () => _openWhatsNew(ctx, popSubPage: popSubPage),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
           child: Row(
@@ -620,6 +918,92 @@ class _SettingsScreenState extends State<SettingsScreen>
                     Text("What's new", style: _titleStyle(p)),
                     const SizedBox(height: 2),
                     Text(_versionLabel, style: _bodyStyle(p)),
+                  ],
+                ),
+              ),
+              Icon(Icons.chevron_right_rounded, color: p.textMuted),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildRateAppEntry(_SettingsPalette p, BuildContext ctx) {
+    return Material(
+      color: p.card,
+      borderRadius: BorderRadius.circular(16),
+      child: InkWell(
+        key: const ValueKey('settings-rate-app'),
+        borderRadius: BorderRadius.circular(16),
+        onTap: () => _rateApp(ctx),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+          child: Row(
+            children: [
+              _iconBox(
+                Icons.star_outline_rounded,
+                bg: p.secContainer,
+                fg: p.onSecContainer,
+                circle: p.isTablet,
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('Rate Notiflow', style: _titleStyle(p)),
+                    const SizedBox(height: 2),
+                    Text(
+                      'Share a rating on Google Play',
+                      style: _bodyStyle(p),
+                    ),
+                  ],
+                ),
+              ),
+              Icon(Icons.chevron_right_rounded, color: p.textMuted),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildLicensesEntry(_SettingsPalette p, BuildContext ctx) {
+    return Material(
+      color: p.card,
+      borderRadius: BorderRadius.circular(16),
+      child: InkWell(
+        key: const ValueKey('settings-licenses'),
+        borderRadius: BorderRadius.circular(16),
+        onTap: () => showLicensePage(
+          context: ctx,
+          applicationName: 'Notiflow',
+          applicationVersion: _installedVersion == null
+              ? null
+              : 'v${_installedVersion!.version}',
+        ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+          child: Row(
+            children: [
+              _iconBox(
+                Icons.description_outlined,
+                bg: p.secContainer,
+                fg: p.onSecContainer,
+                size: 40,
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('Open-source Licenses', style: _titleStyle(p)),
+                    const SizedBox(height: 2),
+                    Text(
+                      'Third-party packages & notices',
+                      style: _bodyStyle(p),
+                    ),
                   ],
                 ),
               ),
@@ -765,7 +1149,7 @@ class _SettingsScreenState extends State<SettingsScreen>
   // ---------------------------------------------------------------------------
   // Section: Engine & Background Services
   // ---------------------------------------------------------------------------
-  Widget _buildEngineSection(_SettingsPalette p) {
+  Widget _buildEngineSection(_SettingsPalette p, {bool compact = false}) {
     final granted = _isAccessGranted;
     final title = granted ? 'Focus Shield Active' : 'Focus Shield Paused';
     final body = granted
@@ -776,6 +1160,89 @@ class _SettingsScreenState extends State<SettingsScreen>
       bg: granted ? p.secContainer : p.errorContainer,
       fg: granted ? p.onSecContainer : p.error,
     );
+
+    if (compact) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _sectionLabel(p, 'Engine & Background Services'),
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: _cardDecoration(p),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _iconBox(
+                      granted ? Icons.shield_outlined : Icons.gpp_maybe_outlined,
+                      bg: granted ? p.secContainer : p.errorContainer,
+                      fg: granted ? p.onSecContainer : p.error,
+                      size: 40,
+                      iconSize: 22,
+                      circle: true,
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            title,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: _titleStyle(p, size: 15.5),
+                          ),
+                          const SizedBox(height: 5),
+                          statusPill,
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Text(body, style: _bodyStyle(p)),
+                const SizedBox(height: 12),
+                Material(
+                  color: p.inner,
+                  borderRadius: BorderRadius.circular(10),
+                  child: InkWell(
+                    key: const ValueKey('settings-manage-access'),
+                    borderRadius: BorderRadius.circular(10),
+                    onTap: _openSettings,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 10,
+                      ),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              'Manage Notification Access',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: _titleStyle(p, size: 13),
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          Icon(
+                            Icons.arrow_forward_rounded,
+                            size: 16,
+                            color: p.textMain,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      );
+    }
 
     if (!p.isTablet) {
       return Container(
@@ -981,7 +1448,7 @@ class _SettingsScreenState extends State<SettingsScreen>
   // ---------------------------------------------------------------------------
   // Section: Saved Rules (auto-saved schedule templates)
   // ---------------------------------------------------------------------------
-  Widget _buildSavedRulesSection(_SettingsPalette p) {
+  Widget _buildSavedRulesSection(_SettingsPalette p, BuildContext ctx) {
     final templates = widget.repository.ruleTemplates;
 
     return Column(
@@ -1003,8 +1470,14 @@ class _SettingsScreenState extends State<SettingsScreen>
                     padding: const EdgeInsets.symmetric(horizontal: 16),
                     child: _divider(p),
                   ),
-                _buildSavedRuleTile(templates[i], p),
+                _buildSavedRuleTile(templates[i], p, ctx),
               ],
+              if (templates.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  child: _divider(p),
+                ),
+              _buildAddSavedRuleTile(p, ctx),
             ],
           ),
         ),
@@ -1012,7 +1485,7 @@ class _SettingsScreenState extends State<SettingsScreen>
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 4),
           child: Text(
-            'Rules are saved automatically from the Schedule Rule Editor.',
+            'Add reusable rules here, or save them automatically from the Schedule Rule Editor.',
             style: GoogleFonts.plusJakartaSans(
               fontSize: 11.5,
               color: p.outline,
@@ -1023,7 +1496,60 @@ class _SettingsScreenState extends State<SettingsScreen>
     );
   }
 
-  Widget _buildSavedRuleTile(RuleTemplate template, _SettingsPalette p) {
+  Widget _buildAddSavedRuleTile(_SettingsPalette p, BuildContext ctx) {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        key: const ValueKey('settings-add-saved-rule'),
+        onTap: () => Navigator.of(ctx).push(
+          MaterialPageRoute<RuleTemplate?>(
+            builder: (_) => ScheduleEditorScreen(
+              repository: widget.repository,
+              createTemplate: true,
+            ),
+          ),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+          child: Row(
+            children: [
+              _iconBox(
+                Icons.add_rounded,
+                bg: p.secContainer,
+                fg: p.onSecContainer,
+                circle: p.isTablet,
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('Add rule', style: _titleStyle(p, size: 14.5)),
+                    const SizedBox(height: 2),
+                    Text(
+                      'Create a reusable schedule rule',
+                      style: _bodyStyle(p),
+                    ),
+                  ],
+                ),
+              ),
+              Icon(
+                Icons.chevron_right_rounded,
+                size: 20,
+                color: p.textMuted,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSavedRuleTile(
+    RuleTemplate template,
+    _SettingsPalette p,
+    BuildContext ctx,
+  ) {
     final repo = widget.repository;
     final isDefault = template.id == RuleTemplate.defaultWorkFocus.id;
     final isBlock = template.mode == ScheduleMode.blockDuring;
@@ -1085,7 +1611,7 @@ class _SettingsScreenState extends State<SettingsScreen>
               tooltip: 'Edit',
               style: iconButtonStyle,
               icon: Icon(Icons.edit_outlined, size: 20, color: p.textMuted),
-              onPressed: () => Navigator.of(context).push(
+              onPressed: () => Navigator.of(ctx).push(
                 MaterialPageRoute<void>(
                   builder: (_) => ScheduleEditorScreen(
                     repository: repo,
@@ -1102,7 +1628,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                 size: 20,
                 color: p.error,
               ),
-              onPressed: () => _showDeleteTemplateDialog(template),
+              onPressed: () => _showDeleteTemplateDialog(ctx, template),
             ),
           ],
         ],
@@ -1121,18 +1647,18 @@ class _SettingsScreenState extends State<SettingsScreen>
     return '${days.length} days/wk';
   }
 
-  void _showDeleteTemplateDialog(RuleTemplate template) {
+  void _showDeleteTemplateDialog(BuildContext ctx, RuleTemplate template) {
     showDialog<void>(
-      context: context,
-      builder: (ctx) => AppConfirmationDialog(
+      context: ctx,
+      builder: (dialogCtx) => AppConfirmationDialog(
         title: 'Delete Saved Rule?',
         message:
             '"${template.name}" will be removed from the Quick Load list. Schedules already applied to apps are not affected.',
         confirmLabel: 'Delete',
         destructive: true,
-        onCancel: () => Navigator.of(ctx).pop(),
+        onCancel: () => Navigator.of(dialogCtx).pop(),
         onConfirm: () async {
-          Navigator.of(ctx).pop();
+          Navigator.of(dialogCtx).pop();
           await widget.repository.deleteRuleTemplate(template.id);
         },
       ),
@@ -1142,7 +1668,7 @@ class _SettingsScreenState extends State<SettingsScreen>
   // ---------------------------------------------------------------------------
   // Section: Rules Backup & Portability
   // ---------------------------------------------------------------------------
-  Widget _buildBackupSection(_SettingsPalette p) {
+  Widget _buildBackupSection(_SettingsPalette p, BuildContext ctx) {
     final dormantCount = widget.repository.dormantVaultApps.length;
     final exportCard = p.isTablet
         ? _buildTabletBackupCard(
@@ -1157,7 +1683,7 @@ class _SettingsScreenState extends State<SettingsScreen>
             link: 'Download schema bundle',
             linkIcon: Icons.download_rounded,
             linkColor: p.primary,
-            onTap: _exportBackup,
+            onTap: () => _exportBackup(ctx),
           )
         : _buildPhoneBackupCard(
             p,
@@ -1178,7 +1704,7 @@ class _SettingsScreenState extends State<SettingsScreen>
               border: p.outlineVariant.withValues(alpha: 0.5),
               dot: p.isDark ? p.primaryContainer : p.primary,
             ),
-            onTap: _exportBackup,
+            onTap: () => _exportBackup(ctx),
           );
     final importCard = p.isTablet
         ? _buildTabletBackupCard(
@@ -1193,7 +1719,7 @@ class _SettingsScreenState extends State<SettingsScreen>
             link: 'Load existing archive',
             linkIcon: Icons.upload_rounded,
             linkColor: p.secondary,
-            onTap: _importBackupFile,
+            onTap: () => _importBackupFile(ctx),
           )
         : _buildPhoneBackupCard(
             p,
@@ -1210,7 +1736,7 @@ class _SettingsScreenState extends State<SettingsScreen>
               border: p.secondary.withValues(alpha: 0.2),
               dot: p.secondary,
             ),
-            onTap: _importBackupFile,
+            onTap: () => _importBackupFile(ctx),
           );
 
     return Column(
@@ -1233,7 +1759,7 @@ class _SettingsScreenState extends State<SettingsScreen>
           child: InkWell(
             key: const ValueKey('settings-dormant-vault'),
             onTap: () =>
-                showDormantVaultSheet(context, repository: widget.repository),
+                showDormantVaultSheet(ctx, repository: widget.repository),
             borderRadius: BorderRadius.circular(16),
             child: Ink(
               padding: EdgeInsets.all(p.isTablet ? 20 : 14),
@@ -1573,7 +2099,7 @@ class _SettingsScreenState extends State<SettingsScreen>
     );
   }
 
-  Widget _buildInsightsSection(_SettingsPalette p) {
+  Widget _buildInsightsSection(_SettingsPalette p, BuildContext ctx) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -1598,7 +2124,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                       title: 'Collect Insights',
                       description: 'Keep on-device app counts. Paused periods are incomplete.',
                       value: _insightsEnabled!,
-                      onChanged: _setInsightsEnabled,
+                      onChanged: (enabled) => _setInsightsEnabled(ctx, enabled),
                     ),
                   ),
                 )
@@ -1611,6 +2137,51 @@ class _SettingsScreenState extends State<SettingsScreen>
                 )
               else
                 Text('Loading Insights settings…', style: _bodyStyle(p)),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildInsightsDataSection(_SettingsPalette p, BuildContext ctx) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _sectionLabel(p, 'Insights Data'),
+        Container(
+          padding: EdgeInsets.all(p.isTablet ? 20 : 16),
+          decoration: _cardDecoration(p),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                crossAxisAlignment: p.isTablet
+                    ? CrossAxisAlignment.start
+                    : CrossAxisAlignment.center,
+                children: [
+                  _iconBox(
+                    Icons.insights_rounded,
+                    bg: p.isTablet ? p.inner : p.lowest,
+                    fg: p.isTablet ? p.textMain : p.primary,
+                    circle: p.isTablet,
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('Weekly Insights Data', style: _titleStyle(p)),
+                        const SizedBox(height: 3),
+                        Text(
+                          'Counts stay on this device for 30 days and are included in backups only if selected. Clearing Activity does not remove them.',
+                          style: _bodyStyle(p),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
               const SizedBox(height: 16),
               _divider(p),
               const SizedBox(height: 8),
@@ -1618,14 +2189,10 @@ class _SettingsScreenState extends State<SettingsScreen>
                 alignment: Alignment.centerLeft,
                 child: TextButton.icon(
                   key: const ValueKey('clear-insights'),
-                  onPressed: _insightsBusy ? null : _clearInsights,
+                  onPressed: _insightsBusy ? null : () => _clearInsights(ctx),
                   icon: const Icon(Icons.delete_outline),
                   label: const Text('Clear Insights data'),
                 ),
-              ),
-              Text(
-                'Counts stay on this device for 30 days and are included in backups only if selected. Clearing Activity does not remove them.',
-                style: _bodyStyle(p),
               ),
             ],
           ),
@@ -1689,13 +2256,13 @@ class _SettingsScreenState extends State<SettingsScreen>
   // ---------------------------------------------------------------------------
   // Section: On-Device Integrity & Storage
   // ---------------------------------------------------------------------------
-  Widget _buildIntegritySection(_SettingsPalette p) {
+  Widget _buildIntegritySection(_SettingsPalette p, BuildContext ctx) {
     final auditLink = Material(
       color: Colors.transparent,
       child: InkWell(
         key: const ValueKey('settings-audit-report'),
         borderRadius: BorderRadius.circular(8),
-        onTap: () => _showPrivacyAuditDialog(context, p.isDark),
+        onTap: () => _showPrivacyAuditDialog(ctx, p.isDark),
         child: Padding(
           padding: const EdgeInsets.symmetric(vertical: 4),
           child: Row(
@@ -1951,14 +2518,20 @@ class _SettingsScreenState extends State<SettingsScreen>
   // ---------------------------------------------------------------------------
   // Section: Danger Zone
   // ---------------------------------------------------------------------------
-  Widget _buildDangerZoneSection(_SettingsPalette p) {
+  Widget _buildDangerZoneSection(
+    _SettingsPalette p,
+    BuildContext ctx, {
+    bool popOnResetSuccess = false,
+  }) {
     final resetButton = Material(
       color: p.lowest,
       borderRadius: BorderRadius.circular(12),
       child: InkWell(
         key: const ValueKey('settings-reset'),
         borderRadius: BorderRadius.circular(12),
-        onTap: _isResetting ? null : () => _showResetDialog(context),
+        onTap: _isResetting
+            ? null
+            : () => _showResetDialog(ctx, popOnSuccess: popOnResetSuccess),
         child: Container(
           padding: EdgeInsets.symmetric(
             horizontal: 16,
@@ -2062,20 +2635,28 @@ class _SettingsScreenState extends State<SettingsScreen>
   // ---------------------------------------------------------------------------
   // Footer: phone version line (tap to check for updates)
   // ---------------------------------------------------------------------------
-  Widget _buildPhoneFooter(_SettingsPalette p) {
+  Widget _buildPhoneFooter(_SettingsPalette p, BuildContext ctx) {
+    final showUpdateStatus =
+        _updates.status == AppUpdateStatus.checking ||
+        _updates.status == AppUpdateStatus.available ||
+        _updates.status == AppUpdateStatus.downloading ||
+        _updates.status == AppUpdateStatus.downloaded ||
+        _updates.status == AppUpdateStatus.installing;
     return Center(
       child: InkWell(
         key: const ValueKey('settings-version-footer'),
         borderRadius: BorderRadius.circular(12),
-        onTap: _isCheckingUpdate ? null : _handleCheckForUpdate,
+        onTap: _isCheckingUpdate ? null : () => _handleCheckForUpdate(ctx),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.center,
+              Wrap(
+                alignment: WrapAlignment.center,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 6,
+                runSpacing: 2,
                 children: [
                   Text(
                     'Notiflow',
@@ -2085,7 +2666,6 @@ class _SettingsScreenState extends State<SettingsScreen>
                       color: p.textMain,
                     ),
                   ),
-                  const SizedBox(width: 6),
                   Text(
                     _versionLabel,
                     style: GoogleFonts.plusJakartaSans(
@@ -2094,15 +2674,13 @@ class _SettingsScreenState extends State<SettingsScreen>
                       color: p.textMuted,
                     ),
                   ),
-                  const SizedBox(width: 4),
                 ],
               ),
-              Text(
-                _updates.status == AppUpdateStatus.unavailable
-                    ? 'Check for updates'
-                    : _updates.actionLabel,
-                style: Theme.of(context).textTheme.labelLarge,
-              ),
+              if (showUpdateStatus)
+                Text(
+                  _updates.actionLabel,
+                  style: Theme.of(ctx).textTheme.labelLarge,
+                ),
               if (_updates.needsStore &&
                   _updates.status == AppUpdateStatus.unavailable)
                 TextButton(
@@ -2130,7 +2708,7 @@ class _SettingsScreenState extends State<SettingsScreen>
   // ---------------------------------------------------------------------------
   // Footer: tablet version card
   // ---------------------------------------------------------------------------
-  Widget _buildVersionCard(_SettingsPalette p) {
+  Widget _buildVersionCard(_SettingsPalette p, BuildContext ctx) {
     Widget action(
       String label,
       IconData icon,
@@ -2222,38 +2800,40 @@ class _SettingsScreenState extends State<SettingsScreen>
                     circle: true,
                   ),
                   const SizedBox(width: 14),
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Notiflow $_versionLabel',
-                        style: GoogleFonts.newsreader(
-                          fontSize: 20,
-                          fontWeight: FontWeight.w600,
-                          color: p.textMain,
+                  Flexible(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Notiflow $_versionLabel',
+                          style: GoogleFonts.newsreader(
+                            fontSize: 20,
+                            fontWeight: FontWeight.w600,
+                            color: p.textMain,
+                          ),
                         ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        'STABLE RELEASE · OFFLINE ENGINE',
-                        style: GoogleFonts.plusJakartaSans(
-                          fontSize: 10.5,
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: 0.8,
-                          color: p.secondary,
+                        const SizedBox(height: 2),
+                        Text(
+                          'STABLE RELEASE · OFFLINE ENGINE',
+                          style: GoogleFonts.plusJakartaSans(
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 0.8,
+                            color: p.secondary,
+                          ),
                         ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        _installedVersion == null
-                            ? _versionError ?? 'Loading build information...'
-                            : 'Build ${_installedVersion!.buildNumber} (Release Channel) · 100% On-Device Protocol · Privacy First',
-                        style: GoogleFonts.plusJakartaSans(
-                          fontSize: 11.5,
-                          color: p.textMuted,
+                        const SizedBox(height: 2),
+                        Text(
+                          _installedVersion == null
+                              ? _versionError ?? 'Loading build information...'
+                              : 'Build ${_installedVersion!.buildNumber} (Release Channel) · 100% On-Device Protocol · Privacy First',
+                          style: GoogleFonts.plusJakartaSans(
+                            fontSize: 11.5,
+                            color: p.textMuted,
+                          ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ],
               ),
@@ -2266,7 +2846,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                         ? 'Check for updates'
                         : _updates.actionLabel,
                     Icons.sync_rounded,
-                    _isCheckingUpdate ? null : _handleCheckForUpdate,
+                    _isCheckingUpdate ? null : () => _handleCheckForUpdate(ctx),
                     filled: true,
                     key: const ValueKey('settings-check-updates'),
                   ),
@@ -2281,7 +2861,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                     'Licenses',
                     Icons.description_outlined,
                     () => showLicensePage(
-                      context: context,
+                      context: ctx,
                       applicationName: 'Notiflow',
                       applicationVersion: _installedVersion == null
                           ? null
@@ -2383,6 +2963,92 @@ class _SettingsScreenState extends State<SettingsScreen>
           ),
         ],
       ),
+    );
+  }
+}
+
+class _SettingsCategoryPage extends StatelessWidget {
+  const _SettingsCategoryPage({
+    required this.title,
+    required this.listenable,
+    required this.bodyBuilder,
+  });
+
+  final String title;
+  final Listenable listenable;
+  final List<Widget> Function(BuildContext context, _SettingsPalette p)
+      bodyBuilder;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: listenable,
+      builder: (pageContext, _) {
+        final isDark = Theme.of(pageContext).brightness == Brightness.dark;
+        final bg = isDark ? AppTheme.darkBackground : AppTheme.lightBackground;
+
+        return LayoutBuilder(
+          builder: (layoutContext, constraints) {
+            final isTablet = constraints.maxWidth >= 600;
+            final p = _SettingsPalette.of(
+              isDark: isDark,
+              isTablet: isTablet,
+            );
+            final topPadding = MediaQuery.of(layoutContext).padding.top;
+
+            return Scaffold(
+              backgroundColor: bg,
+              appBar: PreferredSize(
+                preferredSize: const Size.fromHeight(60),
+                child: Container(
+                  height: 60 + topPadding,
+                  padding: EdgeInsets.only(
+                    top: topPadding,
+                    left: 8,
+                    right: 16,
+                  ),
+                  color: bg,
+                  child: Row(
+                    children: [
+                      IconButton(
+                        key: const ValueKey('settings-subpage-back'),
+                        icon: Icon(
+                          Icons.arrow_back_rounded,
+                          color: p.textMain,
+                        ),
+                        tooltip: 'Back',
+                        onPressed: () => Navigator.of(layoutContext).pop(),
+                      ),
+                      Expanded(
+                        child: Text(
+                          title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: GoogleFonts.newsreader(
+                            fontSize: 22,
+                            fontWeight: FontWeight.w600,
+                            color: p.textMain,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      const StitchThemeSwitch(),
+                    ],
+                  ),
+                ),
+              ),
+              body: HeaderScrollTransition(
+                child: ListView(
+                  padding: isTablet
+                      ? const EdgeInsets.fromLTRB(32, 16, 32, 40)
+                      : const EdgeInsets.fromLTRB(20, 12, 20, 32),
+                  children: bodyBuilder(layoutContext, p),
+                ),
+              ),
+            );
+          },
+        );
+      },
     );
   }
 }

@@ -4,10 +4,22 @@ Apply one or more **saved rules** to many apps in one go, instead of opening eac
 
 ## Entry point
 
-* **Rules tab → floating "Apply rules" button** (`rules-apply-fab`), bottom-right on phone and tablet, with the floating **Add app** button (`rules-add-app-fab`) stacked above it once at least one app is managed.
-  * Shown only on the Rules tab, and hidden while multi-select (long-press delete) is active.
+* **Apps tab → floating "Apply rules" button** (`rules-apply-fab`), bottom-right on phone and tablet, with the floating **Add app** button (`rules-add-app-fab`) stacked above it once at least one app is managed.
+  * Shown only on the Apps tab, and hidden while multi-select (long-press delete) is active.
   * Both buttons shrink to icons while you scroll down the list and expand again when you scroll up. They never scroll away with the list.
-  * The Rules list has extra bottom space so the button never cover the last app card.
+  * The Apps list has extra bottom space so the buttons do not cover the last app card.
+
+### Creating saved rules from Settings
+
+The current checkout also has **Settings → Saved Rules → Add rule**, including
+when no custom rules exist. It opens the existing editor in template-creation
+mode: an empty name, behavior, times and weekdays, with a Save action.
+Saving creates a reusable template without assigning it to an app.
+An empty name or no selected days reports a validation error; duplicate schedules
+offer the existing rule instead. Cancelling or going Back does not create a rule.
+Templates reuse existing storage, backup and Reset All handling; no new store
+was introduced by this entry point. This entry point's new widget test has not
+been rerun as part of this documentation audit.
 
 ## Wizard (`BulkApplyScreen`, `lib/presentation/screens/bulk_apply_screen.dart`)
 

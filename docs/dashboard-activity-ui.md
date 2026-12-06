@@ -1,0 +1,97 @@
+# Dashboard and Activity UI
+
+## Status and scope
+
+Implemented in the current checkout. This document records the Dashboard
+metrics, Apps navigation label, Activity detail layout, and scoped clearing.
+It supplements [Catch-Up Digest](catch-up-digest.md); it does not change
+notification interception policy or retention.
+
+## Dashboard metrics
+
+- **Intercepted** counts recorded silenced notifications; **Permitted** counts
+  recorded allowed notifications, excluding History-source entries.
+- Counts come from the same native Activity log as the corresponding filters,
+  not the number of managed apps or their current schedule decisions.
+- The caption is **Recorded activity · last 30 days**. Deleted details no longer
+  contribute; Insights aggregates are independent and may differ.
+- Tapping Intercepted opens Activity with **Silenced** selected; tapping
+  Permitted selects **Allowed** in the existing navigation shell. The filter
+  strip scrolls to bring those selections into view.
+- Counts refresh on native activity updates, foreground resume and Dashboard
+  reselection. Loading displays a dash; failure displays
+  **Recorded activity unavailable**, logs the error and does not invent zeroes.
+- Phone counts retain the 26 dp Newsreader style. Numbers and item labels share
+  an alphabetic baseline when on one line; narrow layouts can wrap without
+  shrinking the typography. Both phone cards have equal height.
+- MUTED and ALERTS badges were removed from Dashboard metrics. Intercepted uses
+  a light orange tint from the primary palette; Permitted uses the green
+  permitted surface. Dark mode uses restrained primary/secondary tints.
+  Tablet cards retain their icons, larger counts and accent strips.
+
+## Navigation and details
+
+Phone and tablet navigation is **Dashboard | Apps | Activity | Settings**.
+The Apps page header is **Apps**; its managed-app section retains
+**MANAGED APPS**. Add Apps opens separately from Apps.
+
+Activity details use the shared sheet height limit, app display names and
+42 dp icons, not package identifiers. Single-message content scrolls within
+the bounded sheet rather than expanding beyond the available screen.
+
+## Scoped Clear Log
+
+Clear Log captures the active filter when opening its selection sheet.
+Only apps with entries in that scope appear. App rows use display names,
+icons or fallback icons, and the **APPS TO CLEAR** heading.
+
+| Scope | Effect |
+| --- | --- |
+| All | Delete notification details and related Digest entries |
+| Digest | Remove Digest membership; keep underlying Activity records |
+| History | Delete History-source records and their related Digest entries |
+| Silenced | Delete silenced records and related Digest entries |
+| Allowed | Delete allowed non-History records |
+
+Deleting a record also removes it from other filters where that same record
+appeared; these are overlapping views, not independent copies. Insights counts
+remain. Recording configuration and schedules are unchanged.
+
+The separate **Clear All** action sits above app selection and requires
+confirmation for the captured scope. Cancel returns to the sheet without
+clearing and preserves selections. **Clear selected** acts only on selected
+apps in that scope. Empty scopes report that they are already empty.
+This is not Reset All.
+
+## Quick Mute presentation
+
+Dashboard presets are 15m, 30m and 1h. During an active global mute they are
+replaced by a green status panel with **All apps muted**, an ACTIVE badge,
+remaining time, end time and a remaining-duration progress indicator.
+**+15m** extends the existing mute; **End now** ends it. Buttons stack on
+narrow layouts or with large text. Existing global-mute behavior and call
+limitations remain unchanged.
+
+## Implementation and verification
+
+Relevant files:
+
+- `lib/presentation/screens/dashboard_screen.dart`
+- `lib/presentation/screens/main_navigation_shell.dart`
+- `lib/presentation/screens/activity_screen.dart`
+- `lib/presentation/widgets/quick_mute_card.dart`
+- `lib/domain/engine/activity_grouping.dart`
+- `lib/platform/android_notification_platform.dart`
+- `android/app/src/main/kotlin/com/notificationhandler/notification_handler/NotiflowDatabase.kt`
+
+Targeted widget checks passed for Dashboard filter navigation, live count
+updates, unavailable counts, large counts, equal phone card heights, baseline
+alignment, and light/dark phone/tablet text contrast. Debug builds were
+installed and launched on the connected Android phone without clearing data.
+Installation is not proof of every visual or notification-policy scenario.
+
+Scoped deletion has widget and native instrumentation coverage in the
+repository; this documentation update did not rerun those suites. Further
+device checks should cover cancellation, overlapping History/Silenced records,
+Digest-only removal, newly arriving notifications while a clear sheet is open,
+TalkBack and extreme text scaling.
