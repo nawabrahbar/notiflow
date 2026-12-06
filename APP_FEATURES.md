@@ -8,6 +8,54 @@
 
 ---
 
+## Documentation index
+
+This is the main documentation entry point. Detailed feature behavior,
+implementation status and known verification gaps are recorded in the linked
+documents. Older overview sections below may retain historical terminology;
+the current navigation and metric UI are described in
+[Dashboard and Activity UI](docs/dashboard-activity-ui.md).
+
+### Features and user flows
+
+- [Dashboard and Activity UI](docs/dashboard-activity-ui.md)
+- [Settings layout](docs/settings-layout.md)
+- [Catch-Up Digest](docs/catch-up-digest.md)
+- [History-only notification tracking](docs/history-only.md)
+- [Weekly focus insights](docs/weekly-focus-insights.md)
+- [Apply rules and saved-rule creation](docs/apply-rules.md)
+- [Selective backup and restore](docs/selective-backup.md)
+- [Installed-apps cache](docs/installed-apps-cache.md)
+- [App updates](docs/app-updates.md)
+- [App rating prompt](docs/app-rating.md)
+- [What's New](docs/whats-new.md)
+- [Call-control removal](docs/call-control-removal-plan.md)
+
+### Architecture, privacy and platform support
+
+- [Architecture](docs/architecture.md)
+- [Architecture decision](docs/architecture-decision.md)
+- [Android notification flow](docs/android-notification-flow.md)
+- [Feasibility report](docs/feasibility-report.md)
+- [iOS platform limitations](docs/ios-platform-limitations.md)
+- [Privacy](docs/privacy.md)
+
+### Protocols and verification
+
+- [Documentation protocol](docs/documentation-protocol.md)
+- [Bottom-sheet protocol](docs/bottom-sheet-protocol.md)
+- [Dialog design protocol](docs/dialog-design-protocol.md)
+- [Reset All protocol](docs/reset-all-protocol.md)
+- [Test protocol](docs/test-protocol.md)
+- [Testing](docs/testing.md)
+
+### UI design references
+
+- [Phone light-mode colors](docs/design-reference/phone/light_mode/ligh_colors.md)
+- [Phone dark-mode colors](docs/design-reference/phone/dark_mode/dark_colors.md)
+
+---
+
 ## 1. Executive Overview & Core Philosophy
 
 **Installed app version:** Settings reads Android package metadata through `getAppVersion`; the phone footer, tablet version/build card and Licenses use that same result. Update `version` in `pubspec.yaml` for releases; Flutter's `--build-name` / `--build-number` overrides are also reflected automatically. While loading, Settings shows a loading label; metadata failures are logged and show **Version unavailable**, never a stale hardcoded version.
@@ -39,7 +87,7 @@ Notiflow consists of **11 dedicated screens/pages** structured across a startup 
 | **8** | **App Details Screen** (`AppDetailsScreen`) | Sub-Screen | App master toggle, quick mute pills, schedule list |
 | **9** | **Schedule Rule Editor** (`ScheduleEditorScreen`) | Sub-Screen | BLOCK vs ALLOW modes, time pickers with overnight math, 7-day selector pills |
 | **10** | **Activity / History Screen** (`ActivityScreen`) | Tab 3 | Chronological 30-day triage feed with All / Digest / History / Silenced / Allowed filters |
-| **11** | **Settings Screen** (`SettingsScreen`) | Tab 4 | Engine health, battery guides, storage badges, Saved Rules (fixed *Focus Hours* default; other saved rules can be fully edited in *Edit Saved Rule* or deleted), export/import backups, reset |
+| **11** | **Settings Screen** (`SettingsScreen`) | Tab 4 | Categorized Hub (`< 900 dp`) / Split View (`>= 900 dp`): Focus Shield, Saved Rules, Notifications & Behavior, Backup & Data, Privacy & Security, About & Updates |
 
 ### Key Interactive Modals
 * **Android 13+ Restricted Settings Sheet (`RestrictedSettingsSheet`)**: 2-step guide modal for sideloaded APK unlocking.
@@ -110,9 +158,8 @@ flowchart TD
    - Incoming notifications arriving during the scheduled window are silenced by the native engine.
    - User checks the **Activity** tab to inspect intercepted and permitted alerts.
 4. **Backup & Portability Flow**:
-   - User opens **Settings**, scrolls to **Rules Backup & Portability**, and taps **Export .notiflow File**.
-   - The app generates a structured backup file containing all app configs and rules, opening the Android share sheet to save to Downloads, Google Drive, or messaging apps.
-   - On a new device or fresh install, the user taps **Import** in Settings, picks a `.notiflow` file in the system file picker, and the configuration is restored in place. An **Import complete** bottom sheet then shows what was imported, what is waiting for install, what was skipped and which saved rules came with it.
+   - User opens **Settings → Backup & Data**, chooses **Export Rules** (**Export Rules Backup** on tablet), selects any optional sections (Settings, Insights, Activity categories), and saves the `.notiflow` file via the system save picker.
+   - On a new device or fresh install, the user opens **Settings → Backup & Data → Import Rules** (**Import Rules Backup** on tablet) (or onboarding's Import Rules screen), picks a `.notiflow` file in the system file picker, confirms the sections and apps to restore, and reviews the **Import complete** bottom sheet showing what was imported, what is waiting for install, what was skipped and which saved rules came with it.
 
 ---
 
@@ -332,27 +379,26 @@ flowchart TD
 
 ### Page 11: Settings Screen (`SettingsScreen`)
 
-* **Purpose**: Central controls for engine health, privacy metrics, rule backup/restore, triage preferences, and data reset.
-* **Visual & Functional Elements**:
-  * **ENGINE & BACKGROUND SERVICES**:
-    - **Focus Shield Card**: Live permission status with a direct `"Manage Access"` button. When active it reads *"Filtering your notifications. You can turn this off anytime from Manage Access."*; when paused, *"Notification access is off. Grant access to start filtering."*
-    - **Battery Optimization Card**: Battery status indicator with a guide for whitelisting Notiflow against OS killers.
-  * **ON-DEVICE INTEGRITY & STORAGE**:
-    - **Encrypted Local Storage Card**: Explains that all rules are stored strictly on-device, with a `24 KB` database badge aligned within card boundaries. Titled *"Encrypted Locally"* on phone (so it fits beside the AES-256 badge) and *"Encrypted Local Storage"* on tablet.
-    - **Zero Telemetry Guarantee Card**: Highlights complete network isolation, zero analytics SDKs, and zero external tracking. No badge; the line reads *"No internet needed. Your data stays on this phone."* ("this device" on tablet).
-    - **Privacy Audit Action**: Top app bar button opening the complete privacy audit sheet.
-  * **RULES BACKUP & PORTABILITY (.notiflow file)**:
-    - **Export Rules Backup**: One-tap action to serialize all rules into a `.notiflow` JSON file and launch the Android share sheet.
-    - **Import Rules Backup**: Opens the system file picker directly and restores the selected `.notiflow` backup, then shows the **Import complete** summary sheet (see Page 4).
-    - **Dormant Vault**: Full-width card below Export/Import (phone and tablet), always shown with an *"N APPS"* count. Tapping it opens a **Dormant Vault** bottom sheet listing every app whose rules are parked because it isn't installed (name, icon or initial, *"N rules saved"*). Each app has a **×** that asks *"Remove <app>?"*; **Remove** deletes the app and its saved rules (toast confirms) and the count updates live. With zero apps the card reads *"0 APPS · No uninstalled apps…"* and the sheet shows *"0 apps · no uninstalled apps"* and *"No uninstalled apps in the vault"*.
-  * **TRIAGE & AUTOMATION PREFERENCES**:
-    - **Silence ongoing notifications**: Toggle to filter persistent background notifications.
-    - **Silence summary notifications**: Toggle to handle grouped notification bundles.
-  * **CATCH-UP DIGEST** (Android only):
-    - **Notify When Quiet Hours End**: Toggle (default on) for the single "quiet hours ended" notification. Shows `ALLOWED` or `NEEDS PERMISSION`; **Allow Notiflow Notifications** re-asks or opens Android's notification settings.
-  * **DANGER ZONE**:
-    - **Reset All Rules & Logs**: Red warning button opening a confirmation dialog. Clearing all rules resets the local database and empties the native daemon cache.
-    - **Version Information**: Displays `Notiflow v1.4.0 (Build 4)`.
+* **Purpose**: Categorized central controls for Notification Access (Focus Shield), Saved Rules, notification & triage behavior, selective `.notiflow` backups, Dormant Vault, on-device privacy & audit, What's new, Rate Notiflow, updates, licenses, and Reset All. Full layout and responsive spec: [`docs/settings-layout.md`](docs/settings-layout.md).
+* **Responsive Navigation**:
+  * **Phone & Portrait Tablet (`< 900 dp`) — Root Hub → Sub-Pages**: Shows the conditional `AppUpdateNotice`, the **Focus Shield** status card (`Manage Notification Access`), a grouped card of five categories (each pushing a sub-page with a borderless header, Back button, category title, and `StitchThemeSwitch`), and the tappable **Notiflow** version footer (`100% On-Device · Zero Telemetry · Offline Engine`).
+  * **Wide Tablet (`>= 900 dp`) — Master-Detail Split View**: `340 dp` left master pane with `AppUpdateNotice`, a compact **Focus Shield** card (`ENGINE & BACKGROUND SERVICES`), and the five-category selector; `Expanded` right detail pane displaying the selected category's sections.
+* **Five Settings Categories**:
+  1. **Saved Rules**: Fixed *Focus Hours* default rule (`DEFAULT`), custom saved rule templates (Edit / Delete), and **Add rule**.
+  2. **Notifications & Behavior** (shows an error-colored attention dot when Catch-up Digest is enabled without notification permission):
+     - **Triage & Automation Preferences**: **Keep Unmanaged Apps Untouched** and **24-Hour Time Format** toggles.
+     - **Catch-up Digest**: **Notify When Quiet Hours End** toggle (`ALLOWED` or `NEEDS PERMISSION` pill, plus **Allow Notiflow Notifications** when needed).
+     - **Weekly Insights**: **Collect Insights** toggle.
+  3. **Backup & Data**:
+     - **Rules Backup & Portability**: **Export Rules** / **Export Rules Backup** (opens selective export sheet before the system save picker), **Import Rules** / **Import Rules Backup** (opens system file picker and selective restore flow, then **Import complete** summary sheet), and **Dormant Vault** (`N APPS` / `N APP` pill opening the vaulted uninstalled-apps sheet).
+     - **Insights Data**: **Weekly Insights Data** card and **Clear Insights data** action (clears 30-day aggregate counts while keeping Activity and settings).
+     - **Danger Zone**: **Reset All** button opening a confirmation dialog to clear local apps, schedules, saved rules, overrides, Activity, Digest, and Insights while restoring default settings.
+  4. **Privacy & Security**:
+     - **On-Device Integrity & Storage**: **Encrypted Locally** (phone) / **Encrypted Local Storage** (tablet) with `AES-256` badge, **Zero Telemetry Guarantee** (*"No internet needed. Your data stays on this phone."* / *"this device"*), and **View Security & Privacy Audit Report** modal sheet.
+  5. **About & Updates**:
+     - **What's new** (opens the interactive What's New sheet) and **Rate Notiflow** (opens Google Play via native intent).
+     - On phone (`< 600 dp`): **Open-source Licenses** entry; version checks use the Root Hub footer (`Notiflow vX.Y.Z`, showing status text only while checking/downloading/installing).
+     - On tablet (`>= 600 dp`): **Diagnostics & System Metrics** plus the **Notiflow** version card with **Check for updates** (or active update action), conditional **Open Google Play**, and **Licenses**.
 
 ---
 

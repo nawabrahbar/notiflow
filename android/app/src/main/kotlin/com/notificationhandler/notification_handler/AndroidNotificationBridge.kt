@@ -593,12 +593,19 @@ class AndroidNotificationBridge(
             "getInsights", "setInsightsEnabled", "clearInsights", "deleteActivityForApps", "deleteAllActivityDetails" -> {
                 val enabled = call.argument<Boolean>("enabled")
                 val packages = call.argument<List<String>>("packages")
+                val scope = call.argument<String>("scope") ?: "all"
                 if (call.method == "setInsightsEnabled" && enabled == null) {
                     result.error("INVALID_ARGUMENT", "An Insights collection state is required", null)
                     return
                 }
                 if (call.method == "deleteActivityForApps" && (packages.isNullOrEmpty() || packages.any { it.isBlank() })) {
                     result.error("INVALID_ARGUMENT", "Select at least one app", null)
+                    return
+                }
+                if ((call.method == "deleteActivityForApps" || call.method == "deleteAllActivityDetails") &&
+                    scope !in NotiflowDatabase.ACTIVITY_CLEAR_SCOPES
+                ) {
+                    result.error("INVALID_ARGUMENT", "Unsupported activity clear scope", null)
                     return
                 }
                 dbExecutor.execute {
@@ -609,12 +616,12 @@ class AndroidNotificationBridge(
                             "setInsightsEnabled" -> { db.setInsightsEnabled(enabled!!); null }
                             "clearInsights" -> { db.clearInsights(); null }
                             "deleteAllActivityDetails" -> {
-                                db.deleteAllActivityDetails()
+                                db.deleteAllActivityDetails(scope)
                                 DigestNotifier.onReviewed(context)
                                 null
                             }
                             else -> {
-                                db.deleteActivityForApps(packages!!)
+                                db.deleteActivityForApps(packages!!, scope)
                                 DigestNotifier.onReviewed(context)
                                 null
                             }

@@ -142,6 +142,8 @@ For each new or revised sheet, verify the cases relevant to its behavior:
   the icon-led, themed selection-sheet structure and describes the data it
   removes. This alignment does not imply that every other app sheet has been
   migrated.
+  Current filter-scoped clearing, confirmation, and single-message detail
+  behavior are documented in [Dashboard and Activity UI](dashboard-activity-ui.md).
 
 This protocol describes presentation and interaction expectations; it does
 not change backup semantics, data retention, or which actions require user

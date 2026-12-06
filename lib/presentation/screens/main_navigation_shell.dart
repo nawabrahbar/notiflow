@@ -4,10 +4,12 @@ import 'package:flutter_svg/flutter_svg.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import '../../data/repositories/schedule_repository.dart';
+import '../../data/services/app_rating_controller.dart';
 import '../../data/services/installed_apps_cache.dart';
 import '../../data/services/app_update_controller.dart';
 import '../theme/app_theme.dart';
 import '../widgets/app_toast.dart';
+import '../widgets/rate_app_dialog.dart';
 import '../widgets/stitch_header.dart';
 import '../widgets/whats_new_sheet.dart';
 import '../widgets/app_update_notice.dart';
@@ -16,6 +18,7 @@ import 'add_apps_screen.dart';
 import 'dashboard_screen.dart';
 import 'settings_screen.dart';
 import '../../platform/android_notification_platform.dart';
+import '../../platform/platform_factory.dart';
 
 /// Main navigation shell housing responsive navigation:
 /// - Tablet (>= 600dp): Left persistent Navigation Rail (w-22 / 88dp)
@@ -32,6 +35,7 @@ class MainNavigationShell extends StatefulWidget {
   final int initialIndex;
   final bool showRestorationBanner;
   final WhatsNewDestination? initialWhatsNewDestination;
+  final AppRatingController? ratingController;
 
   const MainNavigationShell({
     super.key,
@@ -39,6 +43,7 @@ class MainNavigationShell extends StatefulWidget {
     this.initialIndex = dashboardTab,
     this.showRestorationBanner = false,
     this.initialWhatsNewDestination,
+    this.ratingController,
   });
 
   static MainNavigationShellState? of(BuildContext context) =>
@@ -52,9 +57,11 @@ class MainNavigationShellState extends State<MainNavigationShell>
     with WidgetsBindingObserver {
   late int _currentIndex;
   static bool _showingWhatsNew = false;
+  static bool _showingRateDialog = false;
   bool _startupReady = false;
   bool _updatesReady = false;
   final AppUpdateController _updates = AppUpdateController();
+  late final AppRatingController _rating;
   final GlobalKey<ActivityScreenState> _activityKey =
       GlobalKey<ActivityScreenState>();
   final GlobalKey<DashboardScreenState> _dashboardKey =
@@ -64,6 +71,7 @@ class MainNavigationShellState extends State<MainNavigationShell>
   void initState() {
     super.initState();
     _currentIndex = widget.initialIndex;
+    _rating = widget.ratingController ?? AppRatingController();
     AndroidNotificationPlatform.addOpenDigestListener(_onOpenDigest);
     WidgetsBinding.instance.addObserver(this);
     widget.repository.addListener(_checkManagedAppsInstalled);
@@ -117,6 +125,67 @@ class MainNavigationShellState extends State<MainNavigationShell>
     if (!mounted) return;
     setState(() => _updatesReady = true);
     await _checkUpdates();
+    if (!mounted) return;
+    await _rating.recordActiveSession();
+    if (!mounted) return;
+    await _maybeShowRatePrompt();
+  }
+
+  bool _canShowDashboardPrompt() {
+    if (!_startupReady ||
+        !mounted ||
+        _showingWhatsNew ||
+        _showingRateDialog ||
+        _currentIndex != MainNavigationShell.dashboardTab ||
+        ModalRoute.of(context)?.isCurrent != true ||
+        _updates.showNotice) {
+      return false;
+    }
+    final lifecycle = WidgetsBinding.instance.lifecycleState;
+    return lifecycle == null || lifecycle == AppLifecycleState.resumed;
+  }
+
+  Future<void> _maybeShowRatePrompt() async {
+    if (!_canShowDashboardPrompt()) return;
+    final hasAccess = await PlatformFactory.createPlatformService()
+        .isNotificationAccessGranted();
+    final engaged =
+        widget.repository.schedules.isNotEmpty ||
+        widget.repository.managedApps.isNotEmpty;
+    if (!await _rating.shouldPrompt(
+      hasNotificationAccess: hasAccess,
+      hasActiveEngagement: engaged,
+    )) {
+      return;
+    }
+    if (!_canShowDashboardPrompt()) return;
+    _showingRateDialog = true;
+    try {
+      await _rating.markPromptShown();
+      if (!mounted) return;
+      final choice = await showRateAppDialog(context);
+      if (!mounted) return;
+      if (choice == RateAppChoice.rate) {
+        try {
+          await _rating.openStoreForRating();
+        } on Exception catch (error) {
+          debugPrint('Could not open Google Play: $error');
+          if (mounted) {
+            AppToast.show(
+              context,
+              message: 'Could not open Google Play.',
+              type: AppToastType.warning,
+            );
+          }
+        }
+      } else if (choice == RateAppChoice.never) {
+        await _rating.markRatedOrOptedOut();
+      }
+    } on Exception catch (error) {
+      debugPrint('Could not show rating prompt: $error');
+    } finally {
+      _showingRateDialog = false;
+    }
   }
 
   Future<void> _resumeUpdates() async {
@@ -240,7 +309,7 @@ class MainNavigationShellState extends State<MainNavigationShell>
       case MainNavigationShell.dashboardTab:
         return 'Notiflow';
       case MainNavigationShell.rulesTab:
-        return 'Managed Apps';
+        return 'Apps';
       case MainNavigationShell.activityTab:
         return 'Activity Log';
       case MainNavigationShell.settingsTab:
@@ -289,6 +358,7 @@ class MainNavigationShellState extends State<MainNavigationShell>
             repository: widget.repository,
             onWhatsNewDestination: openWhatsNewDestination,
             updateController: _updates,
+            ratingController: _rating,
           ),
         ];
 

@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import '../../data/repositories/schedule_repository.dart';
@@ -36,8 +37,13 @@ class _QuickMuteAllCardState extends State<QuickMuteAllCard> {
   @override
   void initState() {
     super.initState();
-    _ticker = Timer.periodic(const Duration(seconds: 15), (_) {
-      if (mounted && _activeMute != null) setState(() {});
+    _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
+      final mute = _activeMute;
+      if (!mounted || mute == null) return;
+      final remainingSecs = mute.endDateTime.difference(DateTime.now()).inSeconds;
+      if (remainingSecs <= 60 || DateTime.now().second % 15 == 0) {
+        setState(() {});
+      }
     });
   }
 
@@ -48,10 +54,12 @@ class _QuickMuteAllCardState extends State<QuickMuteAllCard> {
   }
 
   TemporaryOverride? get _activeMute => widget.repository.overrides
-      .where((o) =>
-          o.appId == QuickMuteAllCard.overrideKey &&
-          o.mode == OverrideMode.block &&
-          o.isActive)
+      .where(
+        (o) =>
+            o.appId == QuickMuteAllCard.overrideKey &&
+            o.mode == OverrideMode.block &&
+            o.isActive,
+      )
       .firstOrNull;
 
   static String _presetLabel(Duration d) =>
@@ -59,12 +67,23 @@ class _QuickMuteAllCardState extends State<QuickMuteAllCard> {
 
   static String _remainingLabel(DateTime end) {
     final secs = end.difference(DateTime.now()).inSeconds;
-    if (secs < 60) return 'Less than a minute left';
+    if (secs <= 0) return 'Ending now';
+    if (secs < 60) return '${secs}s left';
     final mins = (secs / 60).ceil();
     if (mins < 60) return '$mins min left';
     final h = mins ~/ 60;
     final m = mins % 60;
     return m == 0 ? '${h}h left' : '${h}h ${m}m left';
+  }
+
+  static double _remainingProgress(TemporaryOverride mute) {
+    final totalMs = mute.endDateTime
+        .difference(mute.startDateTime)
+        .inMilliseconds;
+    final remainingMs = mute.endDateTime
+        .difference(DateTime.now())
+        .inMilliseconds;
+    return totalMs > 0 ? (remainingMs / totalMs).clamp(0.0, 1.0) : 0.0;
   }
 
   static String _clock(BuildContext context, DateTime t) =>
@@ -82,9 +101,9 @@ class _QuickMuteAllCardState extends State<QuickMuteAllCard> {
   }
 
   Widget _buildContent(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final labelColor =
-        isDark ? AppTheme.darkOnSurfaceVariant : AppTheme.lightOnSurfaceVariant;
+    final labelColor = colors.onSurfaceVariant;
     final mute = _activeMute;
 
     return Column(
@@ -113,103 +132,267 @@ class _QuickMuteAllCardState extends State<QuickMuteAllCard> {
         AnimatedSwitcher(
           duration: const Duration(milliseconds: 220),
           child: mute == null
-              ? _buildPresets(isDark)
+              ? _buildPresets(context, isDark)
               : _buildActive(context, isDark, mute),
         ),
       ],
     );
   }
 
-  Widget _buildPresets(bool isDark) {
+  Widget _buildPresets(BuildContext context, bool isDark) {
     final children = <Widget>[];
     for (final d in QuickMuteAllCard.presets) {
       if (children.isNotEmpty) children.add(const SizedBox(width: 8));
-      children.add(Expanded(
-        child: _pill(
-          isDark: isDark,
-          key: Key('quick_mute_all_${d.inMinutes}'),
-          icon: Icons.notifications_paused_outlined,
-          label: _presetLabel(d),
-          onTap: () => widget.repository.setTemporaryMute(
-            appId: QuickMuteAllCard.overrideKey,
-            duration: d,
+      children.add(
+        Expanded(
+          child: _pill(
+            context: context,
+            isDark: isDark,
+            key: Key('quick_mute_all_${d.inMinutes}'),
+            icon: Icons.notifications_paused_outlined,
+            label: _presetLabel(d),
+            onTap: () {
+              HapticFeedback.selectionClick();
+              widget.repository.setTemporaryMute(
+                appId: QuickMuteAllCard.overrideKey,
+                duration: d,
+              );
+            },
           ),
         ),
-      ));
+      );
     }
     return Row(key: const ValueKey('presets'), children: children);
   }
 
-  Widget _buildActive(BuildContext context, bool isDark, TemporaryOverride mute) {
-    final bg = isDark ? const Color(0xFF2E3B32) : AppTheme.lightSecondaryContainer;
-    final fg = isDark ? const Color(0xFFC5D4BA) : AppTheme.lightOnSecondaryContainer;
-    final strong = isDark ? AppTheme.darkOnSurface : AppTheme.lightOnSurface;
-    final accent = isDark ? AppTheme.darkPrimaryContainer : AppTheme.lightPrimary;
+  Widget _buildActive(
+    BuildContext context,
+    bool isDark,
+    TemporaryOverride mute,
+  ) {
+    final colors = Theme.of(context).colorScheme;
+    final badgeBg =
+        (isDark
+                ? AppTheme.darkSurfaceContainerHigh
+                : AppTheme.lightSurfaceContainerLowest)
+            .withValues(alpha: isDark ? 0.65 : 0.75);
+    final extendBg = isDark
+        ? AppTheme.darkSurfaceContainerLow
+        : AppTheme.lightSurfaceContainerLowest;
+    final errorBg = isDark
+        ? AppTheme.darkErrorContainer
+        : AppTheme.lightErrorContainer;
+    final errorFg = isDark
+        ? AppTheme.darkOnErrorContainer
+        : AppTheme.lightOnErrorContainer;
+    final remainingText =
+        '${_remainingLabel(mute.endDateTime)} · until ${_clock(context, mute.endDateTime)}';
 
     return Container(
       key: const ValueKey('active'),
-      padding: const EdgeInsets.fromLTRB(14, 12, 8, 12),
+      padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: bg,
-        borderRadius: BorderRadius.circular(12),
-        border: isDark ? Border.all(color: const Color(0xFF3A4B3F)) : null,
+        color: colors.secondaryContainer,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: colors.outlineVariant.withValues(alpha: isDark ? 0.35 : 0.45),
+        ),
       ),
-      child: Row(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(Icons.notifications_paused_rounded, size: 22, color: accent),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'All apps muted',
+          Row(
+            children: [
+              Container(
+                width: 36,
+                height: 36,
+                decoration: BoxDecoration(
+                  color: colors.primary.withValues(alpha: isDark ? 0.16 : 0.12),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Icon(
+                  Icons.notifications_paused_rounded,
+                  size: 20,
+                  color: colors.primary,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'All apps muted',
+                      style: GoogleFonts.plusJakartaSans(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                        color: colors.onSurface,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    AnimatedSwitcher(
+                      duration: const Duration(milliseconds: 180),
+                      child: Align(
+                        key: ValueKey(remainingText),
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          remainingText,
+                          key: const Key('quick_mute_all_remaining'),
+                          style: GoogleFonts.plusJakartaSans(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w500,
+                            color: colors.onSecondaryContainer,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                decoration: BoxDecoration(
+                  color: badgeBg,
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      width: 6,
+                      height: 6,
+                      decoration: BoxDecoration(
+                        color: colors.primary,
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                    const SizedBox(width: 5),
+                    Text(
+                      'ACTIVE',
+                      style: GoogleFonts.plusJakartaSans(
+                        fontSize: 10,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 0.6,
+                        color: colors.primary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(999),
+            child: LinearProgressIndicator(
+              key: const Key('quick_mute_all_progress'),
+              value: _remainingProgress(mute),
+              minHeight: 4,
+              backgroundColor: colors.onSecondaryContainer.withValues(
+                alpha: isDark ? 0.18 : 0.15,
+              ),
+              valueColor: AlwaysStoppedAnimation<Color>(colors.primary),
+            ),
+          ),
+          const SizedBox(height: 12),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final textScale = MediaQuery.textScalerOf(context).scale(1);
+              final stackButtons =
+                  constraints.maxWidth < 240 || textScale > 1.35;
+              final extendButton = OutlinedButton.icon(
+                key: const Key('quick_mute_all_extend'),
+                onPressed: () {
+                  HapticFeedback.selectionClick();
+                  widget.repository.extendTemporaryMute(
+                    appId: QuickMuteAllCard.overrideKey,
+                    extra: QuickMuteAllCard.extendStep,
+                  );
+                },
+                style: OutlinedButton.styleFrom(
+                  backgroundColor: extendBg,
+                  foregroundColor: colors.primary,
+                  side: BorderSide(
+                    color: colors.primary.withValues(
+                      alpha: isDark ? 0.45 : 0.35,
+                    ),
+                  ),
+                  minimumSize: const Size(0, 42),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 10,
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                ),
+                icon: const Icon(Icons.more_time_rounded, size: 18),
+                label: Text(
+                  '+${_presetLabel(QuickMuteAllCard.extendStep)}',
                   style: GoogleFonts.plusJakartaSans(
-                    fontSize: 13.5,
+                    fontSize: 13,
                     fontWeight: FontWeight.w700,
-                    color: strong,
                   ),
                 ),
-                const SizedBox(height: 2),
-                Text(
-                  '${_remainingLabel(mute.endDateTime)} · until ${_clock(context, mute.endDateTime)}',
-                  key: const Key('quick_mute_all_remaining'),
+              );
+              final endButton = FilledButton.icon(
+                key: const Key('quick_mute_all_end'),
+                onPressed: () {
+                  HapticFeedback.selectionClick();
+                  widget.repository.clearOverride(
+                    QuickMuteAllCard.overrideKey,
+                  );
+                },
+                style: FilledButton.styleFrom(
+                  backgroundColor: errorBg,
+                  foregroundColor: errorFg,
+                  elevation: 0,
+                  side: BorderSide(
+                    color: colors.error.withValues(alpha: isDark ? 0.4 : 0.25),
+                  ),
+                  minimumSize: const Size(0, 42),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 10,
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                ),
+                icon: Icon(
+                  Icons.stop_circle_outlined,
+                  size: 18,
+                  color: colors.error,
+                ),
+                label: Text(
+                  'End now',
                   style: GoogleFonts.plusJakartaSans(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w500,
-                    color: fg,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
                   ),
                 ),
-              ],
-            ),
-          ),
-          TextButton(
-            key: const Key('quick_mute_all_extend'),
-            onPressed: () => widget.repository.extendTemporaryMute(
-              appId: QuickMuteAllCard.overrideKey,
-              extra: QuickMuteAllCard.extendStep,
-            ),
-            style: TextButton.styleFrom(
-              foregroundColor: accent,
-              padding: const EdgeInsets.symmetric(horizontal: 8),
-              minimumSize: const Size(0, 36),
-            ),
-            child: Text('+${_presetLabel(QuickMuteAllCard.extendStep)}',
-                style: GoogleFonts.plusJakartaSans(
-                    fontSize: 13, fontWeight: FontWeight.w700)),
-          ),
-          TextButton(
-            key: const Key('quick_mute_all_end'),
-            onPressed: () =>
-                widget.repository.clearOverride(QuickMuteAllCard.overrideKey),
-            style: TextButton.styleFrom(
-              foregroundColor: strong,
-              padding: const EdgeInsets.symmetric(horizontal: 8),
-              minimumSize: const Size(0, 36),
-            ),
-            child: Text('End now',
-                style: GoogleFonts.plusJakartaSans(
-                    fontSize: 13, fontWeight: FontWeight.w700)),
+              );
+
+              if (stackButtons) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    extendButton,
+                    const SizedBox(height: 8),
+                    endButton,
+                  ],
+                );
+              }
+              return Row(
+                children: [
+                  Expanded(child: extendButton),
+                  const SizedBox(width: 10),
+                  Expanded(child: endButton),
+                ],
+              );
+            },
           ),
         ],
       ),
@@ -217,31 +400,37 @@ class _QuickMuteAllCardState extends State<QuickMuteAllCard> {
   }
 
   Widget _pill({
+    required BuildContext context,
     required bool isDark,
     required Key key,
     required IconData icon,
     required String label,
     required VoidCallback onTap,
   }) {
-    final bg = isDark ? const Color(0xFF1A211D) : AppTheme.lightSurfaceContainer;
-    final fg = isDark ? const Color(0xFF9AA79B) : AppTheme.lightOnSurfaceVariant;
+    final colors = Theme.of(context).colorScheme;
+    final bg = isDark
+        ? AppTheme.darkSurfaceContainer
+        : AppTheme.lightSurfaceContainer;
+    final fg = colors.onSurfaceVariant;
     return Material(
       key: key,
       color: bg,
       elevation: 1,
-      shadowColor: Colors.black.withValues(alpha: 0.15),
+      shadowColor: colors.shadow.withValues(alpha: 0.12),
       borderRadius: BorderRadius.circular(8),
       child: InkWell(
         onTap: onTap,
         borderRadius: BorderRadius.circular(8),
         child: Container(
           padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 4),
-          decoration: isDark
-              ? BoxDecoration(
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: const Color(0xFF2A362F)),
-                )
-              : null,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(
+              color: colors.outlineVariant.withValues(
+                alpha: isDark ? 0.35 : 0.3,
+              ),
+            ),
+          ),
           child: Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [

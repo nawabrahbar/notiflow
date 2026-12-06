@@ -2,12 +2,12 @@
 
 ## Requirement
 
-Settings > Reset All must erase all locally stored user data and restore app
+Settings → Backup & Data → Reset All must erase all locally stored user data and restore app
 settings to their defaults. This includes managed and history-only apps,
 schedules, saved rules, overrides, Activity, Digest and Insights data. Do not
 recreate deleted saved rules on restart.
 
-The user remains in Settings, and onboarding completion and the What's New
+On wide tablet split view (`>= 900 dp`), the user remains in Settings; on `< 900 dp` pushed sub-pages, a successful reset returns to the Settings root hub (failures stay on the sub-page for retry). Onboarding completion and the What's New
 seen-version marker are retained to avoid replaying first-run prompts. Android
 permissions and backup files saved outside the app are not erased. New activity
 can be collected after a reset.
@@ -15,6 +15,13 @@ can be collected after a reset.
 App update reminder dismissals and check cooldowns are memory-only and are
 cleared for the current Settings session on Reset All. Google Play owns any
 update download, which is not user data and is not cancelled by Reset All.
+
+App rating prompt preferences (`pref_rate_*`: `pref_rate_first_active_ms`,
+`pref_rate_last_prompt_ms`, `pref_rate_prompt_count`, and
+`pref_rate_opted_out`) are cleared by Reset All (not exempted in
+`ScheduleRepository.resetAllData()`), so automatic rating prompt eligibility—
+including the 7-day active-session tenure and prompt history—must be re-earned
+after a reset.
 
 ## Maintenance
 

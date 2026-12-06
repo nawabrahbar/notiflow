@@ -92,11 +92,19 @@ class AndroidNotificationPlatform implements NotificationPlatformInterface {
   static Future<void> resetAllData() =>
       _channel.invokeMethod<void>('resetAllData');
 
-  static Future<void> deleteActivityForApps(List<String> packages) => _channel
-      .invokeMethod<void>('deleteActivityForApps', {'packages': packages});
+  static Future<void> deleteActivityForApps(
+    List<String> packages, {
+    String scope = 'all',
+  }) => _channel.invokeMethod<void>('deleteActivityForApps', {
+    'packages': packages,
+    if (scope != 'all') 'scope': scope,
+  });
 
-  static Future<void> deleteAllActivityDetails() =>
-      _channel.invokeMethod<void>('deleteAllActivityDetails');
+  static Future<void> deleteAllActivityDetails({String scope = 'all'}) =>
+      _channel.invokeMethod<void>(
+        'deleteAllActivityDetails',
+        scope == 'all' ? null : {'scope': scope},
+      );
 
   @override
   Future<bool> isPlatformSupported() async => true;

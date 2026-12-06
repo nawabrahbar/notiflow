@@ -21,14 +21,14 @@ notification content or statistics are sent to a server.
 - Keep separate per-app, hourly aggregate counts for the last 30 days. Update
   them as events are recorded, not in an hourly or daily batch, so clearing
   the log cannot erase counts that have not yet been aggregated.
-- Clearing notification details does not erase the Insights counts. Settings
+- Clearing notification details does not erase the Insights counts. **Settings → Backup & Data**
   provides a separate, clearly labeled **Clear Insights data** control.
 - Start collecting Insights when the feature is installed; do not backfill
   from existing Activity records.
-- Provide an Insights collection toggle in Settings, enabled by default. Turning it off
+- Provide an Insights collection toggle in **Settings → Notifications & Behavior**, enabled by default. Turning it off
   stops collecting new counts; clearing saved counts remains a separate action.
   Show collection gaps so paused periods are not mistaken for zero activity.
-- Settings' Reset All also clears Insights, with an explicit confirmation.
+- **Settings → Backup & Data → Reset All** also clears Insights, with an explicit confirmation.
   Insights counts can be included only when a user explicitly selects Insights
   during backup export and restore.
 - Expand Activity's Clear Log action to support one app, multiple selected
