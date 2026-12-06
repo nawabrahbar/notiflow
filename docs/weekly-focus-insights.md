@@ -1,7 +1,6 @@
 # Weekly Focus Insights
 
-**Status:** Implemented; Android instrumentation tests require a connected device
-or emulator.
+**Status:** Implemented (including the **Sunday Insights Summary** notification, `MainNavigationShell` deep-link, and Settings toggle); Kotlin unit tests (`:app:testDebugUnitTest`), Kotlin debug and Android-test compilation, `flutter analyze --no-fatal-infos` on modified Dart/test files (0 errors and 0 warnings; 21 info-level notices), and the full Flutter test suite (`flutter test --reporter expanded`: **318/318 passed**, with `com.notificationhandler/bridge` mocked in widget tests) pass. Android instrumentation execution (`NotiflowDatabaseTest`) and physical-device / emulator checks remain pending.
 
 ## Goal
 
@@ -31,9 +30,10 @@ notification content or statistics are sent to a server.
 - **Settings → Backup & Data → Reset All** also clears Insights, with an explicit confirmation.
   Insights counts can be included only when a user explicitly selects Insights
   during backup export and restore.
-- Expand Activity's Clear Log action to support one app, multiple selected
+- Clear Log action in Activity supports one app, multiple selected
   apps, or all apps, with a confirmation explaining what remains.
 - Do not add a deleted-message or notification-removal detection feature.
+- **Sunday Insights Summary notification:** One optional weekly recap notification on **Sunday at 9:00 AM** local time when activity was recorded, using factual counts only and opening `InsightsScreen` directly on tap.
 
 ## Proposed user experience
 
@@ -145,6 +145,30 @@ explicitly stating that counts will be removed while Activity details remain.
 If both controls are offered together, never make clearing one silently clear
 the other.
 
+### Sunday Insights Summary notification (implemented)
+
+- **Toggle and dependency (`Settings → Notifications & Behavior → Weekly Insights`):**
+  - **Sunday Insights Summary** (`ValueKey('toggle-weekly-insights-notify')`, native key `weekly_insights_notifications_enabled` in `notiflow_digest`, default `true`) sits below **Collect Insights** (`insights-collection`).
+  - When **Collect Insights** is turned off, **Sunday Insights Summary** is disabled and dimmed (`AbsorbPointer` + `0.5` opacity), its subtitle instructs *"Turn on Collect Insights to receive weekly summaries."*, notification `7002` is cancelled, and the weekly alarm is cancelled/suppressed.
+  - Shares `POST_NOTIFICATIONS` permission status with **Daily Catch-up Summary**: when **Daily Catch-up Summary** is off and **Collect Insights** + **Sunday Insights Summary** are on, **Sunday Insights Summary** shows `NEEDS PERMISSION` and **Allow Notiflow Notifications** (`ValueKey('settings-digest-allow')`) only while permission is missing. Neither summary toggle shows an `ALLOWED` badge; the **Notifications & Behavior** Hub row still shows its attention dot when either active summary lacks permission.
+- **Schedule, period, and recovery:**
+  - Fixed schedule: **Sunday at 9:00 AM** local time (`WEEKLY_INSIGHTS_DAY_OF_WEEK = Calendar.SUNDAY`, `WEEKLY_INSIGHTS_HOUR = 9`, `WEEKLY_INSIGHTS_MINUTE = 0`) using a one-shot inexact `AlarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, atMs, pending)` (`ACTION_WEEKLY_INSIGHTS_ALARM`, request code `3` -> `DigestReceiver` -> `DigestNotifier.postScheduledWeeklyInsights`). Zero new manifest permissions (no `USE_EXACT_ALARM` / `SCHEDULE_EXACT_ALARM`).
+  - Summary period (`DigestPlanner.mostRecentCompletedWeeklySlot`): `rangeStartMs` is local midnight 6 days before that Sunday (matching `InsightsScreen`'s 7-day window of that Sunday plus the previous 6 calendar days) and `rangeEndMs` is that Sunday `09:00:00.000` local time.
+  - Duplicate-post & lateness guard (`DigestPlanner.shouldPostWeeklySlot`): persists `last_posted_insights_week_id` (`YYYY-MM-DD` of that Sunday) and skips slots older than 6 hours (`MAX_LATE_INSIGHTS_MS = 6 * 60 * 60_000L`).
+  - `DigestBootReceiver` handles `BOOT_COMPLETED` / `MY_PACKAGE_REPLACED` (`postDueIfScheduled`) and `TIME_SET` / `TIMEZONE_CHANGED` (`rescheduleAll` only), and `NotificationHandlerListenerService.checkHeldAfterConnect()` + `AndroidNotificationBridge.init` keep alarms scheduled.
+- **Channel, wording, and silent suppression:**
+  - Android notification channel: `weekly_insights` (**Weekly insights**, `IMPORTANCE_DEFAULT`, notification ID `7002`, description *"One weekly summary on Sunday morning when activity was recorded."*).
+  - Suppressed silently (no notification posted) if **Collect Insights** is off, **Sunday Insights Summary** is off, `POST_NOTIFICATIONS` is denied, or `totalRecorded <= 0` in the period (`NotiflowDatabase.getWeeklyInsightsSummary`).
+  - Factual counts only (`DigestPlanner.weeklyInsightsText`) — no focus, productivity, or time-saved claims:
+    - Title: `Weekly Insights`
+    - Body: `<totalSilenced> silenced of <totalRecorded> recorded` (or `<totalRecorded> notifications recorded` when `totalSilenced == 0`), appending ` · <busiestAppName> was busiest` when a busiest app exists (resolved via `COALESCE(MAX(NULLIF(TRIM(app_name), '')), package_name)` so app display names are used rather than package IDs).
+    - Lock-screen public version (`VISIBILITY_PRIVATE`): `Weekly Insights · <totalRecorded> recorded`.
+- **Deep-linking to `InsightsScreen`:**
+  - Tapping the notification fires `MainActivity` with `DigestNotifier.ACTION_OPEN_INSIGHTS` (request code `4`), setting the pending flag and invoking `"openInsights"` on `com.notificationhandler/bridge`.
+  - `MainNavigationShell` checks `consumePendingInsightsOpen()` on startup and listens via `addOpenInsightsListener`, switching to the Dashboard tab and pushing `InsightsScreen` once (guarded by `_insightsOpen` so duplicate taps do not stack routes and startup What's New / Rate prompts stay suppressed while Insights is open; System Back returns to Dashboard).
+- **Reset All:**
+  - `DigestNotifier.reset` (called by `NativeScheduleStore.resetAllData`) removes `weekly_insights_notifications_enabled` and `last_posted_insights_week_id` from `notiflow_digest`, cancels notification `7002`, and cancels the weekly alarm (alongside wiping SQLite `insight_hours` and coverage state).
+
 ## Existing integration points
 
 - `lib/presentation/screens/dashboard_screen.dart`: existing Dashboard and
@@ -155,10 +179,16 @@ the other.
 - `lib/presentation/screens/activity_screen.dart`: Activity filters, existing
   clear-all confirmation, swipe deletion, and Digest display.
 - `lib/presentation/screens/main_navigation_shell.dart`: existing four-tab
-  navigation and destination handling.
+  navigation, destination handling, and `ACTION_OPEN_INSIGHTS` / `openInsights`
+  deep-linking to `InsightsScreen`.
 - `android/app/src/main/kotlin/com/notificationhandler/notification_handler/NotiflowDatabase.kt`:
   SQLite events, rule windows, hourly aggregates, hashed active keys,
-  collection coverage, deletion and 30-day pruning.
+  collection coverage, `isInsightsCollectionEnabled`, `getWeeklyInsightsSummary`,
+  deletion and 30-day pruning.
+- `android/app/src/main/kotlin/com/notificationhandler/notification_handler/DigestPlanner.kt`,
+  `DigestNotifier.kt`, `MainActivity.kt`, and `android/app/src/main/AndroidManifest.xml`:
+  Sunday 9:00 AM scheduling (`weekly_insights` channel, ID `7002`),
+  boot/clock-change recovery, deep-link intent handling, and Reset All cleanup.
 - `android/app/src/main/kotlin/com/notificationhandler/notification_handler/NativeScheduleStore.kt`:
   recording, pruning, Activity/Digest queries and clearing operations.
 - `android/app/src/main/kotlin/com/notificationhandler/notification_handler/AndroidNotificationBridge.kt`
@@ -185,5 +215,4 @@ the other.
   include or silently restore Insights counts.
 - Verify accessibility for charts and controls, on-device storage, no message
   content in aggregates, and no new network transmission.
-- Verify disabling and re-enabling collection preserves existing counts,
-  excludes paused periods, and communicates incomplete comparisons.
+- Verify **Sunday Insights Summary** toggle (`toggle-weekly-insights-notify`), Collect Insights gating, shared `POST_NOTIFICATIONS` permission UI, `ACTION_OPEN_INSIGHTS` deep-link to `InsightsScreen`, silent suppression at 0 recorded events, factual wording with app display names, 6-hour lateness / duplicate-week guards, `BOOT_COMPLETED` / `TIME_SET` / `TIMEZONE_CHANGED` recovery, and Reset All cleanup (unit tests in `DigestPlannerTest` and Flutter widget/deep-link tests in `new_screens_test.dart` pass with mocked native bridge calls, and `NotiflowDatabaseTest` compiles; instrumentation execution and physical-device notification/alarm/Intent checks remain pending).

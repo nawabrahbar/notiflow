@@ -10,26 +10,44 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import android.text.format.DateFormat
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
+import java.util.Date
 
 /**
- * Posts the single Notiflow "quiet hours ended" notification and keeps one inexact alarm
- * for the next window end. The alarm is only set while a window holds silenced items.
+ * Posts the twice-daily customizable Catch-up Summary notification (notification 7001)
+ * and the Sunday 9:00 AM Weekly Insights Summary notification (notification 7002),
+ * keeping one-shot inexact alarms for the next scheduled slot of each.
  */
 object DigestNotifier {
     private const val TAG = "DigestNotifier"
     const val CHANNEL_ID = "catch_up_digest"
+    const val INSIGHTS_CHANNEL_ID = "weekly_insights"
     const val NOTIFICATION_ID = 7001
+    const val INSIGHTS_NOTIFICATION_ID = 7002
+
     const val ACTION_OPEN_DIGEST = "com.notificationhandler.action.OPEN_DIGEST"
     const val ACTION_DIGEST_ALARM = "com.notificationhandler.action.DIGEST_ALARM"
     const val ACTION_DIGEST_DISMISSED = "com.notificationhandler.action.DIGEST_DISMISSED"
+    const val ACTION_WEEKLY_INSIGHTS_ALARM = "com.notificationhandler.action.WEEKLY_INSIGHTS_ALARM"
+    const val ACTION_OPEN_INSIGHTS = "com.notificationhandler.action.OPEN_INSIGHTS"
     const val EXTRA_WINDOW_IDS = "window_ids"
 
     private const val PREFS = "notiflow_digest"
     private const val KEY_ENABLED = "digest_notifications_enabled"
-    private const val ALARM_WINDOW_MS = 10 * 60_000L
+    private const val KEY_MORNING_MINUTES = "digest_morning_minutes"
+    private const val KEY_EVENING_MINUTES = "digest_evening_minutes"
+    private const val KEY_LAST_POSTED_SLOT_ID = "last_posted_digest_slot_id"
+    private const val KEY_WEEKLY_INSIGHTS_ENABLED = "weekly_insights_notifications_enabled"
+    private const val KEY_LAST_POSTED_INSIGHTS_WEEK_ID = "last_posted_insights_week_id"
+
+    private const val REQUEST_OPEN_DIGEST = 0
+    private const val REQUEST_DISMISS_DIGEST = 1
+    private const val REQUEST_DAILY_ALARM = 2
+    private const val REQUEST_WEEKLY_ALARM = 3
+    private const val REQUEST_OPEN_INSIGHTS = 4
 
     private val lock = Any()
 
@@ -37,17 +55,71 @@ object DigestNotifier {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_ENABLED, true)
 
     fun setEnabled(context: Context, enabled: Boolean) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_ENABLED, enabled).apply()
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putBoolean(KEY_ENABLED, enabled)
+            .apply()
         if (!enabled) NotificationManagerCompat.from(context).cancel(NOTIFICATION_ID)
+        rescheduleDailyDigest(context)
+    }
+
+    fun getMorningMinutes(context: Context): Int {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val morning = prefs.getInt(KEY_MORNING_MINUTES, DigestPlanner.DEFAULT_MORNING_MINUTES)
+        val evening = prefs.getInt(KEY_EVENING_MINUTES, DigestPlanner.DEFAULT_EVENING_MINUTES)
+        return if (DigestPlanner.areValidDailyTimes(morning, evening)) morning else DigestPlanner.DEFAULT_MORNING_MINUTES
+    }
+
+    fun getEveningMinutes(context: Context): Int {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val morning = prefs.getInt(KEY_MORNING_MINUTES, DigestPlanner.DEFAULT_MORNING_MINUTES)
+        val evening = prefs.getInt(KEY_EVENING_MINUTES, DigestPlanner.DEFAULT_EVENING_MINUTES)
+        return if (DigestPlanner.areValidDailyTimes(morning, evening)) evening else DigestPlanner.DEFAULT_EVENING_MINUTES
+    }
+
+    fun setDigestTimes(context: Context, morningMinutes: Int, eveningMinutes: Int) {
+        require(DigestPlanner.areValidDailyTimes(morningMinutes, eveningMinutes)) {
+            "Digest times must be valid minutes of day at least ${DigestPlanner.MIN_SLOT_GAP_MINUTES} minutes apart"
+        }
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putInt(KEY_MORNING_MINUTES, morningMinutes)
+            .putInt(KEY_EVENING_MINUTES, eveningMinutes)
+            .apply()
+        rescheduleDailyDigest(context)
+    }
+
+    fun isWeeklyInsightsEnabled(context: Context): Boolean =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_WEEKLY_INSIGHTS_ENABLED, true)
+
+    fun setWeeklyInsightsEnabled(context: Context, enabled: Boolean) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putBoolean(KEY_WEEKLY_INSIGHTS_ENABLED, enabled)
+            .apply()
+        if (!enabled) NotificationManagerCompat.from(context).cancel(INSIGHTS_NOTIFICATION_ID)
+        rescheduleWeeklyInsights(context)
     }
 
     fun reset(context: Context) {
         synchronized(lock) {
-            check(context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-                .remove(KEY_ENABLED).commit()) { "Could not reset digest settings" }
-            NotificationManagerCompat.from(context).cancel(NOTIFICATION_ID)
-            val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-            alarmManager.cancel(alarmIntent(context))
+            check(
+                context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                    .remove(KEY_ENABLED)
+                    .remove(KEY_MORNING_MINUTES)
+                    .remove(KEY_EVENING_MINUTES)
+                    .remove(KEY_LAST_POSTED_SLOT_ID)
+                    .remove(KEY_WEEKLY_INSIGHTS_ENABLED)
+                    .remove(KEY_LAST_POSTED_INSIGHTS_WEEK_ID)
+                    .commit()
+            ) { "Could not reset digest settings" }
+            val nm = NotificationManagerCompat.from(context)
+            nm.cancel(NOTIFICATION_ID)
+            nm.cancel(INSIGHTS_NOTIFICATION_ID)
+            try {
+                val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+                alarmManager.cancel(alarmIntent(context))
+                alarmManager.cancel(weeklyInsightsAlarmIntent(context))
+            } catch (e: Exception) {
+                Log.w(TAG, "Could not cancel digest alarms during reset", e)
+            }
         }
     }
 
@@ -58,56 +130,126 @@ object DigestNotifier {
         return NotificationManagerCompat.from(context).areNotificationsEnabled()
     }
 
-    /** Sets (or clears) the inexact alarm for the next pending window end. */
-    fun reschedule(context: Context, earliestAtMs: Long? = null) {
+    /** Backwards-compatible entrypoint that reschedules both daily digest and weekly insights alarms. */
+    fun reschedule(context: Context, @Suppress("UNUSED_PARAMETER") earliestAtMs: Long? = null) {
+        rescheduleAll(context)
+    }
+
+    fun rescheduleAll(context: Context) {
+        rescheduleDailyDigest(context)
+        rescheduleWeeklyInsights(context)
+    }
+
+    fun rescheduleDailyDigest(context: Context) {
         try {
-            val db = NotiflowDatabase.getInstance(context)
-            val now = System.currentTimeMillis()
-            var at = DigestPlanner.alarmTime(db.nextDigestDueMs(), now)
-            if (at != null && earliestAtMs != null) at = maxOf(at, earliestAtMs)
             val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
             val pending = alarmIntent(context)
-            if (at == null) {
+            if (!isEnabled(context)) {
                 alarmManager.cancel(pending)
-            } else {
-                alarmManager.setWindow(AlarmManager.RTC_WAKEUP, at, ALARM_WINDOW_MS, pending)
+                return
             }
+            val atMs = DigestPlanner.nextDailySlotAlarmMs(
+                System.currentTimeMillis(),
+                getMorningMinutes(context),
+                getEveningMinutes(context)
+            )
+            scheduleInexactAlarm(alarmManager, atMs, pending)
         } catch (e: Exception) {
-            Log.w(TAG, "Could not schedule the digest alarm", e)
+            Log.w(TAG, "Could not schedule the daily digest alarm", e)
         }
     }
 
-    /**
-     * Posts one notification for every ended, not-yet-notified window. Waits briefly when
-     * another window ends within a few minutes so they are combined.
-     */
-    fun postDue(context: Context) {
+    fun rescheduleWeeklyInsights(context: Context) {
+        try {
+            val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+            val pending = weeklyInsightsAlarmIntent(context)
+            val db = NotiflowDatabase.getInstance(context)
+            if (!isWeeklyInsightsEnabled(context) || !db.isInsightsCollectionEnabled()) {
+                alarmManager.cancel(pending)
+                return
+            }
+            val atMs = DigestPlanner.nextWeeklyInsightsAlarmMs(System.currentTimeMillis())
+            scheduleInexactAlarm(alarmManager, atMs, pending)
+        } catch (e: Exception) {
+            Log.w(TAG, "Could not schedule the weekly insights alarm", e)
+        }
+    }
+
+    private fun scheduleInexactAlarm(alarmManager: AlarmManager, atMs: Long, pending: PendingIntent) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, atMs, pending)
+        } else {
+            alarmManager.set(AlarmManager.RTC_WAKEUP, atMs, pending)
+        }
+    }
+
+    fun postDueIfScheduled(context: Context) {
+        postScheduledDailyDigest(context)
+        postScheduledWeeklyInsights(context)
+    }
+
+    fun postScheduledDailyDigest(context: Context) {
         synchronized(lock) {
             try {
                 val db = NotiflowDatabase.getInstance(context)
                 val now = System.currentTimeMillis()
                 expireStaleHeld(db, now)
-                val due = db.getDueDigestWindows(now)
-                if (due.isEmpty()) {
-                    reschedule(context)
-                    return
-                }
-                val oldestDue = due.minOf { DigestPlanner.releaseAt(it.endMs) }
-                DigestPlanner.combineDelay(oldestDue, db.nextPendingDueAfter(now), now)?.let { later ->
-                    reschedule(context, later)
-                    return
-                }
-                val ids = due.map { it.id }
+
+                val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                val slot = DigestPlanner.mostRecentCompletedDailySlot(
+                    now,
+                    getMorningMinutes(context),
+                    getEveningMinutes(context)
+                )
+                val lastPostedSlotId = prefs.getString(KEY_LAST_POSTED_SLOT_ID, null)
+                if (!DigestPlanner.shouldPostDailySlot(slot, now, lastPostedSlotId)) return
+
+                prefs.edit().putString(KEY_LAST_POSTED_SLOT_ID, slot.slotId).apply()
+                val windows = db.getUnreviewedEndedWindowsInRange(slot.windowStartMs, slot.windowEndMs, now)
+                if (windows.isEmpty()) return
+
+                val ids = windows.map { it.id }
                 if (!isEnabled(context) || !canPostNotifications(context)) {
                     db.markDigestPosted(ids, NotiflowDatabase.DIGEST_SKIPPED)
                 } else {
                     db.markDigestPosted(ids, NotiflowDatabase.DIGEST_SHOWN)
-                    show(context, db.getShownUnreviewedWindows())
+                    showDailySummary(context, windows, slot)
                 }
                 NativeScheduleStore.onActivityUpdatedListener?.invoke()
-                reschedule(context)
             } catch (e: Exception) {
-                Log.w(TAG, "Could not post the catch-up digest", e)
+                Log.w(TAG, "Could not post the scheduled catch-up digest", e)
+            } finally {
+                rescheduleDailyDigest(context)
+            }
+        }
+    }
+
+    fun postScheduledWeeklyInsights(context: Context) {
+        synchronized(lock) {
+            try {
+                val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                val now = System.currentTimeMillis()
+                val slot = DigestPlanner.mostRecentCompletedWeeklySlot(now)
+                val lastPostedWeekId = prefs.getString(KEY_LAST_POSTED_INSIGHTS_WEEK_ID, null)
+                if (!DigestPlanner.shouldPostWeeklySlot(slot, now, lastPostedWeekId)) return
+
+                prefs.edit().putString(KEY_LAST_POSTED_INSIGHTS_WEEK_ID, slot.weekId).apply()
+                if (!isWeeklyInsightsEnabled(context) || !canPostNotifications(context)) return
+
+                val summary = NotiflowDatabase.getInstance(context)
+                    .getWeeklyInsightsSummary(slot.rangeStartMs, slot.rangeEndMs)
+                if (!summary.enabled || summary.totalRecorded <= 0) return
+
+                val text = DigestPlanner.weeklyInsightsText(
+                    summary.totalRecorded,
+                    summary.totalSilenced,
+                    summary.busiestAppName
+                ) ?: return
+                showWeeklyInsights(context, text)
+            } catch (e: Exception) {
+                Log.w(TAG, "Could not post the weekly insights summary", e)
+            } finally {
+                rescheduleWeeklyInsights(context)
             }
         }
     }
@@ -131,11 +273,25 @@ object DigestNotifier {
         }
     }
 
-    private fun show(context: Context, windows: List<NotiflowDatabase.DueWindow>) {
-        val text = DigestPlanner.digestText(
-            windows.map { DigestPlanner.AppCount(it.appName.ifBlank { it.packageName }, it.count) }
+    private fun showDailySummary(
+        context: Context,
+        windows: List<NotiflowDatabase.DueWindow>,
+        slot: DigestPlanner.DailySlot
+    ) {
+        val timeFormat = DateFormat.getTimeFormat(context)
+        val startLabel = timeFormat.format(Date(slot.windowStartMs))
+        val endLabel = timeFormat.format(Date(slot.windowEndMs))
+        val rangeLabel = "$startLabel – $endLabel"
+        val text = DigestPlanner.scheduledDigestText(
+            windows.map { DigestPlanner.AppCount(it.appName.ifBlank { it.packageName }, it.count) },
+            rangeLabel
         ) ?: return
-        ensureChannel(context)
+        ensureChannel(
+            context,
+            CHANNEL_ID,
+            "Catch-up digest",
+            "Twice-daily quiet summary when notifications were silenced."
+        )
         val ids = windows.map { it.id }.toLongArray()
 
         val openIntent = Intent(context, MainActivity::class.java).apply {
@@ -144,14 +300,14 @@ object DigestNotifier {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         }
         val contentIntent = PendingIntent.getActivity(
-            context, 0, openIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            context, REQUEST_OPEN_DIGEST, openIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         val dismissIntent = Intent(context, DigestReceiver::class.java).apply {
             action = ACTION_DIGEST_DISMISSED
             putExtra(EXTRA_WINDOW_IDS, ids)
         }
         val deleteIntent = PendingIntent.getBroadcast(
-            context, 1, dismissIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            context, REQUEST_DISMISS_DIGEST, dismissIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
         val publicVersion = NotificationCompat.Builder(context, CHANNEL_ID)
@@ -173,20 +329,58 @@ object DigestNotifier {
             .setAutoCancel(true)
             .build()
 
+        notifySafely(context, NOTIFICATION_ID, notification)
+    }
+
+    private fun showWeeklyInsights(context: Context, text: DigestPlanner.DigestText) {
+        ensureChannel(
+            context,
+            INSIGHTS_CHANNEL_ID,
+            "Weekly insights",
+            "One weekly summary on Sunday morning when activity was recorded."
+        )
+        val openIntent = Intent(context, MainActivity::class.java).apply {
+            action = ACTION_OPEN_INSIGHTS
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        }
+        val contentIntent = PendingIntent.getActivity(
+            context, REQUEST_OPEN_INSIGHTS, openIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val publicVersion = NotificationCompat.Builder(context, INSIGHTS_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_stat_digest)
+            .setContentTitle(text.publicTitle)
+            .build()
+
+        val notification = NotificationCompat.Builder(context, INSIGHTS_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_stat_digest)
+            .setContentTitle(text.title)
+            .setContentText(text.body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text.body))
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setPublicVersion(publicVersion)
+            .setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setContentIntent(contentIntent)
+            .setAutoCancel(true)
+            .build()
+
+        notifySafely(context, INSIGHTS_NOTIFICATION_ID, notification)
+    }
+
+    private fun notifySafely(context: Context, id: Int, notification: android.app.Notification) {
         try {
-            NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, notification)
+            NotificationManagerCompat.from(context).notify(id, notification)
         } catch (e: SecurityException) {
             Log.w(TAG, "Notification permission missing", e)
         }
     }
 
-    private fun ensureChannel(context: Context) {
+    private fun ensureChannel(context: Context, id: String, name: String, description: String) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
-        if (manager.getNotificationChannel(CHANNEL_ID) != null) return
         manager.createNotificationChannel(
-            NotificationChannel(CHANNEL_ID, "Catch-up digest", NotificationManager.IMPORTANCE_DEFAULT).apply {
-                description = "One notification when quiet hours end, with how many notifications are back."
+            NotificationChannel(id, name, NotificationManager.IMPORTANCE_DEFAULT).apply {
+                this.description = description
             }
         )
     }
@@ -194,8 +388,16 @@ object DigestNotifier {
     private fun alarmIntent(context: Context): PendingIntent =
         PendingIntent.getBroadcast(
             context,
-            2,
+            REQUEST_DAILY_ALARM,
             Intent(context, DigestReceiver::class.java).setAction(ACTION_DIGEST_ALARM),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+    private fun weeklyInsightsAlarmIntent(context: Context): PendingIntent =
+        PendingIntent.getBroadcast(
+            context,
+            REQUEST_WEEKLY_ALARM,
+            Intent(context, DigestReceiver::class.java).setAction(ACTION_WEEKLY_INSIGHTS_ALARM),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
@@ -210,7 +412,7 @@ object DigestNotifier {
     }
 }
 
-/** Digest alarm and notification dismissal (internal broadcasts only). */
+/** Digest/insights alarms and notification dismissal (internal broadcasts only). */
 class DigestReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         when (intent.action) {
@@ -218,19 +420,32 @@ class DigestReceiver : BroadcastReceiver() {
                 val pending = goAsync()
                 Thread {
                     try {
-                        DigestNotifier.postDue(context.applicationContext)
+                        DigestNotifier.postScheduledDailyDigest(context.applicationContext)
+                    } finally {
+                        pending.finish()
+                    }
+                }.start()
+            }
+            DigestNotifier.ACTION_WEEKLY_INSIGHTS_ALARM -> {
+                val pending = goAsync()
+                Thread {
+                    try {
+                        DigestNotifier.postScheduledWeeklyInsights(context.applicationContext)
                     } finally {
                         pending.finish()
                     }
                 }.start()
             }
             DigestNotifier.ACTION_DIGEST_DISMISSED ->
-                DigestNotifier.markReviewed(context.applicationContext, intent.getLongArrayExtra(DigestNotifier.EXTRA_WINDOW_IDS))
+                DigestNotifier.markReviewed(
+                    context.applicationContext,
+                    intent.getLongArrayExtra(DigestNotifier.EXTRA_WINDOW_IDS)
+                )
         }
     }
 }
 
-/** Re-schedules the pending digest alarm after a restart or app update. */
+/** Re-posts due summaries or re-schedules alarms after reboot, update, or clock changes. */
 class DigestBootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         when (intent.action) {
@@ -238,7 +453,17 @@ class DigestBootReceiver : BroadcastReceiver() {
                 val pending = goAsync()
                 Thread {
                     try {
-                        DigestNotifier.postDue(context.applicationContext)
+                        DigestNotifier.postDueIfScheduled(context.applicationContext)
+                    } finally {
+                        pending.finish()
+                    }
+                }.start()
+            }
+            Intent.ACTION_TIME_CHANGED, Intent.ACTION_TIMEZONE_CHANGED -> {
+                val pending = goAsync()
+                Thread {
+                    try {
+                        DigestNotifier.rescheduleAll(context.applicationContext)
                     } finally {
                         pending.finish()
                     }

@@ -16,6 +16,7 @@ import '../widgets/app_update_notice.dart';
 import 'activity_screen.dart';
 import 'add_apps_screen.dart';
 import 'dashboard_screen.dart';
+import 'insights_screen.dart';
 import 'settings_screen.dart';
 import '../../platform/android_notification_platform.dart';
 import '../../platform/platform_factory.dart';
@@ -60,6 +61,7 @@ class MainNavigationShellState extends State<MainNavigationShell>
   static bool _showingRateDialog = false;
   bool _startupReady = false;
   bool _updatesReady = false;
+  bool _insightsOpen = false;
   final AppUpdateController _updates = AppUpdateController();
   late final AppRatingController _rating;
   final GlobalKey<ActivityScreenState> _activityKey =
@@ -73,6 +75,7 @@ class MainNavigationShellState extends State<MainNavigationShell>
     _currentIndex = widget.initialIndex;
     _rating = widget.ratingController ?? AppRatingController();
     AndroidNotificationPlatform.addOpenDigestListener(_onOpenDigest);
+    AndroidNotificationPlatform.addOpenInsightsListener(_onOpenInsights);
     WidgetsBinding.instance.addObserver(this);
     widget.repository.addListener(_checkManagedAppsInstalled);
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -88,6 +91,7 @@ class MainNavigationShellState extends State<MainNavigationShell>
   @override
   void dispose() {
     AndroidNotificationPlatform.removeOpenDigestListener(_onOpenDigest);
+    AndroidNotificationPlatform.removeOpenInsightsListener(_onOpenInsights);
     WidgetsBinding.instance.removeObserver(this);
     widget.repository.removeListener(_checkManagedAppsInstalled);
     _updates.dispose();
@@ -118,6 +122,8 @@ class MainNavigationShellState extends State<MainNavigationShell>
   Future<void> _startupChecks() async {
     await _onOpenDigest();
     if (!mounted) return;
+    await _onOpenInsights();
+    if (!mounted) return;
     await AndroidNotificationPlatform.requestNotificationPermissionOnStartup();
     if (!mounted) return;
     _startupReady = true;
@@ -136,6 +142,7 @@ class MainNavigationShellState extends State<MainNavigationShell>
         !mounted ||
         _showingWhatsNew ||
         _showingRateDialog ||
+        _insightsOpen ||
         _currentIndex != MainNavigationShell.dashboardTab ||
         ModalRoute.of(context)?.isCurrent != true ||
         _updates.showNotice) {
@@ -210,6 +217,7 @@ class MainNavigationShellState extends State<MainNavigationShell>
     if (!_startupReady ||
         !mounted ||
         _showingWhatsNew ||
+        _insightsOpen ||
         _currentIndex != MainNavigationShell.dashboardTab ||
         ModalRoute.of(context)?.isCurrent != true) {
       return;
@@ -247,6 +255,29 @@ class MainNavigationShellState extends State<MainNavigationShell>
     openDigest();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _activityKey.currentState?.showDigest();
+    });
+  }
+
+  Future<void> _onOpenInsights() async {
+    final pending =
+        await AndroidNotificationPlatform.consumePendingInsightsOpen();
+    if (!pending || !mounted) return;
+    openInsights();
+  }
+
+  /// Switches to the Dashboard tab and opens Weekly Insights once.
+  void openInsights() {
+    if (!mounted || _insightsOpen) return;
+    _insightsOpen = true;
+    switchTab(MainNavigationShell.dashboardTab);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) {
+        _insightsOpen = false;
+        return;
+      }
+      Navigator.of(context)
+          .push(MaterialPageRoute<void>(builder: (_) => const InsightsScreen()))
+          .whenComplete(() => _insightsOpen = false);
     });
   }
 

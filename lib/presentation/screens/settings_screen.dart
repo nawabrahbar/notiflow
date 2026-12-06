@@ -25,7 +25,13 @@ import 'main_navigation_shell.dart';
 import 'schedule_editor_screen.dart';
 
 /// Top-level categories shown on [SettingsScreen].
-enum SettingsCategory { savedRules, notifications, backupAndData, privacy, about }
+enum SettingsCategory {
+  savedRules,
+  notifications,
+  backupAndData,
+  privacy,
+  about,
+}
 
 /// Settings screen matching Botanical Sanctuary & Botanical Nocturne specifications.
 /// Responsive across Phone & Portrait Tablet (<900dp, Hub -> Sub-Pages) and
@@ -160,7 +166,10 @@ class _SettingsScreenState extends State<SettingsScreen>
         : 'v${installed.version}';
   }
 
-  Future<void> _openWhatsNew(BuildContext ctx, {bool popSubPage = false}) async {
+  Future<void> _openWhatsNew(
+    BuildContext ctx, {
+    bool popSubPage = false,
+  }) async {
     if (_isWhatsNewOpen) return;
     _isWhatsNewOpen = true;
     WhatsNewDestination? destination;
@@ -227,16 +236,124 @@ class _SettingsScreenState extends State<SettingsScreen>
     final current = _digestSettings;
     if (current == null) return;
     _mutateState(() {
-      _digestSettings = DigestNotificationSettings(
-        enabled: enabled,
-        permissionGranted: current.permissionGranted,
-      );
+      _digestSettings = current.copyWith(enabled: enabled);
     });
     await AndroidNotificationPlatform.setDigestEnabled(enabled);
     if (enabled && !current.permissionGranted) {
       await AndroidNotificationPlatform.requestNotificationPermission();
     }
     await _checkStatus();
+  }
+
+  Future<void> _setWeeklyInsightsEnabled(bool enabled) async {
+    final current = _digestSettings;
+    if (current == null) return;
+    _mutateState(() {
+      _digestSettings = current.copyWith(weeklyInsightsEnabled: enabled);
+    });
+    await AndroidNotificationPlatform.setWeeklyInsightsEnabled(enabled);
+    if (enabled && !current.permissionGranted) {
+      await AndroidNotificationPlatform.requestNotificationPermission();
+    }
+    await _checkStatus();
+  }
+
+  bool _areDigestTimesValid(int morningMinutes, int eveningMinutes) {
+    final diff = (morningMinutes - eveningMinutes).abs();
+    final circular = diff < 1440 - diff ? diff : 1440 - diff;
+    return circular >= 60;
+  }
+
+  Future<void> _resetDigestTimes() async {
+    final current = _digestSettings;
+    if (current == null) return;
+    const nextMorning = DigestNotificationSettings.defaultMorningMinutes;
+    const nextEvening = DigestNotificationSettings.defaultEveningMinutes;
+    if (current.morningMinutes == nextMorning &&
+        current.eveningMinutes == nextEvening) {
+      return;
+    }
+    _mutateState(() {
+      _digestSettings = current.copyWith(
+        morningMinutes: nextMorning,
+        eveningMinutes: nextEvening,
+      );
+    });
+    await AndroidNotificationPlatform.setDigestTimes(
+      morningMinutes: nextMorning,
+      eveningMinutes: nextEvening,
+    );
+    await _checkStatus();
+  }
+
+  Future<void> _pickDigestTime(
+    BuildContext ctx, {
+    required bool isMorning,
+  }) async {
+    final current = _digestSettings;
+    if (current == null) return;
+    final currentMinutes = isMorning
+        ? current.morningMinutes
+        : current.eveningMinutes;
+    final picked = await showTimePicker(
+      context: ctx,
+      initialTime: TimeOfDay(
+        hour: currentMinutes ~/ 60,
+        minute: currentMinutes % 60,
+      ),
+      builder: (pickerContext, child) => MediaQuery(
+        data: MediaQuery.of(pickerContext)
+            .copyWith(alwaysUse24HourFormat: widget.repository.use24HourFormat),
+        child: child!,
+      ),
+    );
+    if (picked == null || !mounted) return;
+    final pickedMinutes = picked.hour * 60 + picked.minute;
+    final nextMorning = isMorning ? pickedMinutes : current.morningMinutes;
+    final nextEvening = isMorning ? current.eveningMinutes : pickedMinutes;
+    if (!_areDigestTimesValid(nextMorning, nextEvening)) {
+      if (ctx.mounted) {
+        AppToast.show(
+          ctx,
+          message: 'Choose times at least 1 hour apart.',
+          type: AppToastType.warning,
+        );
+      }
+      return;
+    }
+    _mutateState(() {
+      _digestSettings = current.copyWith(
+        morningMinutes: nextMorning,
+        eveningMinutes: nextEvening,
+      );
+    });
+    await AndroidNotificationPlatform.setDigestTimes(
+      morningMinutes: nextMorning,
+      eveningMinutes: nextEvening,
+    );
+    await _checkStatus();
+  }
+
+  String _formatMinutes(int minutes) {
+    final normalized = ((minutes % 1440) + 1440) % 1440;
+    return widget.repository.formatTime(
+      TimeOfDayValue(hour: normalized ~/ 60, minute: normalized % 60),
+    );
+  }
+
+  String _digestSummaryLabel(int minutes) {
+    final hour = (((minutes % 1440) + 1440) % 1440) ~/ 60;
+    if (hour >= 5 && hour < 12) return 'Morning';
+    if (hour >= 12 && hour < 17) return 'Afternoon';
+    if (hour >= 17 && hour < 22) return 'Evening';
+    return 'Night';
+  }
+
+  IconData _digestSummaryIcon(int minutes) {
+    final hour = (((minutes % 1440) + 1440) % 1440) ~/ 60;
+    return hour >= 5 && hour < 17
+        ? Icons.wb_sunny_outlined
+        : Icons.nights_stay_outlined;
   }
 
   Future<void> _allowDigestNotifications() async {
@@ -291,8 +408,7 @@ class _SettingsScreenState extends State<SettingsScreen>
       context: ctx,
       builder: (dialogCtx) => AppConfirmationDialog(
         title: 'Clear Insights data?',
-        message:
-            'This removes saved Insights counts. Activity details and settings will remain.',
+        message: 'This removes saved Insights counts. Activity details and settings will remain.',
         confirmLabel: 'Clear counts',
         destructive: true,
         onCancel: () => Navigator.pop(dialogCtx, false),
@@ -416,8 +532,7 @@ class _SettingsScreenState extends State<SettingsScreen>
             if (ctx.mounted) {
               AppToast.show(
                 ctx,
-                message:
-                    'Reset could not finish. Some data may already be cleared. Please try again.',
+                message: 'Reset could not finish. Some data may already be cleared. Please try again.',
                 type: AppToastType.warning,
               );
             }
@@ -536,7 +651,8 @@ class _SettingsScreenState extends State<SettingsScreen>
     Color iconBg,
     Color iconFg,
     bool showAttentionDot,
-  }) _categoryMeta(SettingsCategory category, _SettingsPalette p) {
+  })
+  _categoryMeta(SettingsCategory category, _SettingsPalette p) {
     switch (category) {
       case SettingsCategory.savedRules:
         final count = widget.repository.ruleTemplates.length;
@@ -551,16 +667,22 @@ class _SettingsScreenState extends State<SettingsScreen>
           showAttentionDot: false,
         );
       case SettingsCategory.notifications:
+        final digest = _digestSettings;
         final needsPermission =
-            _digestSettings != null &&
-            _digestSettings!.enabled &&
-            !_digestSettings!.permissionGranted;
+            digest != null &&
+            !digest.permissionGranted &&
+            (digest.enabled ||
+                (digest.weeklyInsightsEnabled && (_insightsEnabled ?? true)));
+        final subtitle = digest == null
+            ? 'Unmanaged apps, Catch-up Digest, Weekly Insights, time format'
+            : digest.enabled
+            ? 'Summaries at ${_formatMinutes(digest.morningMinutes)} & ${_formatMinutes(digest.eveningMinutes)} · Weekly Insights · Triage'
+            : 'Daily summaries off · Weekly Insights · Triage';
         return (
           key: const ValueKey('settings-category-notifications'),
           icon: Icons.notifications_outlined,
           title: 'Notifications & Behavior',
-          subtitle:
-              'Unmanaged apps, Catch-up Digest, Weekly Insights, time format',
+          subtitle: subtitle,
           iconBg: p.secContainer,
           iconFg: p.onSecContainer,
           showAttentionDot: needsPermission,
@@ -615,7 +737,7 @@ class _SettingsScreenState extends State<SettingsScreen>
           _buildTriageSection(p),
           if (_digestSettings != null) ...[
             const SizedBox(height: 24),
-            _buildDigestSection(p, _digestSettings!),
+            _buildDigestSection(p, _digestSettings!, ctx),
           ],
           const SizedBox(height: 24),
           _buildInsightsSection(p, ctx),
@@ -643,16 +765,21 @@ class _SettingsScreenState extends State<SettingsScreen>
           ] else ...[
             const SizedBox(height: 12),
             _buildLicensesEntry(p, ctx),
+            const SizedBox(height: 12),
+            _buildPhoneFooter(p, ctx),
           ],
         ];
     }
   }
 
   void _openCategoryPage(BuildContext ctx, SettingsCategory category) {
-    final title = _categoryMeta(category, _SettingsPalette.of(
-      isDark: Theme.of(ctx).brightness == Brightness.dark,
-      isTablet: MediaQuery.sizeOf(ctx).width >= 600,
-    )).title;
+    final title = _categoryMeta(
+      category,
+      _SettingsPalette.of(
+        isDark: Theme.of(ctx).brightness == Brightness.dark,
+        isTablet: MediaQuery.sizeOf(ctx).width >= 600,
+      ),
+    ).title;
 
     Navigator.of(ctx).push(
       MaterialPageRoute<void>(
@@ -822,8 +949,6 @@ class _SettingsScreenState extends State<SettingsScreen>
                       _buildEngineSection(p),
                       SizedBox(height: isTablet ? 24 : 20),
                       _buildCategoryCard(context, p, isSplit: false),
-                      const SizedBox(height: 24),
-                      _buildPhoneFooter(p, context),
                     ],
                   );
                 }
@@ -851,7 +976,9 @@ class _SettingsScreenState extends State<SettingsScreen>
                     Expanded(
                       child: HeaderScrollTransition(
                         child: ListView(
-                          key: ValueKey('settings-detail-${_selectedCategory.name}'),
+                          key: ValueKey(
+                            'settings-detail-${_selectedCategory.name}',
+                          ),
                           padding: const EdgeInsets.fromLTRB(28, 16, 32, 40),
                           children: [
                             Text(
@@ -954,10 +1081,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                   children: [
                     Text('Rate Notiflow', style: _titleStyle(p)),
                     const SizedBox(height: 2),
-                    Text(
-                      'Share a rating on Google Play',
-                      style: _bodyStyle(p),
-                    ),
+                    Text('Share a rating on Google Play', style: _bodyStyle(p)),
                   ],
                 ),
               ),
@@ -1176,7 +1300,9 @@ class _SettingsScreenState extends State<SettingsScreen>
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     _iconBox(
-                      granted ? Icons.shield_outlined : Icons.gpp_maybe_outlined,
+                      granted
+                          ? Icons.shield_outlined
+                          : Icons.gpp_maybe_outlined,
                       bg: granted ? p.secContainer : p.errorContainer,
                       fg: granted ? p.onSecContainer : p.error,
                       size: 40,
@@ -1533,11 +1659,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                   ],
                 ),
               ),
-              Icon(
-                Icons.chevron_right_rounded,
-                size: 20,
-                color: p.textMuted,
-              ),
+              Icon(Icons.chevron_right_rounded, size: 20, color: p.textMuted),
             ],
           ),
         ),
@@ -2016,16 +2138,163 @@ class _SettingsScreenState extends State<SettingsScreen>
   // ---------------------------------------------------------------------------
   // Section: Catch-up Digest
   // ---------------------------------------------------------------------------
+  Widget _needsPermissionPill(_SettingsPalette p) =>
+      _pill('NEEDS PERMISSION', bg: p.errorContainer, fg: p.error);
+
+  Widget _buildAllowNotificationsRow(_SettingsPalette p) {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        key: const ValueKey('settings-digest-allow'),
+        borderRadius: BorderRadius.circular(8),
+        onTap: _allowDigestNotifications,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          child: Row(
+            children: [
+              Icon(
+                Icons.notifications_none_rounded,
+                size: 19,
+                color: p.primary,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Allow Notiflow Notifications',
+                  style: _titleStyle(p, size: 14, color: p.primary),
+                ),
+              ),
+              Icon(Icons.chevron_right_rounded, size: 18, color: p.primary),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildDigestTimeCard(
+    _SettingsPalette p, {
+    required Key key,
+    required IconData icon,
+    required String label,
+    required int minutes,
+    required String rangeHint,
+    required VoidCallback onTap,
+  }) {
+    final accentColor = p.isDark ? p.primaryContainer : p.primary;
+    final cardColor = p.isTablet ? p.inner : p.lowest;
+    final borderColor =
+        p.cardBorder ?? p.outlineVariant.withValues(alpha: 0.45);
+    return Material(
+      color: cardColor,
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
+        key: key,
+        borderRadius: BorderRadius.circular(14),
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: borderColor),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Row(
+                children: [
+                  Icon(icon, size: 16, color: accentColor),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      label,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: GoogleFonts.plusJakartaSans(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: p.textMuted,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  _formatMinutes(minutes),
+                  style: GoogleFonts.newsreader(
+                    fontSize: 22,
+                    fontWeight: FontWeight.w600,
+                    color: p.textMain,
+                    letterSpacing: -0.3,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(rangeHint, style: _bodyStyle(p).copyWith(fontSize: 11.5)),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildDigestSection(
     _SettingsPalette p,
     DigestNotificationSettings digest,
+    BuildContext ctx,
   ) {
     final needsPermission = digest.enabled && !digest.permissionGranted;
+    final morningStr = _formatMinutes(digest.morningMinutes);
+    final eveningStr = _formatMinutes(digest.eveningMinutes);
+
+    final morningCard = _buildDigestTimeCard(
+      p,
+      key: const ValueKey('settings-digest-morning-time'),
+      icon: _digestSummaryIcon(digest.morningMinutes),
+      label: _digestSummaryLabel(digest.morningMinutes),
+      minutes: digest.morningMinutes,
+      rangeHint: '$eveningStr – $morningStr',
+      onTap: () => _pickDigestTime(ctx, isMorning: true),
+    );
+    final eveningCard = _buildDigestTimeCard(
+      p,
+      key: const ValueKey('settings-digest-evening-time'),
+      icon: _digestSummaryIcon(digest.eveningMinutes),
+      label: _digestSummaryLabel(digest.eveningMinutes),
+      minutes: digest.eveningMinutes,
+      rangeHint: '$morningStr – $eveningStr',
+      onTap: () => _pickDigestTime(ctx, isMorning: false),
+    );
+    final canResetTimes =
+        digest.morningMinutes !=
+            DigestNotificationSettings.defaultMorningMinutes ||
+        digest.eveningMinutes !=
+            DigestNotificationSettings.defaultEveningMinutes;
+    final resetButton = IconButton(
+      key: const ValueKey('settings-digest-reset'),
+      tooltip: 'Reset both summary times',
+      onPressed: canResetTimes ? _resetDigestTimes : null,
+      visualDensity: VisualDensity.compact,
+      constraints: const BoxConstraints.tightFor(width: 32, height: 32),
+      padding: EdgeInsets.zero,
+      icon: Icon(
+        Icons.restart_alt_rounded,
+        size: 18,
+        color: canResetTimes ? p.primary : p.textMuted,
+      ),
+    );
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _sectionLabel(p, 'Catch-up Digest'),
         Container(
+          key: const ValueKey('settings-digest-card'),
           padding: EdgeInsets.all(p.isTablet ? 20 : 16),
           decoration: _cardDecoration(p),
           child: Column(
@@ -2039,58 +2308,49 @@ class _SettingsScreenState extends State<SettingsScreen>
                 iconFg: p.isTablet
                     ? p.textMain
                     : (p.isDark ? p.primaryContainer : p.primary),
-                title: 'Notify When Quiet Hours End',
-                badge: !digest.enabled
-                    ? null
-                    : digest.permissionGranted
-                    ? _pill('ALLOWED', bg: p.secContainer, fg: p.onSecContainer)
-                    : _pill(
-                        'NEEDS PERMISSION',
-                        bg: p.errorContainer,
-                        fg: p.error,
-                      ),
-                description:
-                    'Silenced notifications return after a schedule ends, '
-                    'with one Notiflow summary instead of a burst of alerts.',
+                title: 'Daily Catch-up Summary',
+                badge: digest.enabled && !digest.permissionGranted
+                    ? _needsPermissionPill(p)
+                    : null,
+                description: 'Get a quiet summary twice a day if notifications were silenced. Stays silent when nothing was caught.',
                 value: digest.enabled,
                 onChanged: _setDigestEnabled,
+                switchTopAction: resetButton,
               ),
+              if (digest.enabled) ...[
+                const SizedBox(height: 16),
+                _divider(p),
+                const SizedBox(height: 14),
+                LayoutBuilder(
+                  builder: (context, constraints) {
+                    if (constraints.maxWidth >= 280) {
+                      return IntrinsicHeight(
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Expanded(child: morningCard),
+                            const SizedBox(width: 12),
+                            Expanded(child: eveningCard),
+                          ],
+                        ),
+                      );
+                    }
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        morningCard,
+                        const SizedBox(height: 12),
+                        eveningCard,
+                      ],
+                    );
+                  },
+                ),
+              ],
               if (needsPermission) ...[
                 const SizedBox(height: 16),
                 _divider(p),
                 const SizedBox(height: 12),
-                Material(
-                  color: Colors.transparent,
-                  child: InkWell(
-                    key: const ValueKey('settings-digest-allow'),
-                    borderRadius: BorderRadius.circular(8),
-                    onTap: _allowDigestNotifications,
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 4),
-                      child: Row(
-                        children: [
-                          Icon(
-                            Icons.notifications_none_rounded,
-                            size: 19,
-                            color: p.primary,
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              'Allow Notiflow Notifications',
-                              style: _titleStyle(p, size: 14, color: p.primary),
-                            ),
-                          ),
-                          Icon(
-                            Icons.chevron_right_rounded,
-                            size: 18,
-                            color: p.primary,
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
+                _buildAllowNotificationsRow(p),
               ],
             ],
           ),
@@ -2100,6 +2360,17 @@ class _SettingsScreenState extends State<SettingsScreen>
   }
 
   Widget _buildInsightsSection(_SettingsPalette p, BuildContext ctx) {
+    final digest = _digestSettings;
+    final insightsEnabled = _insightsEnabled;
+    final showWeeklyNotifyRow = digest != null && insightsEnabled != null;
+    final showWeeklyPermissionWarning =
+        showWeeklyNotifyRow &&
+        !digest.enabled &&
+        insightsEnabled &&
+        digest.weeklyInsightsEnabled &&
+        !digest.permissionGranted;
+    final showAllowButton = showWeeklyPermissionWarning;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -2110,7 +2381,7 @@ class _SettingsScreenState extends State<SettingsScreen>
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              if (_insightsEnabled != null)
+              if (insightsEnabled != null)
                 AbsorbPointer(
                   absorbing: _insightsBusy,
                   child: Opacity(
@@ -2123,7 +2394,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                       iconFg: p.isTablet ? p.textMain : p.primary,
                       title: 'Collect Insights',
                       description: 'Keep on-device app counts. Paused periods are incomplete.',
-                      value: _insightsEnabled!,
+                      value: insightsEnabled,
                       onChanged: (enabled) => _setInsightsEnabled(ctx, enabled),
                     ),
                   ),
@@ -2137,6 +2408,41 @@ class _SettingsScreenState extends State<SettingsScreen>
                 )
               else
                 Text('Loading Insights settings…', style: _bodyStyle(p)),
+              if (showWeeklyNotifyRow) ...[
+                const SizedBox(height: 16),
+                _divider(p),
+                const SizedBox(height: 16),
+                AbsorbPointer(
+                  absorbing: !insightsEnabled,
+                  child: Opacity(
+                    opacity: insightsEnabled ? 1 : 0.5,
+                    child: _buildToggleRow(
+                      p,
+                      key: const ValueKey('toggle-weekly-insights-notify'),
+                      icon: Icons.calendar_today_outlined,
+                      iconBg: p.isTablet ? p.inner : p.lowest,
+                      iconFg: p.isTablet
+                          ? p.textMain
+                          : (p.isDark ? p.primaryContainer : p.primary),
+                      title: 'Sunday Insights Summary',
+                      badge: showWeeklyPermissionWarning
+                          ? _needsPermissionPill(p)
+                          : null,
+                      description: insightsEnabled
+                          ? 'One weekly recap on Sunday at ${_formatMinutes(9 * 60)} when activity was recorded.'
+                          : 'Turn on Collect Insights to receive weekly summaries.',
+                      value: insightsEnabled && digest.weeklyInsightsEnabled,
+                      onChanged: _setWeeklyInsightsEnabled,
+                    ),
+                  ),
+                ),
+                if (showAllowButton) ...[
+                  const SizedBox(height: 16),
+                  _divider(p),
+                  const SizedBox(height: 12),
+                  _buildAllowNotificationsRow(p),
+                ],
+              ],
             ],
           ),
         ),
@@ -2212,10 +2518,17 @@ class _SettingsScreenState extends State<SettingsScreen>
     required bool value,
     required ValueChanged<bool> onChanged,
     Widget? badge,
+    Widget? switchTopAction,
   }) {
+    final toggleSwitch = StitchSwitch(
+      value: value,
+      onChanged: onChanged,
+      activeTrackColor: p.isTablet ? p.primary : p.primaryContainer,
+      inactiveTrackColor: p.highest,
+    );
     return Row(
       key: key,
-      crossAxisAlignment: p.isTablet
+      crossAxisAlignment: switchTopAction != null || p.isTablet
           ? CrossAxisAlignment.start
           : CrossAxisAlignment.center,
       children: [
@@ -2243,12 +2556,18 @@ class _SettingsScreenState extends State<SettingsScreen>
           ),
         ),
         const SizedBox(width: 10),
-        StitchSwitch(
-          value: value,
-          onChanged: onChanged,
-          activeTrackColor: p.isTablet ? p.primary : p.primaryContainer,
-          inactiveTrackColor: p.highest,
-        ),
+        if (switchTopAction == null)
+          toggleSwitch
+        else
+          Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              switchTopAction,
+              const SizedBox(height: 8),
+              toggleSwitch,
+            ],
+          ),
       ],
     );
   }
@@ -2633,7 +2952,7 @@ class _SettingsScreenState extends State<SettingsScreen>
   }
 
   // ---------------------------------------------------------------------------
-  // Footer: phone version line (tap to check for updates)
+  // Compact phone version and update actions within About & Updates.
   // ---------------------------------------------------------------------------
   Widget _buildPhoneFooter(_SettingsPalette p, BuildContext ctx) {
     final showUpdateStatus =
@@ -2977,7 +3296,7 @@ class _SettingsCategoryPage extends StatelessWidget {
   final String title;
   final Listenable listenable;
   final List<Widget> Function(BuildContext context, _SettingsPalette p)
-      bodyBuilder;
+  bodyBuilder;
 
   @override
   Widget build(BuildContext context) {
@@ -2990,10 +3309,7 @@ class _SettingsCategoryPage extends StatelessWidget {
         return LayoutBuilder(
           builder: (layoutContext, constraints) {
             final isTablet = constraints.maxWidth >= 600;
-            final p = _SettingsPalette.of(
-              isDark: isDark,
-              isTablet: isTablet,
-            );
+            final p = _SettingsPalette.of(isDark: isDark, isTablet: isTablet);
             final topPadding = MediaQuery.of(layoutContext).padding.top;
 
             return Scaffold(
@@ -3002,20 +3318,13 @@ class _SettingsCategoryPage extends StatelessWidget {
                 preferredSize: const Size.fromHeight(60),
                 child: Container(
                   height: 60 + topPadding,
-                  padding: EdgeInsets.only(
-                    top: topPadding,
-                    left: 8,
-                    right: 16,
-                  ),
+                  padding: EdgeInsets.only(top: topPadding, left: 8, right: 16),
                   color: bg,
                   child: Row(
                     children: [
                       IconButton(
                         key: const ValueKey('settings-subpage-back'),
-                        icon: Icon(
-                          Icons.arrow_back_rounded,
-                          color: p.textMain,
-                        ),
+                        icon: Icon(Icons.arrow_back_rounded, color: p.textMain),
                         tooltip: 'Back',
                         onPressed: () => Navigator.of(layoutContext).pop(),
                       ),

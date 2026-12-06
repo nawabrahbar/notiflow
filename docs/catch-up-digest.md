@@ -1,10 +1,10 @@
 # Catch-Up Digest & Dashboard — Feature Specification
 
-**Status:** Planned (design agreed, not implemented)
+**Status:** Implemented (Phase 1, Phase 2 snooze-release, swipe-to-delete, and the **Daily Catch-up Summary** twice-daily notification schedule). Kotlin unit tests (`:app:testDebugUnitTest`), debug Kotlin and Android-test compilation, `flutter analyze --no-fatal-infos` on modified Dart/test files (0 errors and 0 warnings; 21 info-level notices), and the full Flutter test suite (`flutter test --reporter expanded`: **318/318 passed**, with `com.notificationhandler/bridge` mocked in widget tests) pass. Android instrumentation execution (`NotiflowDatabaseTest`) and physical-device verification of the twice-daily alarm schedule and reboot/`TIME_SET`/`TIMEZONE_CHANGED` recovery remain pending.
 **Platform:** Android only (iOS cannot intercept other apps' notifications — see `ios-platform-limitations.md`)
-**Last discussed:** 17 Nov 2026
+**Last updated:** 6 Dec 2026
 
-This document records every decision taken while designing the Catch-Up Digest and the new Dashboard tab, so that nothing is forgotten when implementation starts. Items marked **Decided** were agreed with the product owner. Items marked **Proposed** are implementation suggestions that may still change. Items marked **Verify** must be tested on a real device before relying on them.
+This document records the design decisions, current implementation, and verification scope for Catch-Up Digest and the Dashboard. Items marked **Decided** were agreed with the product owner. Items marked **Proposed** are implementation suggestions that may still change. Items marked **Verify** must be tested on a real device before relying on them. Note: the original per-rule-end Notiflow notification (§3.2, §7 Settings, §8 Phase 2.3) has been superseded by **Daily Catch-up Summary** (twice daily at customizable Morning and Evening times), while Android snooze-and-release at each rule end (§3.1) and `Activity → Digest` (`rule_windows`) remain intact.
 
 ---
 
@@ -14,27 +14,26 @@ When Notiflow silences an app during a rule window, the user has to open the Act
 
 ---
 
-## 2. Core behaviour: one digest per rule window
+## 2. Core behaviour: `rule_windows` snooze/release + twice-daily summary
 
-**Decided**
+**Decided & Current Implementation**
 
-- A digest is tied to a **rule window**, not to a global "focus session".
-- When a rule window ends, everything that was suppressed **during that window only** is released and summarised.
-- Example: WhatsApp has two rules, 9 AM–5 PM and 7 PM–9 PM.
-  - At 5 PM the user is told about what was suppressed between 9 AM and 5 PM.
-  - At 9 PM the user is told about what was suppressed between 7 PM and 9 PM only.
+- **Rule-end snooze-and-release is unchanged:** A digest record in SQLite (`rule_windows`) is still tied to a **rule window**, not a global focus session. When a finite rule window or temporary pause ends, Android still releases the snoozed original notifications automatically (`end_ms + 60_000L`) and `Activity → Digest` + Dashboard's *"Review now"* card continue to group by ended `rule_windows`.
+- **Twice-daily Notiflow summary (supersedes per-rule-end notification):** Notiflow's own Catch-up Digest notification no longer fires on every rule end. Instead, **Daily Catch-up Summary** fires twice a day at customizable **Morning** (default `7:00 AM` / `420` minutes) and **Evening** (default `7:00 PM` / `1140` minutes) times (`>= 60` minutes apart in circular 24-hour distance, formatted in 12h or 24h per **24-Hour Time Format**).
+- **Elapsed-period scoping:** Each scheduled summary checks unreviewed, unnotified ended windows (`end_ms + 60_000 <= now`, `digest_posted = 0`, `reviewed = 0`, non-summary event count > 0) whose release time fell in the elapsed period `(windowStartMs, windowEndMs]` since the previous slot boundary (supporting both `morning < evening` and `morning > evening` across midnight).
+- **Silent when caught up:** If 0 unreviewed ended windows exist in that elapsed period, Notiflow stays completely silent (no empty notification is ever posted).
 
-### Edge cases (all **Decided**)
+### Edge cases (all **Decided** / implemented)
 
 | Case | Behaviour |
 |---|---|
-| Overlapping rules for the same app (e.g. 9–5 and 4–6) | One digest when the app actually stops being silenced (6 PM). |
-| Several rules (same or different apps) ending at the same time | Combined into one Notiflow notification, grouped by app. |
-| Rule that crosses midnight (e.g. 10 PM–7 AM) | Digest at the end time (7 AM next day). |
-| Temporary pause (e.g. "Pause for 1 hour") | Treated as a rule window; digest when the pause ends. |
-| Permanent mute (no end time) | No digest. Notifications remain visible in the Activity tab only. |
-| Nothing suppressed in a window | No digest and no notification (never send empty digests). |
-| Only one notification suppressed | A digest is still sent (even a single item counts). |
+| Overlapping rules for the same app (e.g. 9–5 and 4–6) | Merged into one `rule_windows` entry ending when the app stops being silenced (6 PM). |
+| Several rules (same or different apps) ending in the same period | Combined into one twice-daily Notiflow summary notification, grouped by app (with individual apps released at their respective rule ends). |
+| Rule that crosses midnight (e.g. 10 PM–7 AM) | Originals release at 7 AM; the ended window is included in the next scheduled summary slot after it ends. |
+| Temporary pause (e.g. "Pause for 1 hour") | Treated as a finite rule window; originals release when the pause ends and appear in `Activity → Digest` and the next summary slot if unreviewed. |
+| Permanent mute (no end time) | No `rule_windows` entry and no digest. Notifications remain visible in the Activity tab only. |
+| Nothing suppressed (or all windows already reviewed/deleted before the slot) | Stays completely silent — no notification posted. |
+| Only one notification suppressed in an unreviewed ended window | Included in the scheduled summary (even a single item counts). |
 
 ---
 
@@ -61,19 +60,20 @@ When Notiflow silences an app during a rule window, the user has to open the Act
 - Re-snoozing works reliably when a rule's end time changes (see 3.4).
 - Behaviour when 20+ notifications return at once.
 
-### 3.2 One short Notiflow notification per rule end
+### 3.2 Twice-daily Notiflow summary notification (Daily Catch-up Summary)
 
-- When a rule window ends and at least one notification was suppressed, Notiflow posts **one short notification** saying the schedule has ended and how many notifications are now available.
-- Wording (keep it short), single app:
-  - Title: **WhatsApp quiet hours ended**
-  - Body: **12 notifications are back**
-- Several rules ending together → one combined notification:
-  - Title: **Quiet hours ended**
-  - Body: **WhatsApp 12 · Slack 4**
-- Content after unlock: **app names and counts only** (no sender names or message text).
-- Lock screen: total only, e.g. "Quiet hours ended · 16 notifications" (uses a public version of the notification).
-- Tapping it opens Notiflow on the **Digest** view of the Activity tab.
-- This is the only sound the user hears for the release.
+*(Supersedes the original per-rule-end notification wording; `DigestPlanner.digestText` remains in code for compatibility while live posting uses `DigestPlanner.scheduledDigestText` via `DigestNotifier.postScheduledDailyDigest`.)*
+
+- Fires twice daily at the user's configured **Morning** (default `7:00 AM`) and **Evening** (default `7:00 PM`) times only when `getUnreviewedEndedWindowsInRange(slot.windowStartMs, slot.windowEndMs, nowMs)` returns at least one unreviewed ended window.
+- Stays completely silent when 0 unreviewed ended windows exist for that elapsed period.
+- If **Daily Catch-up Summary** is toggled off or `POST_NOTIFICATIONS` is denied, non-empty due windows in that slot are marked `DIGEST_SKIPPED` (`2`) so they are not posted later, while still appearing in `Activity → Digest`. Otherwise they are marked `DIGEST_SHOWN` (`1`) and posted on channel `catch_up_digest` (notification ID `7001`, `IMPORTANCE_DEFAULT`).
+- Wording (`DigestPlanner.scheduledDigestText`, using `DateFormat.getTimeFormat(context)` for `<start> – <end>`):
+  - Title: `Quiet summary · <start> – <end>`
+  - Single app body: `<AppName>: <total> silenced`
+  - Several apps body: `<total> silenced · <App1> <N1> · <App2> <N2>` (sorted by count descending, then display name)
+- Content after unlock: **app display names and counts only** (no sender names or message text).
+- Lock screen (`VISIBILITY_PRIVATE` public version): `Quiet summary · <total> silenced`.
+- Tapping opens Notiflow on **Activity → Digest** (`ACTION_OPEN_DIGEST`) and marks those windows reviewed; dismissing (`ACTION_DIGEST_DISMISSED`) marks them reviewed. Reviewing or deleting them in the app triggers `DigestNotifier.onReviewed`, cancelling notification `7001` if no shown-unreviewed windows remain.
 
 ### 3.3 Notification permission
 
@@ -142,14 +142,18 @@ When Notiflow silences an app during a rule window, the user has to open the Act
 
 ---
 
-## 5. Scheduling & battery
+## 5. Scheduling, recovery & battery
 
-**Decided**
+**Implemented**
 
-- Primary mechanism is snooze, so Android itself releases the originals; no alarm is needed for that.
-- The Notiflow notification uses an **inexact alarm** (may arrive a few minutes late) — no `SCHEDULE_EXACT_ALARM` / `USE_EXACT_ALARM` permission (Android 14 denies it by default and Play policy restricts it).
-- An alarm is scheduled **only after the first notification in a window is suppressed** — no suppressed notifications means no alarm, so no battery use.
-- Pending digests are rescheduled after a phone restart (`BOOT_COMPLETED` receiver).
+- Primary release mechanism is Android snooze, so Android itself releases the originals at each rule's end time (`end_ms + 60_000L`); no alarm is needed for releasing originals.
+- The **Daily Catch-up Summary** notification uses a one-shot **inexact** `AlarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, atMs, pending)` (request code `2`, `ACTION_DIGEST_ALARM` -> `DigestReceiver` -> `DigestNotifier.postScheduledDailyDigest`) — **zero new manifest permissions** (no `USE_EXACT_ALARM` or `SCHEDULE_EXACT_ALARM`, avoiding Play policy restrictions and Android 14+ restricted exact-alarm prompts).
+- When **Daily Catch-up Summary** is enabled, `rescheduleDailyDigest` schedules the next Morning or Evening local wall-clock slot (`nextDailySlotAlarmMs`) and reschedules after each trigger; when toggled off, it cancels the alarm and notification `7001`.
+- **Duplicate-post & staleness protection (`DigestPlanner.shouldPostDailySlot`):** Persists `last_posted_digest_slot_id` (`YYYY-MM-DD_MORNING` or `YYYY-MM-DD_EVENING` in `notiflow_digest` `SharedPreferences`) so a slot never posts twice, and enforces a **3-hour max-lateness guard** (`MAX_LATE_DIGEST_MS = 3 * 60 * 60_000L`) so stale summaries do not fire hours after a phone was powered off.
+- **System recovery (`DigestBootReceiver` & lifecycle hooks):**
+  - `BOOT_COMPLETED` and `MY_PACKAGE_REPLACED` invoke `DigestNotifier.postDueIfScheduled(context.applicationContext)` (posts if within the lateness guard and not already handled, then reschedules).
+  - `TIME_SET` and `TIMEZONE_CHANGED` invoke `DigestNotifier.rescheduleAll(context.applicationContext)` only (recomputes the next local wall-clock alarm without firing stale summaries).
+  - `NotificationHandlerListenerService.checkHeldAfterConnect()` calls `postDueIfScheduled` and `rescheduleAll` after reconciling held notifications; `AndroidNotificationBridge.init` also triggers `rescheduleAll`.
 - Ask for "battery: unrestricted" **only** if device testing shows digests being missed (OnePlus is aggressive with background apps).
 
 ---
@@ -196,8 +200,10 @@ When Notiflow silences an app during a rule window, the user has to open the Act
 
 ### Settings
 
-- **Decided:** a "Catch-up digest" group (in **Settings → Notifications & Behavior**, see [Settings layout](settings-layout.md)) with an on/off toggle for the Notiflow end-of-rule notification (default: on).
-- **Decided:** digests arrive **only when a rule ends**. There is no "deliver at a chosen time" option.
+- **Implemented (`Settings → Notifications & Behavior → Catch-up Digest`, see [Settings layout](settings-layout.md)):**
+  - **Daily Catch-up Summary** toggle (`ValueKey('toggle-digest')`, default on), showing `NEEDS PERMISSION` only while permission is missing; the enabled state does not show a green `ALLOWED` pill. Conditional **Allow Notiflow Notifications** uses `ValueKey('settings-digest-allow')`.
+  - When enabled, two customizable time pickers (`ValueKey('settings-digest-morning-time')`, default `7:00 AM`; `ValueKey('settings-digest-evening-time')`, default `7:00 PM`), formatted in 12h/24h via **24-Hour Time Format** and validated both in Flutter and native `setDigestTimes` to be `>= 1 hour` (`60` minutes) apart in circular 24-hour distance (`'Choose times at least 1 hour apart.'`). Their labels and icons reflect the configured time: Morning (`5:00 AM`–`11:59 AM`), Afternoon (`12:00 PM`–`4:59 PM`), Evening (`5:00 PM`–`9:59 PM`), or Night (`10:00 PM`–`4:59 AM`). One reset control (`settings-digest-reset`) aligns with the **Daily Catch-up Summary** title at the top-right of the card, directly above its toggle, and restores both times to `7:00 AM` and `7:00 PM`; it is disabled when both are already at default.
+- **Reset All ([reset-all-protocol.md](reset-all-protocol.md)):** `DigestNotifier.reset` (called by `NativeScheduleStore.resetAllData`) clears `digest_notifications_enabled`, `digest_morning_minutes`, `digest_evening_minutes`, and `last_posted_digest_slot_id` (plus the Weekly Insights keys) from `notiflow_digest` using `.commit()`, cancels notifications `7001` and `7002`, and cancels both scheduled alarms.
 
 All new UI must support light and dark mode on phone and tablet.
 
@@ -276,18 +282,18 @@ Work is split into two phases. Phase 1 is in-app only and needs no new permissio
 
 **Phase 1 is done when:** the Dashboard is the start tab, Activity shows a complete 30-day history with a working Digest filter, counts match unique notifications, and all tests pass.
 
-### Phase 2 — Snooze, end-of-rule notification and permission
+### Phase 2 — Snooze, scheduled summary notifications and permission
 
-**Goal:** when a rule ends, the original notifications come back by themselves and Notiflow posts one short "quiet hours ended" notification.
+**Goal:** when a rule ends, the original notifications come back by themselves via Android snooze, while Notiflow posts at most two calm daily summaries (Morning & Evening) covering unreviewed ended windows.
 
-**Status:** 2.1–2.6 implemented; Kotlin unit tests and widget tests pass. Device checks (2.7) still pending. Notes on how it was built:
-- Silenced notifications are snoozed until one minute after the window's last silenced minute. Cancel is kept for permanent mute, eligible foreground notifications, and Android below 8.0. Recognized call notifications are now left untouched.
-- Held notifications are tracked in their own table, `held_notifications` (key, package, window, release time), so a returning original is recognised even if its event was de-duplicated. Database version 2 also adds a `delivery` column to `notification_events` (snoozed / released / removed). The event `action` stays "silenced"; delivery is tracked separately instead of the proposed action values.
+**Status:** Snooze-and-release, `POST_NOTIFICATIONS` permission, and the **Daily Catch-up Summary** twice-daily scheduling update are implemented. Kotlin unit tests, Kotlin debug/androidTest compilation, `flutter analyze --no-fatal-infos` (0 errors and 0 warnings; 21 info-level notices), and the full Flutter test suite (`flutter test --reporter expanded`: **318/318 passed**, with native bridge calls mocked in widget tests) pass. `NotiflowDatabaseTest` instrumentation execution and physical-device checks for the twice-daily alarm schedule remain pending. Notes on how it was built:
+- Silenced notifications are snoozed until one minute after the window's last silenced minute (`DigestPlanner.releaseAt`). Cancel is kept for permanent mute, eligible foreground notifications, and Android below 8.0. Recognized call notifications are left untouched.
+- Held notifications are tracked in `held_notifications` (key, package, window, release time), so a returning original is recognised even if its event was de-duplicated. Database version 2+ tracks `delivery` in `notification_events` (`snoozed` / `released` / `removed`).
 - Decisions are evaluated at the current time, not the notification's original post time, because a returning snoozed notification can keep its old post time.
-- After a rule change the bridge re-checks held notifications: still silenced with a new end → re-snoozed; no longer silenced or window over → released by re-snoozing for 1 second; permanent mute → cancelled.
-- The digest is posted by the listener 15 seconds after originals start returning; an inexact `setWindow` alarm (10-minute window) is the backup. Windows ending within 3 minutes of each other share one notification (held back at most 10 minutes).
-- `digest_posted`: 0 pending, 1 shown, 2 skipped (toggle off or no permission). Skipped windows are never posted later; they remain in the in-app Digest.
-- After a reboot or app update, `DigestBootReceiver` posts any due digest and re-schedules the alarm. When the listener reconnects, held notifications that are no longer snoozed or active are marked removed.
+- After a rule change the bridge re-checks held notifications (`reconcileHeld`): still silenced with a new end → re-snoozed; no longer silenced or window over → released by re-snoozing for 1 second; permanent mute → cancelled.
+- **Twice-daily scheduled posting (replacing per-rule-end posting):** `NotificationHandlerListenerService` no longer schedules a per-rule-end notification (`postDigestRunnable`) when returning originals. Instead, `DigestNotifier` schedules one-shot inexact `AlarmManager.setAndAllowWhileIdle` alarms for the user's customizable Morning (default `7:00 AM`) and Evening (default `7:00 PM`) slots (`DigestPlanner.nextDailySlotAlarmMs` / `mostRecentCompletedDailySlot`), checking `last_posted_digest_slot_id` and the 3-hour `MAX_LATE_DIGEST_MS` guard, and querying `NotiflowDatabase.getUnreviewedEndedWindowsInRange(slot.windowStartMs, slot.windowEndMs, now)`.
+- `digest_posted`: `0` pending, `1` shown, `2` skipped (toggle off or no permission). Skipped windows are never posted later; they remain in the in-app Digest. Empty slots (`windows.isEmpty()`) post nothing.
+- After a reboot or app update (`BOOT_COMPLETED`, `MY_PACKAGE_REPLACED`) or listener reconnect (`checkHeldAfterConnect`), `DigestNotifier.postDueIfScheduled` posts any due slot within the lateness guard and `rescheduleAll` sets the next alarms; on `TIME_SET` / `TIMEZONE_CHANGED`, `DigestBootReceiver` calls `rescheduleAll` only.
 
 #### 2.1 Snooze instead of cancel
 
@@ -299,44 +305,44 @@ Work is split into two phases. Phase 1 is in-app only and needs no new permissio
 
 #### 2.2 Rule changes while notifications are snoozed
 
-- End time changed: re-snooze held notifications to the new end time and move the Notiflow notification.
-- Window already over after the edit: release immediately and send the digest.
+- End time changed: re-snooze held notifications to the new end time.
+- Window already over after the edit: release immediately (the ended window becomes eligible for the next scheduled summary slot if unreviewed).
 - Rule deleted, app removed from Notiflow, or rules turned off for that app: release immediately.
 
-#### 2.3 Notiflow end-of-rule notification
+#### 2.3 Notiflow summary notification (updated to Daily Catch-up Summary)
 
-- Notification channel "Catch-up digest" (one sound; returned originals come back quietly where Android allows it).
-- Single app: title "WhatsApp quiet hours ended", body "12 notifications are back".
-- Several windows ending together: title "Quiet hours ended", body "WhatsApp 12 · Slack 4".
-- Lock screen shows the total only (public version).
-- App names and counts only — no sender names or message text.
-- Never posted for an empty window; posted even for a single notification.
+*(Originally implemented as an end-of-rule notification; updated to twice-daily **Daily Catch-up Summary** in §3.2.)*
+
+- Notification channel `catch_up_digest` ("Catch-up digest", `IMPORTANCE_DEFAULT`, notification ID `7001`).
+- Wording: `Quiet summary · <start> – <end>`, body `<AppName>: <total> silenced` (single app) or `<total> silenced · <App1> <N1> · <App2> <N2>` (multi-app).
+- Lock screen shows total only (`Quiet summary · <total> silenced`).
+- App display names and counts only — no sender names or message text.
+- Never posted for an empty slot; posted even for a single silenced notification.
 - Tapping opens Notiflow on Activity → Digest; tapping or dismissing marks those windows reviewed.
-- Respects the Settings toggle.
+- Respects the **Daily Catch-up Summary** Settings toggle.
 
-#### 2.4 Scheduling and restarts
+#### 2.4 Scheduling and restarts (updated)
 
-- Inexact alarm scheduled only when the first notification of a window is silenced (no alarm when nothing is silenced).
-- Windows ending within the same few minutes are combined into one notification.
-- `BOOT_COMPLETED` receiver re-schedules pending digest alarms and re-checks held notifications after a restart.
-- No exact-alarm permission; ask for "battery unrestricted" only if testing shows missed digests.
+- One-shot inexact `AlarmManager.setAndAllowWhileIdle` scheduled for the next Morning or Evening slot while enabled (cancelled when toggled off).
+- `BOOT_COMPLETED` / `MY_PACKAGE_REPLACED` invoke `DigestNotifier.postDueIfScheduled` (with `last_posted_digest_slot_id` and 3-hour `MAX_LATE_DIGEST_MS` guards); `TIME_SET` / `TIMEZONE_CHANGED` invoke `DigestNotifier.rescheduleAll` only.
+- No exact-alarm permission; ask for "battery unrestricted" only if testing shows missed summaries.
 
 #### 2.5 Notification permission
 
-- Add `POST_NOTIFICATIONS` to `AndroidManifest.xml`.
+- `POST_NOTIFICATIONS` in `AndroidManifest.xml`.
 - Ask on the first open after install, and on the first open after updating to this version, if not already granted (Android 13+).
-- Ask once only; the Settings toggle re-asks or opens system notification settings.
+- Ask once only; the Settings toggle / **Allow Notiflow Notifications** re-asks or opens system notification settings.
 
 #### 2.6 Settings
 
-- New "Catch-up digest" group with the on/off toggle (default on) and the permission state.
+- **Catch-up Digest** card under **Settings → Notifications & Behavior** with **Daily Catch-up Summary** (`toggle-digest`, default on), customizable **Morning** (`7:00 AM`) and **Evening** (`7:00 PM`) time pickers (`>= 1 hour` apart), and permission state.
 
 #### 2.7 Tests, docs and device check
 
-- Unit/Kotlin tests: snooze vs cancel decision, re-snooze on edit, release on delete, combining windows, alarm only when needed.
-- Widget tests: Settings toggle and permission prompt flow, light/dark, phone/tablet.
-- Device tests on OnePlus CPH2573: originals return at the right time and open the right chat, whether they come back silently, behaviour after a restart, 20+ notifications returning at once, battery behaviour over a day.
-- Update `README.md`, `APP_FEATURES.md`, `privacy.md`, `android-notification-flow.md`, Play Store data-safety notes.
+- Unit/Kotlin tests: snooze vs cancel decision, re-snooze on edit, release on delete, slot boundaries (`nextDailySlotAlarmMs`, `mostRecentCompletedDailySlot`), duplicate/lateness guards (`shouldPostDailySlot`), wording (`scheduledDigestText`), and Reset All (`DigestNotifier.reset`).
+- Widget tests: Settings toggle, Morning/Evening pickers, 1-hour validation, 12h/24h formatting, and permission prompt flow — light/dark, phone/tablet.
+- Device tests on OnePlus CPH2573: originals return at the right time and open the right chat, whether they come back silently, twice-daily Morning/Evening delivery, behaviour after a restart / `TIME_SET` / `TIMEZONE_CHANGED`, 20+ notifications returning at once, battery behaviour over a day.
+- Keep `APP_FEATURES.md`, `docs/settings-layout.md`, `docs/reset-all-protocol.md`, `docs/privacy.md`, `docs/android-notification-flow.md` aligned.
 
 **Phase 2 is done when:** a rule ending brings back the original notifications and exactly one Notiflow notification, rule edits and deletions behave as in 2.2, and all device checks pass.
 
@@ -356,7 +362,7 @@ Scenarios seen while testing on the phone, what happened, and the outcome.
 | 8 | `POST_NOTIFICATIONS` permission | Asked once on first open after the update; granted | Works as designed |
 | 9 | "Catch-up digest" channel on OnePlus | Default importance, but OnePlus turns banners off for new channels, so the notification appears in the shade without a pop-up | Device setting; the user can enable banners in system notification settings |
 
-Still to check on the device: behaviour after a restart, 20+ notifications returning at once, whether returned originals alert again, and battery use over a day.
+Still to check on the device: behaviour after a restart/`TIME_SET`/`TIMEZONE_CHANGED`, twice-daily **Daily Catch-up Summary** delivery under Doze, 20+ notifications returning at once, whether returned originals alert again, and battery use over a day. (Note: finding #2 above recorded the earlier per-rule-end timing before the switch to twice-daily **Daily Catch-up Summary**.)
 
 ## 9. Decision — swipe to delete (v1.6.1)
 

@@ -385,10 +385,10 @@ flowchart TD
   * **Wide Tablet (`>= 900 dp`) — Master-Detail Split View**: `340 dp` left master pane with `AppUpdateNotice`, a compact **Focus Shield** card (`ENGINE & BACKGROUND SERVICES`), and the five-category selector; `Expanded` right detail pane displaying the selected category's sections.
 * **Five Settings Categories**:
   1. **Saved Rules**: Fixed *Focus Hours* default rule (`DEFAULT`), custom saved rule templates (Edit / Delete), and **Add rule**.
-  2. **Notifications & Behavior** (shows an error-colored attention dot when Catch-up Digest is enabled without notification permission):
+  2. **Notifications & Behavior** (shows a live summary subtitle and an error-colored attention dot when either summary notification toggle is active without `POST_NOTIFICATIONS` permission):
      - **Triage & Automation Preferences**: **Keep Unmanaged Apps Untouched** and **24-Hour Time Format** toggles.
-     - **Catch-up Digest**: **Notify When Quiet Hours End** toggle (`ALLOWED` or `NEEDS PERMISSION` pill, plus **Allow Notiflow Notifications** when needed).
-     - **Weekly Insights**: **Collect Insights** toggle.
+     - **Catch-up Digest**: **Daily Catch-up Summary** toggle (shows `NEEDS PERMISSION` only when permission is missing), customizable **Morning** (default `7:00 AM`) and **Evening** (default `7:00 PM`) time pickers (`>= 1 hour` apart, formatted in 12h/24h), one reset control that restores both defaults, and **Allow Notiflow Notifications** when needed.
+     - **Weekly Insights**: **Collect Insights** toggle and **Sunday Insights Summary** toggle (Sunday `9:00 AM` / `09:00` weekly recap; disabled when **Collect Insights** is off; shows `NEEDS PERMISSION` and **Allow Notiflow Notifications** only when permission is missing and Daily Catch-up Summary is off; no `ALLOWED` badge).
   3. **Backup & Data**:
      - **Rules Backup & Portability**: **Export Rules** / **Export Rules Backup** (opens selective export sheet before the system save picker), **Import Rules** / **Import Rules Backup** (opens system file picker and selective restore flow, then **Import complete** summary sheet), and **Dormant Vault** (`N APPS` / `N APP` pill opening the vaulted uninstalled-apps sheet).
      - **Insights Data**: **Weekly Insights Data** card and **Clear Insights data** action (clears 30-day aggregate counts while keeping Activity and settings).
@@ -453,6 +453,6 @@ flowchart TD
 ## 7. Planned Features
 
 * [x] **Catch-Up Digest Phase 1**: Dashboard tab (greeting, Intercepted/Permitted cards, quick pauses, digest overview), Digest view in Activity, and on-device SQLite storage with 30-day retention.
-* [x] **Catch-Up Digest Phase 2**: When a rule window ends, silenced notifications come back (Android snooze) and one short Notiflow notification says how many are back (device checks pending). Full spec and every agreed decision: [`docs/catch-up-digest.md`](docs/catch-up-digest.md).
+* [x] **Catch-Up Digest Phase 2 & Scheduled Summaries**: When a rule window ends, snoozed originals still return from Android automatically and `Activity → Digest` still tracks `rule_windows`, while Notiflow's summary notifications fire twice daily at customizable Morning/Evening times (default `7:00 AM` & `7:00 PM`) when unreviewed silenced windows exist, plus an optional Sunday `9:00 AM` **Weekly Insights** summary notification (Kotlin unit tests pass; instrumentation & physical-device checks pending). Full specs: [`docs/catch-up-digest.md`](docs/catch-up-digest.md) and [`docs/weekly-focus-insights.md`](docs/weekly-focus-insights.md).
 * [x] **Apply rules to many apps** (v1.6.1): Floating *Apply rules* button on the Rules tab opens a wizard (phone: Rules → Apps → Review; tablet: side by side) to apply several saved rules to several apps at once, skipping duplicates, followed by a result sheet with flexible undo. Full spec: [`docs/apply-rules.md`](docs/apply-rules.md).
 * [x] **Shared installed-apps list & uninstalled apps** (v1.6.1): One app-wide installed-apps list loaded in the background from the dashboard; icons fetched on demand (Activity log shows instantly, Add Apps loads icons in screen-sized batches on phone and tablet); apps with rules that get uninstalled are shown greyed with an "Uninstalled" badge on Rules and Activity. Full spec: [`docs/installed-apps-cache.md`](docs/installed-apps-cache.md).

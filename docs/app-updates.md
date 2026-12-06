@@ -22,19 +22,19 @@ mandatory minimum version. Other platforms do not query Google Play.
   completion, not consent, enables **Restart to update**. Restart happens only
   after this explicit action. Closing the progress notice does not cancel the
   Play-managed download.
-- Settings shares the shell's update state. On `< 900 dp` (phone and portrait
-  tablet), the Root Hub version footer remains tappable to check manually, but
-  its action label appears only while checking, an update is available,
-  downloading, downloaded, or installing; idle, unavailable and up-to-date states
-  do not add an ordinary action label below the version, and the phone
-  **About & Updates** sub-page omits the footer and idle check label. On tablet
-  (`>= 600 dp`, under **Settings → About & Updates**), the version card keeps
-  its update controls. A manual check bypasses the normal cooldown and reports
-  up-to-date or unavailable results; a known update or downloaded update uses
-  the corresponding action.
+- Settings shares the shell's update state. The `< 900 dp` Root Hub has no
+  version/update footer. On phones (`< 600 dp`), the compact footer is at the
+  bottom of **Settings → About & Updates**; on tablets (`>= 600 dp`), that
+  category uses the version card with its update controls. Update action labels
+  appear only while checking, an update is available, downloading, downloaded,
+  or installing; idle, unavailable and up-to-date states do not add an ordinary
+  action label below the version. A manual check bypasses the normal cooldown
+  and reports up-to-date or unavailable results; a known update or downloaded
+  update uses the corresponding action.
 - If an in-app update is not allowed, **Open Google Play** opens the official
-  Play Store app. When a check is unavailable, the phone footer remains a retry
-  target and Settings offers this separate fallback. Neither path opens an embedded browser.
+  Play Store app. When a check is unavailable, the phone footer in **About &
+  Updates** remains a retry target and Settings offers this separate fallback.
+  Neither path opens an embedded browser.
   If the Play Store is missing, disabled or inaccessible, the app reports the
   failure instead of silently routing elsewhere.
 - Normal releases use the flexible flow only when Play allows it. Notiflow
