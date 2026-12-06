@@ -596,16 +596,25 @@ class DashboardScreenState extends State<DashboardScreen>
     final textMuted = isDark
         ? const Color(0xFF9AA79B)
         : AppTheme.lightOnSurfaceVariant;
+    final interceptedBackground = Color.alphaBlend(
+      (isDark ? AppTheme.darkPrimary : AppTheme.lightPrimaryContainer)
+          .withValues(alpha: isDark ? 0.12 : 0.3),
+      isDark ? AppTheme.darkSurfaceContainer : AppTheme.lightSurface,
+    );
+    final permittedBackground = isDark
+        ? Color.alphaBlend(
+            AppTheme.darkSecondary.withValues(alpha: 0.16),
+            AppTheme.darkSurfaceContainer,
+          )
+        : AppTheme.permittedSurface;
     if (!isTablet) {
-      final cardBg = isDark
-          ? const Color(0xFF1A211D)
-          : AppTheme.lightSurfaceContainer;
       final cardBorder = isDark ? const Color(0xFF2A362F) : Colors.transparent;
 
       Widget phoneCard({
         required String label,
         required int? count,
         required String unit,
+        required Color background,
         required VoidCallback? onTap,
         required Key key,
       }) {
@@ -618,7 +627,7 @@ class DashboardScreenState extends State<DashboardScreen>
             child: Ink(
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
-                color: cardBg,
+                color: background,
                 borderRadius: BorderRadius.circular(12),
                 border: Border.all(color: cardBorder),
                 boxShadow: [
@@ -644,28 +653,37 @@ class DashboardScreenState extends State<DashboardScreen>
                     ),
                   ),
                   const SizedBox(height: 8),
-                  Wrap(
-                    spacing: 4,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      Text(
-                        count?.toString() ?? '–',
-                        style: GoogleFonts.newsreader(
-                          fontSize: 26,
-                          height: 34 / 26,
-                          fontWeight: FontWeight.w400,
-                          color: textMain,
+                  Text.rich(
+                    TextSpan(
+                      children: [
+                        WidgetSpan(
+                          alignment: PlaceholderAlignment.baseline,
+                          baseline: TextBaseline.alphabetic,
+                          child: Text(
+                            count?.toString() ?? '–',
+                            style: GoogleFonts.newsreader(
+                              fontSize: 26,
+                              height: 34 / 26,
+                              fontWeight: FontWeight.w400,
+                              color: textMain,
+                            ),
+                          ),
                         ),
-                      ),
-                      Text(
-                        unit,
-                        style: GoogleFonts.plusJakartaSans(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w700,
-                          color: textMuted,
+                        const TextSpan(text: ' '),
+                        WidgetSpan(
+                          alignment: PlaceholderAlignment.baseline,
+                          baseline: TextBaseline.alphabetic,
+                          child: Text(
+                            unit,
+                            style: GoogleFonts.plusJakartaSans(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                              color: textMuted,
+                            ),
+                          ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ],
               ),
@@ -683,6 +701,7 @@ class DashboardScreenState extends State<DashboardScreen>
                 label: 'Intercepted',
                 count: blocked,
                 unit: blocked == 1 ? 'item' : 'items',
+                background: interceptedBackground,
                 onTap: widget.onOpenSilenced,
                 key: const ValueKey('dashboard-intercepted'),
               ),
@@ -693,6 +712,7 @@ class DashboardScreenState extends State<DashboardScreen>
                 label: 'Permitted',
                 count: allowed,
                 unit: allowed == 1 ? 'item' : 'items',
+                background: permittedBackground,
                 onTap: widget.onOpenAllowed,
                 key: const ValueKey('dashboard-permitted'),
               ),
@@ -702,9 +722,6 @@ class DashboardScreenState extends State<DashboardScreen>
       );
     }
 
-    final cardBg = isDark
-        ? AppTheme.darkSurfaceContainer
-        : AppTheme.lightSurfaceContainerLowest;
     final cardBorder = isDark
         ? AppTheme.darkSurfaceContainerHigh.withOpacity(0.3)
         : Colors.transparent;
@@ -730,6 +747,7 @@ class DashboardScreenState extends State<DashboardScreen>
       required int? count,
       required String label,
       required Color accent,
+      required Color background,
       required VoidCallback? onTap,
       required Key key,
     }) {
@@ -741,7 +759,7 @@ class DashboardScreenState extends State<DashboardScreen>
           borderRadius: BorderRadius.circular(12),
           child: Ink(
             decoration: BoxDecoration(
-              color: cardBg,
+              color: background,
               borderRadius: BorderRadius.circular(12),
               border: Border.all(color: cardBorder),
               boxShadow: [
@@ -809,6 +827,7 @@ class DashboardScreenState extends State<DashboardScreen>
             iconFg: iconMutedFg,
             count: blocked,
             label: 'Intercepted',
+            background: interceptedBackground,
             accent: primary.withOpacity(isDark ? 0.3 : 0.2),
             onTap: widget.onOpenSilenced,
             key: const ValueKey('dashboard-intercepted'),
@@ -822,6 +841,7 @@ class DashboardScreenState extends State<DashboardScreen>
             iconFg: onSecContainer,
             count: allowed,
             label: 'Permitted',
+            background: permittedBackground,
             accent: secondary.withOpacity(0.3),
             onTap: widget.onOpenAllowed,
             key: const ValueKey('dashboard-permitted'),

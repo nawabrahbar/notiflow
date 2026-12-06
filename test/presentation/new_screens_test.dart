@@ -1717,6 +1717,59 @@ void main() {
   }
 
   for (final scenario in [
+    (width: 390.0, dark: false),
+    (width: 390.0, dark: true),
+    (width: 1024.0, dark: false),
+    (width: 1024.0, dark: true),
+  ]) {
+    testWidgets('Dashboard metric colors remain readable at $scenario', (
+      tester,
+    ) async {
+      tester.view.physicalSize = Size(scenario.width, 1100);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: scenario.dark ? AppTheme.darkTheme : AppTheme.lightTheme,
+          home: DashboardScreen(repository: repository, view: DashboardView.home),
+        ),
+      );
+      await flushFontsAndSettle(tester);
+
+      Color background(String key) {
+        final card = find.byKey(ValueKey('dashboard-$key'));
+        final ink = tester.widget<Ink>(
+          find.descendant(of: card, matching: find.byType(Ink)).first,
+        );
+        return (ink.decoration! as BoxDecoration).color!;
+      }
+
+      final intercepted = background('intercepted');
+      final permitted = background('permitted');
+      expect(intercepted, isNot(permitted));
+      final foreground = scenario.dark
+          ? AppTheme.darkOnSurface
+          : AppTheme.lightOnSurface;
+      final label = scenario.dark
+          ? (scenario.width < 600
+                ? const Color(0xFF9AA79B)
+                : AppTheme.darkOnSurfaceVariant)
+          : AppTheme.lightOnSurfaceVariant;
+      for (final color in [intercepted, permitted]) {
+        final light = [color.computeLuminance(), foreground.computeLuminance()]
+          ..sort();
+        final labelLight = [color.computeLuminance(), label.computeLuminance()]
+          ..sort();
+        expect((light.last + 0.05) / (light.first + 0.05), greaterThanOrEqualTo(4.5));
+        expect((labelLight.last + 0.05) / (labelLight.first + 0.05), greaterThanOrEqualTo(4.5));
+      }
+    });
+  }
+
+  for (final scenario in [
     (width: 390.0, textScale: 1.0, count: 315),
     (width: 320.0, textScale: 1.5, count: 1234),
   ]) {
@@ -1768,6 +1821,24 @@ void main() {
       expect(tester.widget<Text>(count).style?.fontSize, 26);
       expect(tester.getRect(count).right, lessThan(tester.getRect(card).right));
       expect(tester.getSize(card).height, tester.getSize(otherCard).height);
+      if (scenario.textScale == 1) {
+        final unit = find.descendant(of: card, matching: find.text('items'));
+        final countBox = tester.renderObject<RenderBox>(count);
+        final unitBox = tester.renderObject<RenderBox>(unit);
+        final countBaseline =
+            tester.getTopLeft(count).dy +
+            countBox.getDryBaseline(
+              BoxConstraints.tight(countBox.size),
+              TextBaseline.alphabetic,
+            )!;
+        final unitBaseline =
+            tester.getTopLeft(unit).dy +
+            unitBox.getDryBaseline(
+              BoxConstraints.tight(unitBox.size),
+              TextBaseline.alphabetic,
+            )!;
+        expect(countBaseline, closeTo(unitBaseline, 0.1));
+      }
       expect(find.text('MUTED'), findsNothing);
       expect(find.text('ALERTS'), findsNothing);
       expect(tester.takeException(), isNull);
@@ -2235,6 +2306,8 @@ void main() {
       await flushFontsAndSettle(tester);
       expect(repository.getActiveOverride('global_mute')?.durationMinutes, 30);
       expect(find.text('All apps muted'), findsOneWidget);
+      expect(find.text('ACTIVE'), findsOneWidget);
+      expect(find.byKey(const Key('quick_mute_all_progress')), findsOneWidget);
       expect(find.byKey(const Key('quick_mute_all_15')), findsNothing);
       expect(
         tester
@@ -2243,11 +2316,42 @@ void main() {
         startsWith('30 min left · until '),
       );
 
-      await tester.tap(find.byKey(const Key('quick_mute_all_extend')));
+      final extendFinder = find.byKey(const Key('quick_mute_all_extend'));
+      final endFinder = find.byKey(const Key('quick_mute_all_end'));
+      expect(
+        find.descendant(
+          of: extendFinder,
+          matching: find.byIcon(Icons.more_time_rounded),
+        ),
+        findsOneWidget,
+      );
+      final stopIconFinder = find.descendant(
+        of: endFinder,
+        matching: find.byIcon(Icons.stop_circle_outlined),
+      );
+      expect(stopIconFinder, findsOneWidget);
+      expect(
+        tester.widget<Icon>(stopIconFinder).color,
+        AppTheme.darkError,
+      );
+      expect(
+        tester.getTopLeft(extendFinder).dy,
+        greaterThan(
+          tester.getBottomLeft(find.byKey(const Key('quick_mute_all_progress'))).dy,
+        ),
+      );
+      expect(
+        tester.getTopLeft(endFinder).dy,
+        greaterThan(
+          tester.getBottomLeft(find.byKey(const Key('quick_mute_all_progress'))).dy,
+        ),
+      );
+
+      await tester.tap(extendFinder);
       await flushFontsAndSettle(tester);
       expect(repository.getActiveOverride('global_mute')?.durationMinutes, 45);
 
-      await tester.tap(find.byKey(const Key('quick_mute_all_end')));
+      await tester.tap(endFinder);
       await flushFontsAndSettle(tester);
       expect(repository.getActiveOverride('global_mute'), isNull);
       expect(find.byKey(const Key('quick_mute_all_15')), findsOneWidget);
@@ -2264,6 +2368,58 @@ void main() {
       );
     },
   );
+
+  for (final scenario in [
+    (name: 'light', theme: AppTheme.lightTheme, expectedError: AppTheme.lightError, scale: 1.0),
+    (name: 'dark', theme: AppTheme.darkTheme, expectedError: AppTheme.darkError, scale: 1.0),
+    (name: 'dark-large-text', theme: AppTheme.darkTheme, expectedError: AppTheme.darkError, scale: 1.4),
+  ]) {
+    testWidgets(
+      'QuickMuteAllCard active card fits 360px phone without overflow (${scenario.name})',
+      (WidgetTester tester) async {
+        tester.view.physicalSize = const Size(360, 800);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: scenario.theme,
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(context).copyWith(
+                textScaler: TextScaler.linear(scenario.scale),
+              ),
+              child: child!,
+            ),
+            home: Scaffold(
+              body: Padding(
+                padding: const EdgeInsets.all(20),
+                child: QuickMuteAllCard(repository: repository),
+              ),
+            ),
+          ),
+        );
+        await flushFontsAndSettle(tester);
+
+        await tester.tap(find.byKey(const Key('quick_mute_all_15')));
+        await flushFontsAndSettle(tester);
+
+        expect(find.text('All apps muted'), findsOneWidget);
+        expect(find.text('ACTIVE'), findsOneWidget);
+        expect(find.byKey(const Key('quick_mute_all_progress')), findsOneWidget);
+        final stopIcon = tester.widget<Icon>(
+          find.descendant(
+            of: find.byKey(const Key('quick_mute_all_end')),
+            matching: find.byIcon(Icons.stop_circle_outlined),
+          ),
+        );
+        expect(stopIcon.color, scenario.expectedError);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
 
   testWidgets(
     'SettingsScreen displays Engine status, Zero Telemetry card, and Triage preferences',
