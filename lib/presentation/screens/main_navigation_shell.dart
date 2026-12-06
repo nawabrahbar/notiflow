@@ -20,8 +20,8 @@ import '../../platform/android_notification_platform.dart';
 /// Main navigation shell housing responsive navigation:
 /// - Tablet (>= 600dp): Left persistent Navigation Rail (w-22 / 88dp)
 /// - Phone (< 600dp): Bottom Navigation Bar
-/// Both show Dashboard, Rules, Activity and Settings. Add Apps opens as its own
-/// page from the Rules tab.
+/// Both show Dashboard, Apps, Activity and Settings. Add Apps opens as its own
+/// page from the Apps tab.
 class MainNavigationShell extends StatefulWidget {
   static const int dashboardTab = 0;
   static const int rulesTab = 1;
@@ -240,7 +240,7 @@ class MainNavigationShellState extends State<MainNavigationShell>
       case MainNavigationShell.dashboardTab:
         return 'Notiflow';
       case MainNavigationShell.rulesTab:
-        return 'Rules';
+        return 'Managed Apps';
       case MainNavigationShell.activityTab:
         return 'Activity Log';
       case MainNavigationShell.settingsTab:
@@ -351,7 +351,7 @@ class MainNavigationShellState extends State<MainNavigationShell>
                         const SizedBox(height: 12),
                         _TabletNavRailItem(
                           icon: Icons.tune,
-                          label: 'Rules',
+                          label: 'Apps',
                           isSelected:
                               _currentIndex == MainNavigationShell.rulesTab,
                           onTap: () => switchTab(MainNavigationShell.rulesTab),
@@ -460,7 +460,7 @@ class MainNavigationShellState extends State<MainNavigationShell>
                           ),
                           _PhoneBottomNavItem(
                             svg: _NavSvgIcons.rules,
-                            label: 'Rules',
+                            label: 'Apps',
                             isSelected:
                                 _currentIndex == MainNavigationShell.rulesTab,
                             onTap: () =>

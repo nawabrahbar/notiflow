@@ -912,17 +912,56 @@ void main() {
         await flushFontsAndSettle(tester);
 
         final scroll = find.byKey(const ValueKey('activity-detail-scroll'));
+        final messageScroll = find.byKey(
+          const ValueKey('activity-detail-message-scroll'),
+        );
         expect(scroll, findsOneWidget);
-        expect(find.byType(Scrollbar), findsWidgets);
+        expect(messageScroll, findsOneWidget);
+        expect(find.byType(Scrollbar), findsNWidgets(2));
         expect(
           tester.getSize(find.byType(BottomSheet)).height,
           lessThanOrEqualTo(844 * 0.85),
         );
         expect(
-          find.descendant(of: scroll, matching: find.text(message)),
+          tester.getSize(messageScroll).height,
+          lessThanOrEqualTo(844 * 0.45),
+        );
+        expect(
+          find.descendant(of: messageScroll, matching: find.text(message)),
           findsOneWidget,
         );
         expect(tester.takeException(), isNull);
+
+        if (scenario.scale == 1.0) {
+          final sheetRect = tester.getRect(find.byType(BottomSheet));
+          final headerFinder = find.byKey(
+            const ValueKey('activity-detail-app-icon'),
+          );
+          final deleteFinder = find.text('Delete');
+          final initialHeaderRect = tester.getRect(headerFinder);
+          final initialDeleteRect = tester.getRect(deleteFinder);
+          expect(initialHeaderRect.top, greaterThanOrEqualTo(sheetRect.top));
+          expect(initialDeleteRect.bottom, lessThanOrEqualTo(sheetRect.bottom));
+
+          await tester.drag(messageScroll, const Offset(0, -200));
+          await tester.pumpAndSettle();
+          final innerScrollable = tester.state<ScrollableState>(
+            find.descendant(
+              of: messageScroll,
+              matching: find.byType(Scrollable),
+            ),
+          );
+          expect(innerScrollable.position.pixels, greaterThan(0));
+          expect(
+            tester.getRect(headerFinder).top,
+            equals(initialHeaderRect.top),
+          );
+          expect(
+            tester.getRect(deleteFinder).top,
+            equals(initialDeleteRect.top),
+          );
+        }
+
         await tester.ensureVisible(find.text('Delete'));
         await tester.pumpAndSettle();
         final button = tester.getRect(find.text('Delete'));
@@ -3265,9 +3304,10 @@ void main() {
         );
         await flushFontsAndSettle(tester);
 
-        for (final label in ['Dashboard', 'Rules', 'Activity', 'Settings']) {
+        for (final label in ['Dashboard', 'Apps', 'Activity', 'Settings']) {
           expect(find.text(label), findsWidgets);
         }
+        expect(find.text('Rules'), findsNothing);
         // Dashboard is the start tab.
         expect(find.byKey(const Key('digest_overview_card')), findsOneWidget);
         final labels = tester
@@ -3283,7 +3323,7 @@ void main() {
               ].contains(d),
             )
             .toList();
-        expect(labels, ['Dashboard', 'Rules', 'Activity', 'Settings']);
+        expect(labels, ['Dashboard', 'Apps', 'Activity', 'Settings']);
         if (scenario.tablet) {
           expect(find.byType(SvgPicture), findsNothing);
           expect(find.byIcon(Icons.dashboard_outlined), findsOneWidget);
@@ -3301,11 +3341,15 @@ void main() {
         await flushFontsAndSettle(tester);
         expect(find.text('Settings'), findsWidgets);
 
-        await tester.tap(find.text('Rules').last);
+        await tester.tap(find.text('Apps').last);
         await flushFontsAndSettle(tester);
+        expect(
+          tester.widget<StitchHeader>(find.byType(StitchHeader)).title,
+          'Managed Apps',
+        );
         expect(find.text('MANAGED APPS'), findsOneWidget);
 
-        // Add Apps opens as its own page from Rules.
+        // Add Apps opens as its own page from Apps.
         await tester.tap(find.text('Add Apps').first);
         await flushFontsAndSettle(tester);
         expect(find.byType(AddAppsScreen), findsOneWidget);
@@ -3995,14 +4039,14 @@ void main() {
 
         double top(String t) => tester.getTopLeft(find.text(t)).dy;
         expect(
-          top('Remove from Rules Page'),
+          top('Remove from Apps Page'),
           greaterThan(top('Add Schedule Rule')),
         );
         final done = find.byKey(const ValueKey('app-details-done-fab'));
         expect(done.hitTestable(), findsOneWidget);
         expect(find.text('Save Changes'), findsNothing);
         expect(
-          tester.getBottomLeft(find.text('Remove from Rules Page')).dy,
+          tester.getBottomLeft(find.text('Remove from Apps Page')).dy,
           lessThan(tester.getTopLeft(done).dy),
         );
         await tester.tap(done);
@@ -4837,7 +4881,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(tester.getRect(done), rect);
         expect(
-          tester.getBottomLeft(find.text('Remove from Rules Page')).dy,
+          tester.getBottomLeft(find.text('Remove from Apps Page')).dy,
           lessThan(rect.top),
         );
         await tester.tap(done);

@@ -564,7 +564,7 @@ class DashboardScreenState extends State<DashboardScreen>
       builder: (ctx) => AppConfirmationDialog(
         title: 'Delete $count ${count == 1 ? 'Rule' : 'Rules'}?',
         message:
-            'This will stop monitoring the selected ${count == 1 ? 'app' : 'apps'} and remove associated schedule rules from the Rules Page.',
+            'This will stop monitoring the selected ${count == 1 ? 'app' : 'apps'} and remove associated schedule rules from the Apps page.',
         confirmLabel: 'Delete',
         destructive: true,
         onCancel: () => Navigator.of(ctx).pop(false),
@@ -577,7 +577,10 @@ class DashboardScreenState extends State<DashboardScreen>
       await widget.repository.deleteAppsAndRules(ids);
       setState(() => _selectedAppIds.clear());
       if (mounted) {
-        AppToast.show(context, message: 'Removed $count apps from Rules page');
+        AppToast.show(
+          context,
+          message: 'Removed $count ${count == 1 ? 'app' : 'apps'} from Apps page',
+        );
       }
     }
   }

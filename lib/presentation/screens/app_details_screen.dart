@@ -941,7 +941,7 @@ class AppDetailsScreen extends StatelessWidget {
                   ],
                 );
 
-                // Destructive "Remove from Rules Page" Button
+                // Destructive "Remove from Apps Page" Button
                 final removeFromRulesButton = OutlinedButton.icon(
                   onPressed: () async {
                     await repository.deleteAppsAndRules([currentApp.id]);
@@ -949,7 +949,7 @@ class AppDetailsScreen extends StatelessWidget {
                     AppToast.show(
                       context,
                       message:
-                          'Removed "${currentApp.displayName}" from Rules page!',
+                          'Removed "${currentApp.displayName}" from Apps page!',
                     );
                     if (Navigator.of(context).canPop()) {
                       Navigator.of(context).pop();
@@ -970,7 +970,7 @@ class AppDetailsScreen extends StatelessWidget {
                     color: Color(0xFFEF4444),
                   ),
                   label: const Text(
-                    'Remove from Rules Page',
+                    'Remove from Apps Page',
                     style: TextStyle(color: Color(0xFFEF4444)),
                   ),
                   style: OutlinedButton.styleFrom(
