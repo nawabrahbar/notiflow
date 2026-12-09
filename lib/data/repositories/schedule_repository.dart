@@ -19,6 +19,7 @@ import '../../domain/models/rule_template.dart';
 import '../../platform/android_notification_platform.dart';
 import '../../platform/notification_platform_interface.dart';
 import '../../platform/platform_factory.dart';
+import '../../platform/quick_mute_platform.dart';
 
 /// Central repository managing active applications, schedules, saved templates, and overrides.
 /// Extends [ChangeNotifier] for reactive Flutter UI state updates.
@@ -45,6 +46,93 @@ class ScheduleRepository extends ChangeNotifier {
   String _defaultScheduleMode = 'allow';
   bool _use24HourFormat = false;
   bool _isInitialized = false;
+  int _globalRequest = 0;
+  int _globalMutations = 0;
+  bool _nativeGlobalsInitialized = false;
+  bool _disposed = false;
+  String? _globalOverrideError;
+
+  QuickMutePlatform? get _quickMutePlatform => switch (_platformService) {
+    QuickMutePlatform platform => platform,
+    _ => null,
+  };
+
+  String? get globalOverrideError => _globalOverrideError;
+
+  TemporaryOverride? get activeGlobalMute {
+    final effective =
+        _overrides['global_mute'] ??
+        _overrides['global_allow'] ??
+        _overrides['global'];
+    return effective != null &&
+            effective.mode == OverrideMode.block &&
+            effective.isActive
+        ? effective
+        : null;
+  }
+
+  Future<void> refreshGlobalOverrides() async {
+    final platform = _quickMutePlatform;
+    if (platform == null || _globalMutations > 0) return;
+    final request = ++_globalRequest;
+    try {
+      final state = await platform.readGlobalOverrides();
+      if (_disposed || request != _globalRequest) return;
+      _applyGlobalState(state);
+      _globalOverrideError = null;
+      notifyListeners();
+    } catch (error) {
+      if (!_disposed && request == _globalRequest) {
+        _globalOverrideError =
+            'Could not refresh Quick Mute. Try again in Notiflow.';
+        notifyListeners();
+      }
+      rethrow;
+    }
+  }
+
+  void _applyGlobalState(GlobalOverrideState state) {
+    if (!state.initialized) return;
+    _nativeGlobalsInitialized = true;
+    _overrides.removeWhere((key, _) => _globalOverrideKeys.contains(key));
+    final byKey = {for (final item in state.overrides) item.appId: item};
+    final effective =
+        byKey['global_mute'] ?? byKey['global_allow'] ?? byKey['global'];
+    if (effective != null) _overrides[effective.appId] = effective;
+  }
+
+  void _onGlobalOverridesUpdated() {
+    unawaited(
+      refreshGlobalOverrides().catchError((Object error) {
+        debugPrint('Quick Mute refresh failed: $error');
+      }),
+    );
+  }
+
+  Future<void> _changeNativeGlobal({
+    required String action,
+    Duration? duration,
+    TemporaryOverride? replacement,
+  }) async {
+    final platform = _quickMutePlatform;
+    if (platform == null) return;
+    final request = ++_globalRequest;
+    ++_globalMutations;
+    try {
+      final state = await platform.changeGlobalOverride(
+        action: action,
+        duration: duration,
+        replacement: replacement,
+      );
+      if (_disposed || request != _globalRequest) return;
+      _applyGlobalState(state);
+      _globalOverrideError = null;
+      notifyListeners();
+    } finally {
+      --_globalMutations;
+      if (!_disposed && _globalMutations == 0) _onGlobalOverridesUpdated();
+    }
+  }
 
   ScheduleRepository({
     NotificationPlatformInterface? platformService,
@@ -107,6 +195,16 @@ class ScheduleRepository extends ChangeNotifier {
       _schedules = decoded
           .map((e) => ScheduleRule.fromJson(e as Map<String, dynamic>))
           .toList();
+      if (decoded.any(
+        (entry) => entry is Map && entry.containsKey('silencePhone'),
+      )) {
+        if (!await prefs.setString(
+          _keySchedules,
+          jsonEncode(_schedules.map((rule) => rule.toJson()).toList()),
+        )) {
+          throw StateError('Could not remove obsolete schedule settings');
+        }
+      }
     }
 
     final templatesJson = prefs.getString(_keyRuleTemplates);
@@ -118,6 +216,18 @@ class ScheduleRepository extends ChangeNotifier {
               (e) => RuleTemplate.fromJson(Map<String, dynamic>.from(e as Map)),
             )
             .toList();
+        if (decoded.any(
+          (entry) => entry is Map && entry.containsKey('silencePhone'),
+        )) {
+          if (!await prefs.setString(
+            _keyRuleTemplates,
+            jsonEncode(
+              _ruleTemplates.map((template) => template.toJson()).toList(),
+            ),
+          )) {
+            throw StateError('Could not remove obsolete saved-rule settings');
+          }
+        }
       } catch (e) {
         debugPrint('Failed to decode saved rule templates: $e');
         _ruleTemplates = [RuleTemplate.defaultWorkFocus];
@@ -142,6 +252,8 @@ class ScheduleRepository extends ChangeNotifier {
     _defaultScheduleMode = prefs.getString(_keyDefaultScheduleMode) ?? 'allow';
     _use24HourFormat = prefs.getBool(_keyUse24HourFormat) ?? false;
 
+    _quickMutePlatform?.addGlobalOverridesListener(_onGlobalOverridesUpdated);
+    await refreshGlobalOverrides();
     _isInitialized = true;
     notifyListeners();
 
@@ -198,6 +310,7 @@ class ScheduleRepository extends ChangeNotifier {
 
   /// Resets all managed apps, rules, overrides, and native activity logs.
   Future<void> resetAllRules() async {
+    await _changeNativeGlobal(action: 'end');
     _managedApps.clear();
     _schedules.clear();
     _overrides.clear();
@@ -208,6 +321,8 @@ class ScheduleRepository extends ChangeNotifier {
 
   /// Clears local configuration after the native reset has completed.
   Future<void> resetAllData() async {
+    ++_globalRequest;
+    _globalOverrideError = null;
     _managedApps.clear();
     _schedules.clear();
     _overrides.clear();
@@ -690,6 +805,12 @@ class ScheduleRepository extends ChangeNotifier {
 
   /// Sets a temporary override for an application (or globally).
   Future<void> setOverride(TemporaryOverride override) async {
+    if (_globalOverrideKeys.contains(override.appId) &&
+        _quickMutePlatform != null) {
+      await _changeNativeGlobal(action: 'replace', replacement: override);
+      await _persist();
+      return;
+    }
     if (_globalOverrideKeys.contains(override.appId)) {
       for (final key in _globalOverrideKeys) {
         _overrides.remove(key);
@@ -704,6 +825,11 @@ class ScheduleRepository extends ChangeNotifier {
     required String appId,
     required Duration duration,
   }) async {
+    if (appId == 'global_mute' && _quickMutePlatform != null) {
+      await _changeNativeGlobal(action: 'start', duration: duration);
+      await _persist();
+      return;
+    }
     final now = DateTime.now();
     final override = TemporaryOverride(
       id: 'override_${now.millisecondsSinceEpoch}',
@@ -722,6 +848,11 @@ class ScheduleRepository extends ChangeNotifier {
     required String appId,
     required Duration extra,
   }) async {
+    if (appId == 'global_mute' && _quickMutePlatform != null) {
+      await _changeNativeGlobal(action: 'extend', duration: extra);
+      await _persist();
+      return;
+    }
     final current = _overrides[appId];
     if (current == null || !current.isActive) {
       await setTemporaryMute(appId: appId, duration: extra);
@@ -757,6 +888,11 @@ class ScheduleRepository extends ChangeNotifier {
 
   /// Clears any active temporary override for [appId].
   Future<void> clearOverride(String appId) async {
+    if (_globalOverrideKeys.contains(appId) && _quickMutePlatform != null) {
+      await _changeNativeGlobal(action: 'end');
+      await _persist();
+      return;
+    }
     bool removed = _overrides.remove(appId) != null;
     if (_globalOverrideKeys.contains(appId)) {
       for (final key in _globalOverrideKeys) {
@@ -1309,7 +1445,6 @@ class ScheduleRepository extends ChangeNotifier {
       if (appsList == null && schedulesList == null && templatesList == null) {
         return null;
       }
-
       final importedApps = appsList != null
           ? appsList
                 .map(
@@ -1393,6 +1528,7 @@ class ScheduleRepository extends ChangeNotifier {
       }
 
       if (replaceAll) {
+        await _changeNativeGlobal(action: 'end');
         _managedApps = importedApps;
         _schedules = importedSchedules;
         if (importedTemplates.isNotEmpty) {
@@ -1494,6 +1630,7 @@ class ScheduleRepository extends ChangeNotifier {
     }
 
     if (replaceAll) {
+      await _changeNativeGlobal(action: 'end');
       _managedApps = preset.apps.map(hydratePresetApp).toList();
       _schedules = List.from(preset.schedules);
       _overrides.clear();
@@ -1545,7 +1682,15 @@ class ScheduleRepository extends ChangeNotifier {
     await prefs.setString(_keyRuleTemplates, templatesJson);
 
     final overridesJson = jsonEncode(
-      _overrides.values.map((o) => o.toJson()).toList(),
+      _overrides.values
+          .where(
+            (o) =>
+                _quickMutePlatform == null ||
+                !_nativeGlobalsInitialized ||
+                !_globalOverrideKeys.contains(o.appId),
+          )
+          .map((o) => o.toJson())
+          .toList(),
     );
     await prefs.setString(_keyOverrides, overridesJson);
 
@@ -1561,5 +1706,16 @@ class ScheduleRepository extends ChangeNotifier {
       unmanagedAppsUntouched: _unmanagedAppsUntouched,
       vipEmergencyBypass: _vipEmergencyBypass,
     );
+    await refreshGlobalOverrides();
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    ++_globalRequest;
+    _quickMutePlatform?.removeGlobalOverridesListener(
+      _onGlobalOverridesUpdated,
+    );
+    super.dispose();
   }
 }

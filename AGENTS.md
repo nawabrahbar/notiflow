@@ -18,10 +18,19 @@ When adding or changing locally stored user data or app settings, update and
 verify Reset All as described in [`docs/reset-all-protocol.md`](docs/reset-all-protocol.md).
 
 When changing app code, UI, or behavior, update affected tests and run the
-verification gates described in [`docs/test-protocol.md`](docs/test-protocol.md)
-before finishing or preparing a commit.
+targeted checks described in [`docs/test-protocol.md`](docs/test-protocol.md)
+before finishing or preparing a commit. By default, test only the affected
+page or feature and directly impacted shared logic. Before every full-suite
+run or rerun, explain the specific reason targeted checks are insufficient,
+identify the proposed suite, and ask for the user's permission. Wait for
+explicit approval; permission to implement, build, install, or commit does not
+authorize a full test run. Documentation-only changes do not require app tests.
 
 ## Coordinator and nested-session workflow
+
+Before implementing a backlog item, discuss its intended behavior and scope
+with the user and obtain confirmation. Selecting an item is not a substitute
+for that discussion.
 
 The main session is the user's primary point of contact. It analyzes requests,
 plans and distributes implementation work, reuses suitable available nested

@@ -9,9 +9,13 @@ import '../domain/models/managed_app.dart';
 import '../domain/models/schedule_rule.dart';
 import '../domain/models/temporary_override.dart';
 import 'notification_platform_interface.dart';
+import 'quick_mute_platform.dart';
 
 /// Android implementation of [NotificationPlatformInterface] communicating via [MethodChannel].
-class AndroidNotificationPlatform implements NotificationPlatformInterface {
+class AndroidNotificationPlatform
+    implements
+        NotificationPlatformInterface,
+        QuickMutePlatform {
   static const MethodChannel _channel = MethodChannel(
     'com.notificationhandler/bridge',
   );
@@ -253,20 +257,48 @@ class AndroidNotificationPlatform implements NotificationPlatformInterface {
     bool unmanagedAppsUntouched = true,
     bool vipEmergencyBypass = true,
   }) async {
-    try {
-      final payload = jsonEncode({
-        'managedApps': managedApps.map((a) => a.toJson()).toList(),
-        'schedules': schedules.map((s) => s.toJson()).toList(),
-        'overrides': overrides.map((o) => o.toJson()).toList(),
-        'unmanagedAppsUntouched': unmanagedAppsUntouched,
-        'vipEmergencyBypass': vipEmergencyBypass,
-      });
+    final payload = jsonEncode({
+      'managedApps': managedApps.map((a) => a.toJson()).toList(),
+      'schedules': schedules.map((s) => s.toJson()).toList(),
+      'overrides': overrides.map((o) => o.toJson()).toList(),
+      'unmanagedAppsUntouched': unmanagedAppsUntouched,
+      'vipEmergencyBypass': vipEmergencyBypass,
+    });
 
-      await _channel.invokeMethod<void>('syncSchedules', {'payload': payload});
-    } on PlatformException {
-      // Log failure in debug mode
-      // debugPrint('Failed to sync schedules to native layer: $e');
-    }
+    await _channel.invokeMethod<void>('syncSchedules', {'payload': payload});
+  }
+
+  @override
+  Future<GlobalOverrideState> readGlobalOverrides() async {
+    final raw = await _channel.invokeMethod<String>('getGlobalOverrides');
+    if (raw == null) throw StateError('Quick Mute state was not returned');
+    return GlobalOverrideState.fromJson(jsonDecode(raw) as Map);
+  }
+
+  @override
+  Future<GlobalOverrideState> changeGlobalOverride({
+    required String action,
+    Duration? duration,
+    TemporaryOverride? replacement,
+  }) async {
+    final raw = await _channel.invokeMethod<String>('changeGlobalOverride', {
+      'action': action,
+      if (duration != null) 'durationMs': duration.inMilliseconds,
+      if (replacement != null) 'replacement': jsonEncode(replacement.toJson()),
+    });
+    if (raw == null) throw StateError('Quick Mute state was not returned');
+    return GlobalOverrideState.fromJson(jsonDecode(raw) as Map);
+  }
+
+  @override
+  void addGlobalOverridesListener(void Function() listener) {
+    _globalOverridesListeners.add(listener);
+    _ensureMethodCallHandler();
+  }
+
+  @override
+  void removeGlobalOverridesListener(void Function() listener) {
+    _globalOverridesListeners.remove(listener);
   }
 
   @override
@@ -290,6 +322,7 @@ class AndroidNotificationPlatform implements NotificationPlatformInterface {
       _channel.invokeMethod<String>('pickBackupFile');
 
   static final Set<VoidCallback> _activityUpdatedListeners = {};
+  static final Set<VoidCallback> _globalOverridesListeners = {};
   static final Set<VoidCallback> _openDigestListeners = {};
   static final Set<VoidCallback> _openInsightsListeners = {};
   static bool _isMethodCallHandlerRegistered = false;
@@ -300,6 +333,7 @@ class AndroidNotificationPlatform implements NotificationPlatformInterface {
     _channel.setMethodCallHandler((call) async {
       final listeners = switch (call.method) {
         'onActivityUpdated' => _activityUpdatedListeners,
+        'onGlobalOverridesUpdated' => _globalOverridesListeners,
         'openDigest' => _openDigestListeners,
         'openInsights' => _openInsightsListeners,
         _ => const <VoidCallback>{},
@@ -502,7 +536,9 @@ class AndroidNotificationPlatform implements NotificationPlatformInterface {
   }
 
   /// Fetches active and ended Catch-Up Digest windows from the native store.
-  static Future<List<DigestWindow>> fetchDigest({bool throwOnError = false}) async {
+  static Future<List<DigestWindow>> fetchDigest({
+    bool throwOnError = false,
+  }) async {
     try {
       final String? raw = await _channel.invokeMethod<String>('getDigest');
       if (raw == null || raw.isEmpty) return [];
@@ -521,10 +557,14 @@ class AndroidNotificationPlatform implements NotificationPlatformInterface {
 
   /// Marks only the displayed versions of the events as reviewed.
   static Future<void> markDigestReviewed(DigestWindow window) async {
-    final events = window.events.map((event) => {
-      'id': int.parse(event['id'].toString()),
-      'revision': (event['digestRevision'] as num).toInt(),
-    }).toList();
+    final events = window.events
+        .map(
+          (event) => {
+            'id': int.parse(event['id'].toString()),
+            'revision': (event['digestRevision'] as num).toInt(),
+          },
+        )
+        .toList();
     await _channel.invokeMethod<void>('markDigestReviewed', {
       'windowId': window.id,
       'events': events,

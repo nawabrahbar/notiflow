@@ -74,6 +74,16 @@ remaining time, end time and a remaining-duration progress indicator.
 narrow layouts or with large text. Existing global-mute behavior and call
 limitations remain unchanged.
 
+Quick Mute changes notification delivery only; it does not change the phone's
+ringer mode. Dashboard retains all three presets; the compact home-screen
+widget uses only 15m and 30m.
+
+The [Android home-screen widget](quick-mute-widget.md) uses this same native
+global mute. Changes from either surface refresh the other, including after
+foreground resume. Quick Mute actions await native persistence; failures show
+an error, missing Notification Access offers setup, and stale hydration cannot
+overwrite a newer Dashboard action. The countdown returns to presets at expiry.
+
 ## Implementation and verification
 
 Relevant files:

@@ -331,8 +331,9 @@ class _ScheduleEditorScreenState extends State<ScheduleEditorScreen> {
       context: context,
       builder: (ctx) => AppConfirmationDialog(
         title: 'Same as another rule',
-        message: message ??
-              '"$otherName" already has the same behaviour, times and days. Save anyway?',
+        message:
+            message ??
+            '"$otherName" already has the same behaviour, times and days. Save anyway?',
         confirmLabel: confirmLabel,
         onCancel: () => Navigator.of(ctx).pop(false),
         onConfirm: () => Navigator.of(ctx).pop(true),
@@ -425,16 +426,196 @@ class _ScheduleEditorScreenState extends State<ScheduleEditorScreen> {
       ),
       body: HeaderScrollTransition(
         child: LayoutBuilder(
-        builder: (context, constraints) {
-          final isTablet = constraints.maxWidth >= 600;
+          builder: (context, constraints) {
+            final isTablet = constraints.maxWidth >= 600;
 
-          final templateAndNameColumn = Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (!_isEditingTemplate) ...[
-                // QUICK LOAD TEMPLATE / SAVED RULE Dropdown
+            final templateAndNameColumn = Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (!_isEditingTemplate) ...[
+                  // QUICK LOAD TEMPLATE / SAVED RULE Dropdown
+                  Text(
+                    'QUICK LOAD TEMPLATE / SAVED RULE',
+                    style: GoogleFonts.plusJakartaSans(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 0.8,
+                      color: textMuted,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  LayoutBuilder(
+                    builder: (context, box) {
+                      final menuWidth = box.maxWidth;
+                      RuleTemplate? selectedTemplate;
+                      for (final t in templates) {
+                        if (t.id == _selectedTemplateId) selectedTemplate = t;
+                      }
+                      return MenuAnchor(
+                        alignmentOffset: const Offset(0, 6),
+                        style: MenuStyle(
+                          backgroundColor: WidgetStatePropertyAll(cardBg),
+                          surfaceTintColor: const WidgetStatePropertyAll(
+                            Colors.transparent,
+                          ),
+                          elevation: const WidgetStatePropertyAll(6),
+                          minimumSize: WidgetStatePropertyAll(
+                            Size(menuWidth, 0),
+                          ),
+                          maximumSize: WidgetStatePropertyAll(
+                            Size(menuWidth, 320),
+                          ),
+                          padding: const WidgetStatePropertyAll(
+                            EdgeInsets.symmetric(vertical: 6),
+                          ),
+                          shape: WidgetStatePropertyAll(
+                            RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(14),
+                              side: BorderSide(color: borderCol),
+                            ),
+                          ),
+                        ),
+                        menuChildren: templates.map((tmpl) {
+                          final isSelected = tmpl.id == _selectedTemplateId;
+                          return MenuItemButton(
+                            key: ValueKey('template-menu-item-${tmpl.id}'),
+                            onPressed: () => _onTemplateSelected(tmpl),
+                            style: ButtonStyle(
+                              minimumSize: WidgetStatePropertyAll(
+                                Size(menuWidth, 52),
+                              ),
+                              padding: const WidgetStatePropertyAll(
+                                EdgeInsets.symmetric(horizontal: 16),
+                              ),
+                              backgroundColor: WidgetStatePropertyAll(
+                                isSelected
+                                    ? primaryCol.withValues(alpha: 0.12)
+                                    : Colors.transparent,
+                              ),
+                            ),
+                            child: SizedBox(
+                              width: menuWidth - 32,
+                              child: Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      tmpl.name,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: GoogleFonts.plusJakartaSans(
+                                        fontSize: 14.5,
+                                        fontWeight: FontWeight.w600,
+                                        color: textMain,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Text(
+                                    '${widget.repository.formatTime(tmpl.startTime)} - ${widget.repository.formatTime(tmpl.endTime)}',
+                                    style: GoogleFonts.plusJakartaSans(
+                                      fontSize: 12,
+                                      color: textMuted,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          );
+                        }).toList(),
+                        builder: (context, controller, _) {
+                          return GestureDetector(
+                            key: const ValueKey('template-dropdown'),
+                            behavior: HitTestBehavior.opaque,
+                            onTap: templates.isEmpty
+                                ? null
+                                : () => controller.isOpen
+                                      ? controller.close()
+                                      : controller.open(),
+                            child: Container(
+                              height: 52,
+                              decoration: BoxDecoration(
+                                color: cardBg,
+                                borderRadius: BorderRadius.circular(14),
+                                border: Border.all(
+                                  color: _selectedTemplateId != null
+                                      ? primaryCol
+                                      : borderCol,
+                                  width: _selectedTemplateId != null
+                                      ? 1.5
+                                      : 1.0,
+                                ),
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: Colors.black.withValues(
+                                      alpha: isDark ? 0.2 : 0.03,
+                                    ),
+                                    blurRadius: 4,
+                                    offset: const Offset(0, 1),
+                                  ),
+                                ],
+                              ),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                              ),
+                              child: Row(
+                                children: [
+                                  Icon(
+                                    Icons.bookmark_border_rounded,
+                                    color: primaryCol,
+                                    size: 20,
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: Text(
+                                      selectedTemplate?.name ?? 'Choose a rule',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: GoogleFonts.plusJakartaSans(
+                                        fontSize: selectedTemplate != null
+                                            ? 14.5
+                                            : 15,
+                                        fontWeight: selectedTemplate != null
+                                            ? FontWeight.w600
+                                            : FontWeight.w500,
+                                        color: selectedTemplate != null
+                                            ? textMain
+                                            : textMuted,
+                                      ),
+                                    ),
+                                  ),
+                                  Icon(
+                                    controller.isOpen
+                                        ? Icons.expand_less_rounded
+                                        : Icons.expand_more_rounded,
+                                    color: textMuted,
+                                    size: 22,
+                                  ),
+                                ],
+                              ),
+                            ),
+                          );
+                        },
+                      );
+                    },
+                  ),
+                  const SizedBox(height: 5),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 4),
+                    child: Text(
+                      'Hint: Select a saved rule to auto-fill',
+                      style: GoogleFonts.plusJakartaSans(
+                        fontSize: 12,
+                        color: textMuted.withValues(alpha: 0.8),
+                      ),
+                    ),
+                  ),
+
+                  const SizedBox(height: 22),
+                ],
+
+                // Rule Name Input
                 Text(
-                  'QUICK LOAD TEMPLATE / SAVED RULE',
+                  'RULE NAME',
                   style: GoogleFonts.plusJakartaSans(
                     fontSize: 11.5,
                     fontWeight: FontWeight.w700,
@@ -443,838 +624,669 @@ class _ScheduleEditorScreenState extends State<ScheduleEditorScreen> {
                   ),
                 ),
                 const SizedBox(height: 8),
-                LayoutBuilder(
-                  builder: (context, box) {
-                    final menuWidth = box.maxWidth;
-                    RuleTemplate? selectedTemplate;
-                    for (final t in templates) {
-                      if (t.id == _selectedTemplateId) selectedTemplate = t;
-                    }
-                    return MenuAnchor(
-                      alignmentOffset: const Offset(0, 6),
-                      style: MenuStyle(
-                        backgroundColor: WidgetStatePropertyAll(cardBg),
-                        surfaceTintColor: const WidgetStatePropertyAll(
-                          Colors.transparent,
+                Container(
+                  decoration: BoxDecoration(
+                    color: cardBg,
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: borderCol),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withValues(
+                          alpha: isDark ? 0.2 : 0.03,
                         ),
-                        elevation: const WidgetStatePropertyAll(6),
-                        minimumSize: WidgetStatePropertyAll(Size(menuWidth, 0)),
-                        maximumSize: WidgetStatePropertyAll(
-                          Size(menuWidth, 320),
-                        ),
-                        padding: const WidgetStatePropertyAll(
-                          EdgeInsets.symmetric(vertical: 6),
-                        ),
-                        shape: WidgetStatePropertyAll(
-                          RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(14),
-                            side: BorderSide(color: borderCol),
+                        blurRadius: 4,
+                        offset: const Offset(0, 1),
+                      ),
+                    ],
+                  ),
+                  height: 52,
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: _nameController,
+                          style: GoogleFonts.plusJakartaSans(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w600,
+                            color: textMain,
                           ),
+                          decoration: InputDecoration(
+                            border: InputBorder.none,
+                            isCollapsed: true,
+                            hintText: 'Enter rule moniker...',
+                            hintStyle: GoogleFonts.plusJakartaSans(
+                              color: textMuted.withValues(alpha: 0.6),
+                              fontSize: 14,
+                            ),
+                          ),
+                          onChanged: (_) {
+                            if (_selectedTemplateId != null) {
+                              setState(() => _selectedTemplateId = null);
+                            }
+                          },
                         ),
                       ),
-                      menuChildren: templates.map((tmpl) {
-                        final isSelected = tmpl.id == _selectedTemplateId;
-                        return MenuItemButton(
-                          key: ValueKey('template-menu-item-${tmpl.id}'),
-                          onPressed: () => _onTemplateSelected(tmpl),
-                          style: ButtonStyle(
-                            minimumSize: WidgetStatePropertyAll(
-                              Size(menuWidth, 52),
-                            ),
-                            padding: const WidgetStatePropertyAll(
-                              EdgeInsets.symmetric(horizontal: 16),
-                            ),
-                            backgroundColor: WidgetStatePropertyAll(
-                              isSelected
-                                  ? primaryCol.withValues(alpha: 0.12)
-                                  : Colors.transparent,
-                            ),
-                          ),
-                          child: SizedBox(
-                            width: menuWidth - 32,
-                            child: Row(
-                              children: [
-                                Expanded(
-                                  child: Text(
-                                    tmpl.name,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: GoogleFonts.plusJakartaSans(
-                                      fontSize: 14.5,
-                                      fontWeight: FontWeight.w600,
-                                      color: textMain,
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(width: 8),
-                                Text(
-                                  '${widget.repository.formatTime(tmpl.startTime)} - ${widget.repository.formatTime(tmpl.endTime)}',
-                                  style: GoogleFonts.plusJakartaSans(
-                                    fontSize: 12,
-                                    color: textMuted,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        );
-                      }).toList(),
-                      builder: (context, controller, _) {
-                        return GestureDetector(
-                          key: const ValueKey('template-dropdown'),
-                          behavior: HitTestBehavior.opaque,
-                          onTap: templates.isEmpty
-                              ? null
-                              : () => controller.isOpen
-                                    ? controller.close()
-                                    : controller.open(),
-                          child: Container(
-                            height: 52,
-                            decoration: BoxDecoration(
-                              color: cardBg,
-                              borderRadius: BorderRadius.circular(14),
-                              border: Border.all(
-                                color: _selectedTemplateId != null
-                                    ? primaryCol
-                                    : borderCol,
-                                width: _selectedTemplateId != null ? 1.5 : 1.0,
-                              ),
-                              boxShadow: [
-                                BoxShadow(
-                                  color: Colors.black.withValues(
-                                    alpha: isDark ? 0.2 : 0.03,
-                                  ),
-                                  blurRadius: 4,
-                                  offset: const Offset(0, 1),
-                                ),
-                              ],
-                            ),
-                            padding: const EdgeInsets.symmetric(horizontal: 14),
-                            child: Row(
-                              children: [
-                                Icon(
-                                  Icons.bookmark_border_rounded,
-                                  color: primaryCol,
-                                  size: 20,
-                                ),
-                                const SizedBox(width: 10),
-                                Expanded(
-                                  child: Text(
-                                    selectedTemplate?.name ?? 'Choose a rule',
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: GoogleFonts.plusJakartaSans(
-                                      fontSize: selectedTemplate != null
-                                          ? 14.5
-                                          : 15,
-                                      fontWeight: selectedTemplate != null
-                                          ? FontWeight.w600
-                                          : FontWeight.w500,
-                                      color: selectedTemplate != null
-                                          ? textMain
-                                          : textMuted,
-                                    ),
-                                  ),
-                                ),
-                                Icon(
-                                  controller.isOpen
-                                      ? Icons.expand_less_rounded
-                                      : Icons.expand_more_rounded,
-                                  color: textMuted,
-                                  size: 22,
-                                ),
-                              ],
-                            ),
-                          ),
-                        );
-                      },
-                    );
-                  },
-                ),
-                const SizedBox(height: 5),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 4),
-                  child: Text(
-                    'Hint: Select a saved rule to auto-fill',
-                    style: GoogleFonts.plusJakartaSans(
-                      fontSize: 12,
-                      color: textMuted.withValues(alpha: 0.8),
-                    ),
+                      const SizedBox(width: 10),
+                      Icon(Icons.edit_note_rounded, color: textMuted, size: 20),
+                    ],
                   ),
                 ),
 
                 const SizedBox(height: 22),
-              ],
 
-              // Rule Name Input
-              Text(
-                'RULE NAME',
-                style: GoogleFonts.plusJakartaSans(
-                  fontSize: 11.5,
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: 0.8,
-                  color: textMuted,
+                // Interception Behavior (BLOCK vs ALLOW)
+                Text(
+                  'INTERCEPTION BEHAVIOR',
+                  style: GoogleFonts.plusJakartaSans(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 0.8,
+                    color: textMuted,
+                  ),
                 ),
-              ),
-              const SizedBox(height: 8),
-              Container(
-                decoration: BoxDecoration(
-                  color: cardBg,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: borderCol),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withValues(
-                        alpha: isDark ? 0.2 : 0.03,
-                      ),
-                      blurRadius: 4,
-                      offset: const Offset(0, 1),
-                    ),
-                  ],
-                ),
-                height: 52,
-                padding: const EdgeInsets.symmetric(horizontal: 14),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.center,
+                const SizedBox(height: 10),
+                Row(
                   children: [
+                    // BLOCK Option Card
                     Expanded(
-                      child: TextField(
-                        controller: _nameController,
-                        style: GoogleFonts.plusJakartaSans(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w600,
-                          color: textMain,
-                        ),
-                        decoration: InputDecoration(
-                          border: InputBorder.none,
-                          isCollapsed: true,
-                          hintText: 'Enter rule moniker...',
-                          hintStyle: GoogleFonts.plusJakartaSans(
-                            color: textMuted.withValues(alpha: 0.6),
-                            fontSize: 14,
+                      child: GestureDetector(
+                        onTap: () {
+                          setState(() {
+                            _mode = ScheduleMode.blockDuring;
+                            _selectedTemplateId = null;
+                          });
+                        },
+                        behavior: HitTestBehavior.opaque,
+                        child: AnimatedContainer(
+                          duration: const Duration(milliseconds: 200),
+                          padding: const EdgeInsets.all(14),
+                          decoration: BoxDecoration(
+                            color: _mode == ScheduleMode.blockDuring
+                                ? (isDark
+                                      ? primaryContainerCol.withValues(
+                                          alpha: 0.25,
+                                        )
+                                      : primaryContainerCol.withValues(
+                                          alpha: 0.2,
+                                        ))
+                                : cardBg,
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(
+                              color: _mode == ScheduleMode.blockDuring
+                                  ? primaryCol
+                                  : borderCol,
+                              width: _mode == ScheduleMode.blockDuring
+                                  ? 1.8
+                                  : 1.0,
+                            ),
+                            boxShadow: [
+                              BoxShadow(
+                                color: Colors.black.withValues(
+                                  alpha: isDark ? 0.2 : 0.03,
+                                ),
+                                blurRadius: 4,
+                                offset: const Offset(0, 1),
+                              ),
+                            ],
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceBetween,
+                                children: [
+                                  Container(
+                                    width: 32,
+                                    height: 32,
+                                    decoration: BoxDecoration(
+                                      color: primaryCol.withValues(alpha: 0.15),
+                                      shape: BoxShape.circle,
+                                    ),
+                                    child: Icon(
+                                      Icons.do_not_disturb_on_rounded,
+                                      color: primaryCol,
+                                      size: 18,
+                                    ),
+                                  ),
+                                  if (_mode == ScheduleMode.blockDuring)
+                                    Icon(
+                                      Icons.check_circle_rounded,
+                                      color: primaryCol,
+                                      size: 20,
+                                    ),
+                                ],
+                              ),
+                              const SizedBox(height: 12),
+                              Text(
+                                'BLOCK',
+                                style: GoogleFonts.plusJakartaSans(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w700,
+                                  color: textMain,
+                                  letterSpacing: 0.3,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                'Silence alerts',
+                                style: GoogleFonts.plusJakartaSans(
+                                  fontSize: 12,
+                                  color: textMuted,
+                                ),
+                              ),
+                            ],
                           ),
                         ),
-                        onChanged: (_) {
-                          if (_selectedTemplateId != null) {
-                            setState(() => _selectedTemplateId = null);
-                          }
-                        },
                       ),
                     ),
-                    const SizedBox(width: 10),
-                    Icon(Icons.edit_note_rounded, color: textMuted, size: 20),
+
+                    const SizedBox(width: 12),
+
+                    // ALLOW Option Card
+                    Expanded(
+                      child: GestureDetector(
+                        onTap: () {
+                          setState(() {
+                            _mode = ScheduleMode.allowDuring;
+                            _selectedTemplateId = null;
+                          });
+                        },
+                        behavior: HitTestBehavior.opaque,
+                        child: AnimatedContainer(
+                          duration: const Duration(milliseconds: 200),
+                          padding: const EdgeInsets.all(14),
+                          decoration: BoxDecoration(
+                            color: _mode == ScheduleMode.allowDuring
+                                ? (isDark
+                                      ? primaryContainerCol.withValues(
+                                          alpha: 0.25,
+                                        )
+                                      : primaryContainerCol.withValues(
+                                          alpha: 0.2,
+                                        ))
+                                : cardBg,
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(
+                              color: _mode == ScheduleMode.allowDuring
+                                  ? primaryCol
+                                  : borderCol,
+                              width: _mode == ScheduleMode.allowDuring
+                                  ? 1.8
+                                  : 1.0,
+                            ),
+                            boxShadow: [
+                              BoxShadow(
+                                color: Colors.black.withValues(
+                                  alpha: isDark ? 0.2 : 0.03,
+                                ),
+                                blurRadius: 4,
+                                offset: const Offset(0, 1),
+                              ),
+                            ],
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceBetween,
+                                children: [
+                                  Container(
+                                    width: 32,
+                                    height: 32,
+                                    decoration: BoxDecoration(
+                                      color:
+                                          (isDark
+                                                  ? AppTheme.darkSecondary
+                                                  : AppTheme.lightSecondary)
+                                              .withValues(alpha: 0.15),
+                                      shape: BoxShape.circle,
+                                    ),
+                                    child: Icon(
+                                      Icons.notifications_active_rounded,
+                                      color: isDark
+                                          ? AppTheme.darkSecondary
+                                          : AppTheme.lightSecondary,
+                                      size: 18,
+                                    ),
+                                  ),
+                                  if (_mode == ScheduleMode.allowDuring)
+                                    Icon(
+                                      Icons.check_circle_rounded,
+                                      color: primaryCol,
+                                      size: 20,
+                                    ),
+                                ],
+                              ),
+                              const SizedBox(height: 12),
+                              Text(
+                                'ALLOW',
+                                style: GoogleFonts.plusJakartaSans(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w700,
+                                  color: textMain,
+                                  letterSpacing: 0.3,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                'Pass through',
+                                style: GoogleFonts.plusJakartaSans(
+                                  fontSize: 12,
+                                  color: textMuted,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
                   ],
                 ),
-              ),
 
-              const SizedBox(height: 22),
-
-              // Interception Behavior (BLOCK vs ALLOW)
-              Text(
-                'INTERCEPTION BEHAVIOR',
-                style: GoogleFonts.plusJakartaSans(
-                  fontSize: 11.5,
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: 0.8,
-                  color: textMuted,
+                const SizedBox(height: 22),
+                Text(
+                  'Call ringing is not controlled by notification rules.',
+                  style: GoogleFonts.plusJakartaSans(
+                    fontSize: 12,
+                    color: textMuted,
+                  ),
                 ),
-              ),
-              const SizedBox(height: 10),
-              Row(
-                children: [
-                  // BLOCK Option Card
-                  Expanded(
-                    child: GestureDetector(
-                      onTap: () {
-                        setState(() {
-                          _mode = ScheduleMode.blockDuring;
-                          _selectedTemplateId = null;
-                        });
-                      },
-                      behavior: HitTestBehavior.opaque,
-                      child: AnimatedContainer(
-                        duration: const Duration(milliseconds: 200),
-                        padding: const EdgeInsets.all(14),
-                        decoration: BoxDecoration(
-                          color: _mode == ScheduleMode.blockDuring
-                              ? (isDark
-                                    ? primaryContainerCol.withValues(
-                                        alpha: 0.25,
-                                      )
-                                    : primaryContainerCol.withValues(
-                                        alpha: 0.2,
-                                      ))
-                              : cardBg,
-                          borderRadius: BorderRadius.circular(14),
-                          border: Border.all(
-                            color: _mode == ScheduleMode.blockDuring
-                                ? primaryCol
-                                : borderCol,
-                            width: _mode == ScheduleMode.blockDuring
-                                ? 1.8
-                                : 1.0,
-                          ),
-                          boxShadow: [
-                            BoxShadow(
-                              color: Colors.black.withValues(
-                                alpha: isDark ? 0.2 : 0.03,
-                              ),
-                              blurRadius: 4,
-                              offset: const Offset(0, 1),
-                            ),
-                          ],
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                Container(
-                                  width: 32,
-                                  height: 32,
-                                  decoration: BoxDecoration(
-                                    color: primaryCol.withValues(alpha: 0.15),
-                                    shape: BoxShape.circle,
-                                  ),
-                                  child: Icon(
-                                    Icons.do_not_disturb_on_rounded,
-                                    color: primaryCol,
-                                    size: 18,
-                                  ),
-                                ),
-                                if (_mode == ScheduleMode.blockDuring)
-                                  Icon(
-                                    Icons.check_circle_rounded,
-                                    color: primaryCol,
-                                    size: 20,
-                                  ),
-                              ],
-                            ),
-                            const SizedBox(height: 12),
-                            Text(
-                              'BLOCK',
-                              style: GoogleFonts.plusJakartaSans(
-                                fontSize: 14,
-                                fontWeight: FontWeight.w700,
-                                color: textMain,
-                                letterSpacing: 0.3,
-                              ),
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              'Silence alerts',
-                              style: GoogleFonts.plusJakartaSans(
-                                fontSize: 12,
-                                color: textMuted,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
+              ],
+            );
+
+            final timingAndRecurrenceColumn = Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                // Time Window · Daily Schedule
+                Text(
+                  'TIME WINDOW · DAILY SCHEDULE',
+                  style: GoogleFonts.plusJakartaSans(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 0.8,
+                    color: textMuted,
                   ),
-
-                  const SizedBox(width: 12),
-
-                  // ALLOW Option Card
-                  Expanded(
-                    child: GestureDetector(
-                      onTap: () {
-                        setState(() {
-                          _mode = ScheduleMode.allowDuring;
-                          _selectedTemplateId = null;
-                        });
-                      },
-                      behavior: HitTestBehavior.opaque,
-                      child: AnimatedContainer(
-                        duration: const Duration(milliseconds: 200),
-                        padding: const EdgeInsets.all(14),
-                        decoration: BoxDecoration(
-                          color: _mode == ScheduleMode.allowDuring
-                              ? (isDark
-                                    ? primaryContainerCol.withValues(
-                                        alpha: 0.25,
-                                      )
-                                    : primaryContainerCol.withValues(
-                                        alpha: 0.2,
-                                      ))
-                              : cardBg,
-                          borderRadius: BorderRadius.circular(14),
-                          border: Border.all(
-                            color: _mode == ScheduleMode.allowDuring
-                                ? primaryCol
-                                : borderCol,
-                            width: _mode == ScheduleMode.allowDuring
-                                ? 1.8
-                                : 1.0,
-                          ),
-                          boxShadow: [
-                            BoxShadow(
-                              color: Colors.black.withValues(
-                                alpha: isDark ? 0.2 : 0.03,
-                              ),
-                              blurRadius: 4,
-                              offset: const Offset(0, 1),
-                            ),
-                          ],
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                Container(
-                                  width: 32,
-                                  height: 32,
-                                  decoration: BoxDecoration(
-                                    color:
-                                        (isDark
-                                                ? AppTheme.darkSecondary
-                                                : AppTheme.lightSecondary)
-                                            .withValues(alpha: 0.15),
-                                    shape: BoxShape.circle,
-                                  ),
-                                  child: Icon(
-                                    Icons.notifications_active_rounded,
-                                    color: isDark
-                                        ? AppTheme.darkSecondary
-                                        : AppTheme.lightSecondary,
-                                    size: 18,
-                                  ),
-                                ),
-                                if (_mode == ScheduleMode.allowDuring)
-                                  Icon(
-                                    Icons.check_circle_rounded,
-                                    color: primaryCol,
-                                    size: 20,
-                                  ),
-                              ],
-                            ),
-                            const SizedBox(height: 12),
-                            Text(
-                              'ALLOW',
-                              style: GoogleFonts.plusJakartaSans(
-                                fontSize: 14,
-                                fontWeight: FontWeight.w700,
-                                color: textMain,
-                                letterSpacing: 0.3,
-                              ),
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              'Pass through',
-                              style: GoogleFonts.plusJakartaSans(
-                                fontSize: 12,
-                                color: textMuted,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-
-              const SizedBox(height: 22),
-              Text(
-                'Call ringing is not controlled by notification rules.',
-                style: GoogleFonts.plusJakartaSans(fontSize: 12, color: textMuted),
-              ),
-            ],
-          );
-
-          final timingAndRecurrenceColumn = Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              // Time Window · Daily Schedule
-              Text(
-                'TIME WINDOW · DAILY SCHEDULE',
-                style: GoogleFonts.plusJakartaSans(
-                  fontSize: 11.5,
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: 0.8,
-                  color: textMuted,
                 ),
-              ),
-              const SizedBox(height: 8),
-              // Duration & Overnight Indicators
-              Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 3,
-                    ),
-                    decoration: BoxDecoration(
-                      color: cardBgHighest,
-                      borderRadius: BorderRadius.circular(6),
-                    ),
-                    child: Text(
-                      'Duration: $spanHours hrs',
-                      style: GoogleFonts.plusJakartaSans(
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w600,
-                        color: textMuted,
-                      ),
-                    ),
-                  ),
-                  if (_isOvernight) ...[
-                    const SizedBox(width: 8),
+                const SizedBox(height: 8),
+                // Duration & Overnight Indicators
+                Row(
+                  children: [
                     Container(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 8,
                         vertical: 3,
                       ),
                       decoration: BoxDecoration(
-                        color: primaryCol.withValues(alpha: 0.15),
+                        color: cardBgHighest,
                         borderRadius: BorderRadius.circular(6),
                       ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            Icons.bedtime_rounded,
-                            size: 12,
-                            color: primaryCol,
-                          ),
-                          const SizedBox(width: 4),
-                          Text(
-                            '+1 DAY OVERNIGHT',
-                            style: GoogleFonts.plusJakartaSans(
-                              fontSize: 10.5,
-                              fontWeight: FontWeight.w700,
-                              letterSpacing: 0.5,
+                      child: Text(
+                        'Duration: $spanHours hrs',
+                        style: GoogleFonts.plusJakartaSans(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
+                          color: textMuted,
+                        ),
+                      ),
+                    ),
+                    if (_isOvernight) ...[
+                      const SizedBox(width: 8),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 3,
+                        ),
+                        decoration: BoxDecoration(
+                          color: primaryCol.withValues(alpha: 0.15),
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.bedtime_rounded,
+                              size: 12,
                               color: primaryCol,
                             ),
+                            const SizedBox(width: 4),
+                            Text(
+                              '+1 DAY OVERNIGHT',
+                              style: GoogleFonts.plusJakartaSans(
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: 0.5,
+                                color: primaryCol,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    // Starts At Card
+                    Expanded(
+                      child: GestureDetector(
+                        onTap: () => _pickTime(isStart: true),
+                        behavior: HitTestBehavior.opaque,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 12,
                           ),
-                        ],
+                          decoration: BoxDecoration(
+                            color: cardBg,
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(color: borderCol),
+                            boxShadow: [
+                              BoxShadow(
+                                color: Colors.black.withValues(
+                                  alpha: isDark ? 0.2 : 0.03,
+                                ),
+                                blurRadius: 4,
+                                offset: const Offset(0, 1),
+                              ),
+                            ],
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'STARTS AT',
+                                style: GoogleFonts.plusJakartaSans(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                  letterSpacing: 0.5,
+                                  color: textMuted,
+                                ),
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                _formatTimeDisplay(_startHour, _startMinute),
+                                style: GoogleFonts.newsreader(
+                                  fontSize: 28,
+                                  fontWeight: FontWeight.w600,
+                                  color: textMain,
+                                  letterSpacing: -0.5,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+
+                    // Center Arrow Indicator
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                      child: Container(
+                        width: 32,
+                        height: 32,
+                        decoration: BoxDecoration(
+                          color: cardBgHighest,
+                          shape: BoxShape.circle,
+                        ),
+                        child: Icon(
+                          Icons.arrow_forward_rounded,
+                          size: 16,
+                          color: primaryCol,
+                        ),
+                      ),
+                    ),
+
+                    // Ends At Card
+                    Expanded(
+                      child: GestureDetector(
+                        onTap: () => _pickTime(isStart: false),
+                        behavior: HitTestBehavior.opaque,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 12,
+                          ),
+                          decoration: BoxDecoration(
+                            color: cardBg,
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(color: borderCol),
+                            boxShadow: [
+                              BoxShadow(
+                                color: Colors.black.withValues(
+                                  alpha: isDark ? 0.2 : 0.03,
+                                ),
+                                blurRadius: 4,
+                                offset: const Offset(0, 1),
+                              ),
+                            ],
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'ENDS AT',
+                                style: GoogleFonts.plusJakartaSans(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                  letterSpacing: 0.5,
+                                  color: textMuted,
+                                ),
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                _formatTimeDisplay(_endHour, _endMinute),
+                                style: GoogleFonts.newsreader(
+                                  fontSize: 28,
+                                  fontWeight: FontWeight.w600,
+                                  color: textMain,
+                                  letterSpacing: -0.5,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
                       ),
                     ),
                   ],
-                ],
-              ),
-              const SizedBox(height: 12),
-              Row(
-                children: [
-                  // Starts At Card
-                  Expanded(
-                    child: GestureDetector(
-                      onTap: () => _pickTime(isStart: true),
-                      behavior: HitTestBehavior.opaque,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 14,
-                          vertical: 12,
-                        ),
-                        decoration: BoxDecoration(
-                          color: cardBg,
-                          borderRadius: BorderRadius.circular(14),
-                          border: Border.all(color: borderCol),
-                          boxShadow: [
-                            BoxShadow(
-                              color: Colors.black.withValues(
-                                alpha: isDark ? 0.2 : 0.03,
-                              ),
-                              blurRadius: 4,
-                              offset: const Offset(0, 1),
-                            ),
-                          ],
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'STARTS AT',
-                              style: GoogleFonts.plusJakartaSans(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w700,
-                                letterSpacing: 0.5,
-                                color: textMuted,
-                              ),
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              _formatTimeDisplay(_startHour, _startMinute),
-                              style: GoogleFonts.newsreader(
-                                fontSize: 28,
-                                fontWeight: FontWeight.w600,
-                                color: textMain,
-                                letterSpacing: -0.5,
-                              ),
-                            ),
-                          ],
-                        ),
+                ),
+
+                const SizedBox(height: 24),
+
+                // Recurrence Days
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      'RECURRENCE DAYS',
+                      style: GoogleFonts.plusJakartaSans(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 0.8,
+                        color: textMuted,
                       ),
                     ),
-                  ),
-
-                  // Center Arrow Indicator
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 10),
-                    child: Container(
-                      width: 32,
-                      height: 32,
-                      decoration: BoxDecoration(
-                        color: cardBgHighest,
-                        shape: BoxShape.circle,
-                      ),
-                      child: Icon(
-                        Icons.arrow_forward_rounded,
-                        size: 16,
+                    Text(
+                      '${_daysOfWeek.length} days / week',
+                      style: GoogleFonts.plusJakartaSans(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
                         color: primaryCol,
                       ),
                     ),
-                  ),
-
-                  // Ends At Card
-                  Expanded(
-                    child: GestureDetector(
-                      onTap: () => _pickTime(isStart: false),
-                      behavior: HitTestBehavior.opaque,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 14,
-                          vertical: 12,
-                        ),
-                        decoration: BoxDecoration(
-                          color: cardBg,
-                          borderRadius: BorderRadius.circular(14),
-                          border: Border.all(color: borderCol),
-                          boxShadow: [
-                            BoxShadow(
-                              color: Colors.black.withValues(
-                                alpha: isDark ? 0.2 : 0.03,
-                              ),
-                              blurRadius: 4,
-                              offset: const Offset(0, 1),
-                            ),
-                          ],
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'ENDS AT',
-                              style: GoogleFonts.plusJakartaSans(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w700,
-                                letterSpacing: 0.5,
-                                color: textMuted,
-                              ),
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              _formatTimeDisplay(_endHour, _endMinute),
-                              style: GoogleFonts.newsreader(
-                                fontSize: 28,
-                                fontWeight: FontWeight.w600,
-                                color: textMain,
-                                letterSpacing: -0.5,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-
-              const SizedBox(height: 24),
-
-              // Recurrence Days
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text(
-                    'RECURRENCE DAYS',
-                    style: GoogleFonts.plusJakartaSans(
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: 0.8,
-                      color: textMuted,
-                    ),
-                  ),
-                  Text(
-                    '${_daysOfWeek.length} days / week',
-                    style: GoogleFonts.plusJakartaSans(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w700,
-                      color: primaryCol,
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
-
-              // Day Presets
-              Row(
-                children: [
-                  _buildPresetButton(
-                    label: 'Everyday',
-                    isActive: _daysOfWeek.length == 7,
-                    onTap: () => _applyDayPreset('everyday'),
-                    primaryCol: primaryCol,
-                    cardBg: cardBg,
-                    borderCol: borderCol,
-                    textMain: textMain,
-                    textMuted: textMuted,
-                  ),
-                  const SizedBox(width: 8),
-                  _buildPresetButton(
-                    label: 'Weekdays',
-                    isActive:
-                        _daysOfWeek.length == 5 &&
-                        _daysOfWeek.contains(1) &&
-                        _daysOfWeek.contains(2) &&
-                        _daysOfWeek.contains(3) &&
-                        _daysOfWeek.contains(4) &&
-                        _daysOfWeek.contains(5),
-                    onTap: () => _applyDayPreset('weekdays'),
-                    primaryCol: primaryCol,
-                    cardBg: cardBg,
-                    borderCol: borderCol,
-                    textMain: textMain,
-                    textMuted: textMuted,
-                  ),
-                  const SizedBox(width: 8),
-                  _buildPresetButton(
-                    label: 'Weekends',
-                    isActive:
-                        _daysOfWeek.length == 2 &&
-                        _daysOfWeek.contains(6) &&
-                        _daysOfWeek.contains(7),
-                    onTap: () => _applyDayPreset('weekends'),
-                    primaryCol: primaryCol,
-                    cardBg: cardBg,
-                    borderCol: borderCol,
-                    textMain: textMain,
-                    textMuted: textMuted,
-                  ),
-                ],
-              ),
-
-              const SizedBox(height: 12),
-
-              // 7 Day Toggle Squircle Buttons
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  _buildDayButton(
-                    1,
-                    'M',
-                    primaryCol,
-                    cardBg,
-                    borderCol,
-                    textMain,
-                    textMuted,
-                  ),
-                  _buildDayButton(
-                    2,
-                    'T',
-                    primaryCol,
-                    cardBg,
-                    borderCol,
-                    textMain,
-                    textMuted,
-                  ),
-                  _buildDayButton(
-                    3,
-                    'W',
-                    primaryCol,
-                    cardBg,
-                    borderCol,
-                    textMain,
-                    textMuted,
-                  ),
-                  _buildDayButton(
-                    4,
-                    'T',
-                    primaryCol,
-                    cardBg,
-                    borderCol,
-                    textMain,
-                    textMuted,
-                  ),
-                  _buildDayButton(
-                    5,
-                    'F',
-                    primaryCol,
-                    cardBg,
-                    borderCol,
-                    textMain,
-                    textMuted,
-                  ),
-                  _buildDayButton(
-                    6,
-                    'S',
-                    primaryCol,
-                    cardBg,
-                    borderCol,
-                    textMain,
-                    textMuted,
-                  ),
-                  _buildDayButton(
-                    7,
-                    'S',
-                    primaryCol,
-                    cardBg,
-                    borderCol,
-                    textMain,
-                    textMuted,
-                  ),
-                ],
-              ),
-            ],
-          );
-
-          final savedRuleNote = _isEditingTemplate
-              ? Padding(
-                  padding: const EdgeInsets.only(top: 32),
-                  child: Text(
-                    widget.createTemplate
-                        ? 'Saved to your rules, so you can use it again later.'
-                        : 'Apps already using this rule keep their current schedule.',
-                    textAlign: TextAlign.center,
-                    style: GoogleFonts.plusJakartaSans(
-                      fontSize: 12,
-                      color: textMuted,
-                    ),
-                  ),
-                )
-              : null;
-
-          if (isTablet) {
-            return ListView(
-              padding: const EdgeInsets.fromLTRB(28, 16, 28, 96),
-              children: [
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(flex: 7, child: templateAndNameColumn),
-                    const SizedBox(width: 24),
-                    Expanded(flex: 5, child: timingAndRecurrenceColumn),
                   ],
                 ),
+                const SizedBox(height: 10),
+
+                // Day Presets
+                Row(
+                  children: [
+                    _buildPresetButton(
+                      label: 'Everyday',
+                      isActive: _daysOfWeek.length == 7,
+                      onTap: () => _applyDayPreset('everyday'),
+                      primaryCol: primaryCol,
+                      cardBg: cardBg,
+                      borderCol: borderCol,
+                      textMain: textMain,
+                      textMuted: textMuted,
+                    ),
+                    const SizedBox(width: 8),
+                    _buildPresetButton(
+                      label: 'Weekdays',
+                      isActive:
+                          _daysOfWeek.length == 5 &&
+                          _daysOfWeek.contains(1) &&
+                          _daysOfWeek.contains(2) &&
+                          _daysOfWeek.contains(3) &&
+                          _daysOfWeek.contains(4) &&
+                          _daysOfWeek.contains(5),
+                      onTap: () => _applyDayPreset('weekdays'),
+                      primaryCol: primaryCol,
+                      cardBg: cardBg,
+                      borderCol: borderCol,
+                      textMain: textMain,
+                      textMuted: textMuted,
+                    ),
+                    const SizedBox(width: 8),
+                    _buildPresetButton(
+                      label: 'Weekends',
+                      isActive:
+                          _daysOfWeek.length == 2 &&
+                          _daysOfWeek.contains(6) &&
+                          _daysOfWeek.contains(7),
+                      onTap: () => _applyDayPreset('weekends'),
+                      primaryCol: primaryCol,
+                      cardBg: cardBg,
+                      borderCol: borderCol,
+                      textMain: textMain,
+                      textMuted: textMuted,
+                    ),
+                  ],
+                ),
+
+                const SizedBox(height: 12),
+
+                // 7 Day Toggle Squircle Buttons
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    _buildDayButton(
+                      1,
+                      'M',
+                      primaryCol,
+                      cardBg,
+                      borderCol,
+                      textMain,
+                      textMuted,
+                    ),
+                    _buildDayButton(
+                      2,
+                      'T',
+                      primaryCol,
+                      cardBg,
+                      borderCol,
+                      textMain,
+                      textMuted,
+                    ),
+                    _buildDayButton(
+                      3,
+                      'W',
+                      primaryCol,
+                      cardBg,
+                      borderCol,
+                      textMain,
+                      textMuted,
+                    ),
+                    _buildDayButton(
+                      4,
+                      'T',
+                      primaryCol,
+                      cardBg,
+                      borderCol,
+                      textMain,
+                      textMuted,
+                    ),
+                    _buildDayButton(
+                      5,
+                      'F',
+                      primaryCol,
+                      cardBg,
+                      borderCol,
+                      textMain,
+                      textMuted,
+                    ),
+                    _buildDayButton(
+                      6,
+                      'S',
+                      primaryCol,
+                      cardBg,
+                      borderCol,
+                      textMain,
+                      textMuted,
+                    ),
+                    _buildDayButton(
+                      7,
+                      'S',
+                      primaryCol,
+                      cardBg,
+                      borderCol,
+                      textMain,
+                      textMuted,
+                    ),
+                  ],
+                ),
+              ],
+            );
+
+            final savedRuleNote = _isEditingTemplate
+                ? Padding(
+                    padding: const EdgeInsets.only(top: 32),
+                    child: Text(
+                      widget.createTemplate
+                          ? 'Saved to your rules, so you can use it again later.'
+                          : 'Apps already using this rule keep their current schedule.',
+                      textAlign: TextAlign.center,
+                      style: GoogleFonts.plusJakartaSans(
+                        fontSize: 12,
+                        color: textMuted,
+                      ),
+                    ),
+                  )
+                : null;
+
+            if (isTablet) {
+              return ListView(
+                padding: const EdgeInsets.fromLTRB(28, 16, 28, 96),
+                children: [
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(flex: 7, child: templateAndNameColumn),
+                      const SizedBox(width: 24),
+                      Expanded(flex: 5, child: timingAndRecurrenceColumn),
+                    ],
+                  ),
+                  ?savedRuleNote,
+                ],
+              );
+            }
+
+            return ListView(
+              padding: const EdgeInsets.fromLTRB(20, 12, 20, 96),
+              children: [
+                templateAndNameColumn,
+                const SizedBox(height: 24),
+                timingAndRecurrenceColumn,
                 ?savedRuleNote,
               ],
             );
-          }
-
-          return ListView(
-            padding: const EdgeInsets.fromLTRB(20, 12, 20, 96),
-            children: [
-              templateAndNameColumn,
-              const SizedBox(height: 24),
-              timingAndRecurrenceColumn,
-              ?savedRuleNote,
-            ],
-          );
-        },
-      ),
+          },
+        ),
       ),
     );
   }

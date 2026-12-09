@@ -81,6 +81,7 @@ class _WhatsNewSheetState extends State<_WhatsNewSheet> {
         : AppTheme.lightOnSurfaceVariant;
     final accent = dark ? AppTheme.darkPrimary : AppTheme.lightPrimary;
     final version = widget.version;
+    final current167 = version == '1.6.7';
     final current166 = version == '1.6.6';
     final current165 = version == '1.6.5';
     final current164 = version == '1.6.4';
@@ -134,81 +135,38 @@ class _WhatsNewSheetState extends State<_WhatsNewSheet> {
                   ),
                 ),
                 const SizedBox(height: 16),
-                if (current166) ...[
+                if (current167) ...[
+                  _item(
+                    context,
+                    Icons.widgets_outlined,
+                    'Quick Mute home-screen widget',
+                    'Start a 15 or 30 minute notification mute from your home screen, extend it by 15 minutes, or end it with the countdown button. Quick Mute does not change your phone’s sound mode.',
+                    action: 'Open Dashboard',
+                    destination: WhatsNewDestination.dashboard,
+                  ),
+                  _item(
+                    context,
+                    Icons.insights_outlined,
+                    'Weekly Insights',
+                    'See the recorded notifications Notiflow silenced, discover your busiest apps and compare recent weeks. Your insights stay on your device.',
+                    action: 'Open Dashboard',
+                    destination: WhatsNewDestination.dashboard,
+                  ),
+                  ..._digestAndSocialHighlights(context),
+                  ..._release165Highlights(context),
+                  ..._release164Highlights(context),
+                ] else if (current166) ...[
                   _item(
                     context,
                     Icons.privacy_tip_outlined,
                     'Sensitive content protection',
                     'Detected codes, passwords, and financial details are hidden in newly recorded notifications. Detection is not guaranteed; existing records and imported backups stay unchanged.',
                   ),
-                  _item(
-                    context,
-                    Icons.mark_email_read_outlined,
-                    'Digest that keeps up',
-                    'Review notifications during active rules. Catch-up counts only unread notifications, and new arrivals become unread again.',
-                    action: 'Open Digest',
-                    destination: WhatsNewDestination.digest,
-                  ),
-                  _item(
-                    context,
-                    Icons.delete_sweep_outlined,
-                    'Clear active Digest entries',
-                    'Clear Digest from active and ended rules while keeping Activity history, Insights, and held notifications.',
-                  ),
-                  _item(
-                    context,
-                    Icons.favorite_border_rounded,
-                    'Follow Notiflow',
-                    'Find Instagram and Threads links at the bottom of Settings.',
-                  ),
+                  ..._digestAndSocialHighlights(context),
                 ] else if (current165) ...[
-                  _item(
-                    context,
-                    Icons.notifications_active_outlined,
-                    'Customizable Daily Catch-up Summary',
-                    'Choose morning and evening times for quiet digests when notifications were silenced during completed rule windows.',
-                  ),
-                  _item(
-                    context,
-                    Icons.insights_outlined,
-                    'Sunday Insights Summary',
-                    'Enable a weekly Sunday recap when Insights collection is on and activity was recorded.',
-                  ),
-                  _item(
-                    context,
-                    Icons.schedule_rounded,
-                    'Clearer summary controls',
-                    'Time cards use Morning, Afternoon, Evening, or Night labels based on the selected time. One reset restores both daily times.',
-                  ),
+                  ..._release165Highlights(context),
                 ] else if (current164) ...[
-                  _item(
-                    context,
-                    Icons.tune_rounded,
-                    'Categorized Settings',
-                    'Focus Shield stays at the top, with five clean categories on phones and a split view on tablets.',
-                  ),
-                  _item(
-                    context,
-                    Icons.delete_sweep_outlined,
-                    'Tab-scoped Clear Log',
-                    'Clear Activity for your active tab only—Digest clearing keeps your notification history intact.',
-                    action: 'Open Digest',
-                    destination: WhatsNewDestination.digest,
-                  ),
-                  _item(
-                    context,
-                    Icons.notifications_paused_outlined,
-                    'Refreshed Quick Mute card',
-                    'Track active focus timers with a live progress bar, +15m extension, and End now controls.',
-                    action: 'Open Dashboard',
-                    destination: WhatsNewDestination.dashboard,
-                  ),
-                  _item(
-                    context,
-                    Icons.bookmark_add_outlined,
-                    'Saved Rules & Rate Notiflow',
-                    'Create reusable schedule rules directly in Saved Rules, and share a rating anytime from About & Updates.',
-                  ),
+                  ..._release164Highlights(context),
                 ] else if (current163) ...[
                   _item(
                     context,
@@ -269,6 +227,81 @@ class _WhatsNewSheetState extends State<_WhatsNewSheet> {
       ),
     );
   }
+
+  List<Widget> _release165Highlights(BuildContext context) => [
+    _item(
+      context,
+      Icons.notifications_active_outlined,
+      'Customizable Daily Catch-up Summary',
+      'Choose morning and evening times for quiet digests when notifications were silenced during completed rule windows.',
+    ),
+    _item(
+      context,
+      Icons.insights_outlined,
+      'Sunday Insights Summary',
+      'Enable a weekly Sunday recap when Insights collection is on and activity was recorded.',
+    ),
+    _item(
+      context,
+      Icons.schedule_rounded,
+      'Clearer summary controls',
+      'Time cards use Morning, Afternoon, Evening, or Night labels based on the selected time. One reset restores both daily times.',
+    ),
+  ];
+
+  List<Widget> _release164Highlights(BuildContext context) => [
+    _item(
+      context,
+      Icons.tune_rounded,
+      'Categorized Settings',
+      'Focus Shield stays at the top, with five clean categories on phones and a split view on tablets.',
+    ),
+    _item(
+      context,
+      Icons.delete_sweep_outlined,
+      'Tab-scoped Clear Log',
+      'Clear Activity for your active tab only—Digest clearing keeps your notification history intact.',
+      action: 'Open Digest',
+      destination: WhatsNewDestination.digest,
+    ),
+    _item(
+      context,
+      Icons.notifications_paused_outlined,
+      'Refreshed Quick Mute card',
+      'Track active focus timers with a live progress bar, +15m extension, and End now controls.',
+      action: 'Open Dashboard',
+      destination: WhatsNewDestination.dashboard,
+    ),
+    _item(
+      context,
+      Icons.bookmark_add_outlined,
+      'Saved Rules & Rate Notiflow',
+      'Create reusable schedule rules directly in Saved Rules, and share a rating anytime from About & Updates.',
+    ),
+  ];
+
+  List<Widget> _digestAndSocialHighlights(BuildContext context) => [
+    _item(
+      context,
+      Icons.mark_email_read_outlined,
+      'Digest that keeps up',
+      'Review notifications during active rules. Catch-up counts only unread notifications, and new arrivals become unread again.',
+      action: 'Open Digest',
+      destination: WhatsNewDestination.digest,
+    ),
+    _item(
+      context,
+      Icons.delete_sweep_outlined,
+      'Clear active Digest entries',
+      'Clear Digest from active and ended rules while keeping Activity history, Insights, and held notifications.',
+    ),
+    _item(
+      context,
+      Icons.favorite_border_rounded,
+      'Follow Notiflow',
+      'Find Instagram and Threads links at the bottom of Settings.',
+    ),
+  ];
 
   List<Widget> _highlights(BuildContext context) => [
     _item(

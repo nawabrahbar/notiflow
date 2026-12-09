@@ -17,6 +17,7 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.OpenableColumns
 import android.provider.Settings
+import android.util.Log
 import androidx.core.app.NotificationManagerCompat
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
@@ -64,6 +65,9 @@ class AndroidNotificationBridge(
             }
         }
         executor.execute { DigestNotifier.rescheduleAll(context) }
+        NativeScheduleStore.onGlobalOverridesUpdatedListener = {
+            mainHandler.post { channel.invokeMethod("onGlobalOverridesUpdated", null) }
+        }
     }
 
     private fun startPermissionGrantWatcher() {
@@ -444,13 +448,44 @@ class AndroidNotificationBridge(
             }
             "syncSchedules" -> {
                 val payload = call.argument<String>("payload")
-                if (payload != null) {
-                    scheduleStore.savePayload(payload)
-                    executor.execute {
-                        scheduleStore.reconcileHeld(NotificationHandlerListenerService.controller)
+                if (payload == null) {
+                    result.error("INVALID_ARGUMENT", "Schedule payload is required", null)
+                    return
+                }
+                executor.execute {
+                    try {
+                        scheduleStore.savePayload(payload)
+                        scheduleStore.reconcileHeld(NotificationHandlerListenerService.controller, failOnError = true)
+                        mainHandler.post { result.success(null) }
+                    } catch (e: Exception) {
+                        mainHandler.post { result.error("SCHEDULE_SYNC_ERROR", "Could not finish saving or applying notification rules", e.message) }
                     }
                 }
-                result.success(null)
+            }
+            "getGlobalOverrides", "changeGlobalOverride" -> {
+                val action = call.argument<String>("action")
+                val duration = call.argument<Number>("durationMs")?.toLong()
+                val replacement = call.argument<String>("replacement")
+                executor.execute {
+                    try {
+                        val state = if (call.method == "getGlobalOverrides") {
+                            scheduleStore.getGlobalOverrides()
+                        } else {
+                            require(action != null) { "A Quick Mute action is required" }
+                            scheduleStore.changeGlobalOverride(
+                                action, duration ?: 15 * QuickMutePayload.MINUTE_MS,
+                                replacement?.let { org.json.JSONObject(it) }
+                            )
+                        }
+                        mainHandler.post { result.success(state.toString()) }
+                    } catch (e: SecurityException) {
+                        mainHandler.post { result.error("NOTIFICATION_ACCESS_REQUIRED", "Enable Notification Access to use Quick Mute", null) }
+                    } catch (e: QuickMuteReconciliationException) {
+                        mainHandler.post { result.error("QUICK_MUTE_RECONCILIATION_ERROR", e.message, null) }
+                    } catch (e: Exception) {
+                        mainHandler.post { result.error("QUICK_MUTE_ERROR", "Could not update Quick Mute", e.message) }
+                    }
+                }
             }
             "resetAllData" -> {
                 dbExecutor.execute {

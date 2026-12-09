@@ -101,6 +101,9 @@ class MainNavigationShellState extends State<MainNavigationShell>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
+      widget.repository.refreshGlobalOverrides().catchError((Object error) {
+        debugPrint('Could not refresh Quick Mute on resume: $error');
+      });
       InstalledAppsCache.instance.refreshChanges().then(
         (_) => _checkManagedAppsInstalled(force: true),
       );

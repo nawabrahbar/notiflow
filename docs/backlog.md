@@ -11,19 +11,35 @@ Preserve existing statuses when editing other fields. Priorities marked
 
 ### NF-001: Quick Mute home-screen widget
 
-- **Status:** To do
+- **Status:** In progress
 - **Priority:** High
 - **Request:** Offer an Android home-screen widget for the Dashboard's
-  all-app Quick Mute, with 15m, 30m and 1h choices.
+  all-app Quick Mute. The final widget presets are 15m and 30m.
 - **Context:** The existing Dashboard control uses a shared temporary mute;
   paused apps and recognized call notifications have exceptions. See
   [Dashboard and Activity UI](dashboard-activity-ui.md) and
   [App Features](../APP_FEATURES.md).
-- **Dependencies:** Existing Quick Mute behavior; widget platform and launcher
-  support need investigation.
-- **Open questions:** Should the widget also display the active mute and offer
-  the Dashboard's +15m and End now actions? How should missing notification
-  access and widget size be handled?
+- **Dependencies:** Existing Quick Mute behavior and Android widget/launcher
+  support; OEM background timing and live interactions need verification.
+- **Confirmed behavior:** A 3x1 Android widget with resizing disabled, subject
+  to launcher support.
+  Show 15m and 30m presets while inactive; the widget's original 1h preset was
+  removed by user request without changing Dashboard presets. Remove the widget
+  heading and subtitle. Keep the countdown inside the red End now button beside
+  +15m while active, and remove the seek bar. The compact card contains no
+  title; the launcher decides whether to display its **Notiflow Quick Mute**
+  name below it. Share state with Dashboard in both
+  directions and preserve existing Quick Mute exceptions. Missing Notification Access guides
+  to setup rather than reporting a successful mute.
+  Keep paused-bell preset icons when space permits and Dashboard-matched red
+  styling for End now.
+  The widget is notification-only and does not change the phone's sound mode.
+- **Implementation:** Widget and shared native persistence are integrated and
+  documented in [Quick Mute Android widget](quick-mute-widget.md). Full Flutter
+  and native JVM gates passed, with two real-device renderer tests. The
+  verified release is installed; live launcher/Dashboard interaction,
+  notification exceptions, background timing and accessibility checks remain
+  outstanding, so the ticket is not yet marked Done.
 - **Verification considerations:** Check each preset against the Dashboard,
   active and expired state, existing exceptions, permission failures and
   accessibility on an Android device or emulator.
@@ -32,30 +48,22 @@ Preserve existing statuses when editing other fields. Priorities marked
 
 ### NF-004: Scheduled phone silent and ring modes
 
-- **Status:** To do
+- **Status:** Done
 - **Priority:** High
-- **Request:** Explore an Android phone ring/silent feature that silences the
-  phone during a rule's scheduled time and changes it back to ring when the
-  rule ends, separate from snoozing and releasing notifications.
-- **Context:** The request does not seek to block calls. Existing notification
-  rules do not control call ringing, and earlier unreliable call controls were
-  removed; see [Call-control limitations](call-control-removal-plan.md).
-  Device-wide sound changes can affect more than a single app or call.
-- **Dependencies:** Existing rule scheduling; Android sound-mode APIs,
-  permissions, device support and reliability require investigation. Do not
-  promise call-silencing behavior before verification.
-- **Suggestions, not approved:** Make phone sound control optional and
-  explain its device-wide effect; consider restoring the previous sound mode
-  rather than always selecting ring.
-- **Open questions:** Which rules should control phone sound, and should it be
-  opt-in? Restore the previous mode or always switch to ring? What happens if
-  the user changes sound mode during a rule, or multiple rules overlap?
-  Should silent or vibrate be used? What priority should this have?
-- **Verification considerations:** Check permission denial, overlapping and
-  edited schedules, manual sound changes, reboot and app interruption,
-  recovery, time changes and real-device behavior, including calls and other
-  sounds. Verify any stored state against the
-  [Reset All protocol](reset-all-protocol.md).
+- **Request:** Remove the phone-sound feature and its "Silence phone too"
+  controls everywhere.
+- **Implementation:** Removed phone-sound controls and platform interfaces,
+  permissions, and active-feature tests. Older backups ignore the retired
+  setting; local schedule and native payload migrations remove obsolete
+  phone-sound fields and cancel its obsolete boundary alarm while preserving
+  notification schedules and Quick Mute state.
+- **Preserve:** Notification-only Quick Mute and existing call-notification
+  exceptions remain. Notiflow does not change the phone's sound mode or reset
+  unrelated data.
+- **Verification:** Backup, repository and Quick Mute Flutter checks passed.
+  The Quick Mute native unit test, Android source compilation and release
+  packaging passed. Version 1.6.6+16 was installed in place and launched.
+  See [Testing](testing.md).
 
 ## Weekly Insights
 

@@ -475,6 +475,8 @@ class DigestBootReceiver : BroadcastReceiver() {
                 Thread {
                     try {
                         DigestNotifier.postDueIfScheduled(context.applicationContext)
+                        NativeScheduleStore(context).reconcileHeld(NotificationHandlerListenerService.controller)
+                        QuickMuteWidgetProvider.refreshAll(context.applicationContext)
                     } finally {
                         pending.finish()
                     }
@@ -485,6 +487,8 @@ class DigestBootReceiver : BroadcastReceiver() {
                 Thread {
                     try {
                         DigestNotifier.rescheduleAll(context.applicationContext)
+                        NativeScheduleStore(context).reconcileHeld(NotificationHandlerListenerService.controller)
+                        QuickMuteWidgetProvider.refreshAll(context.applicationContext)
                     } finally {
                         pending.finish()
                     }

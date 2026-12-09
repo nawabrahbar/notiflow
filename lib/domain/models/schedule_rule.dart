@@ -6,9 +6,10 @@ enum ScheduleMode {
   allDayBlock;
 
   String toJson() => name;
-  static ScheduleMode fromJson(String value) =>
-      ScheduleMode.values.firstWhere((e) => e.name == value,
-          orElse: () => ScheduleMode.allowDuring);
+  static ScheduleMode fromJson(String value) => ScheduleMode.values.firstWhere(
+    (e) => e.name == value,
+    orElse: () => ScheduleMode.allowDuring,
+  );
 }
 
 /// Represents an immutable 24-hour time of day (hour 0-23, minute 0-59).
@@ -17,8 +18,8 @@ class TimeOfDayValue implements Comparable<TimeOfDayValue> {
   final int minute;
 
   const TimeOfDayValue({required this.hour, required this.minute})
-      : assert(hour >= 0 && hour < 24, 'Hour must be between 0 and 23'),
-        assert(minute >= 0 && minute < 60, 'Minute must be between 0 and 59');
+    : assert(hour >= 0 && hour < 24, 'Hour must be between 0 and 23'),
+      assert(minute >= 0 && minute < 60, 'Minute must be between 0 and 59');
 
   int get totalMinutes => hour * 60 + minute;
 
@@ -58,14 +59,12 @@ class TimeOfDayValue implements Comparable<TimeOfDayValue> {
     if (minute is! int || minute < 0 || minute > 59) {
       throw FormatException('Invalid minute value in backup JSON: $minute');
     }
-    return TimeOfDayValue(
-      hour: hour,
-      minute: minute,
-    );
+    return TimeOfDayValue(hour: hour, minute: minute);
   }
 
   @override
-  int compareTo(TimeOfDayValue other) => totalMinutes.compareTo(other.totalMinutes);
+  int compareTo(TimeOfDayValue other) =>
+      totalMinutes.compareTo(other.totalMinutes);
 
   @override
   bool operator ==(Object other) =>
@@ -181,8 +180,12 @@ class ScheduleRule {
       name: json['name'] as String?,
       enabled: json['enabled'] as bool? ?? true,
       mode: ScheduleMode.fromJson(json['mode'] as String),
-      startTime: TimeOfDayValue.fromJson(Map<String, dynamic>.from(json['startTime'] as Map)),
-      endTime: TimeOfDayValue.fromJson(Map<String, dynamic>.from(json['endTime'] as Map)),
+      startTime: TimeOfDayValue.fromJson(
+        Map<String, dynamic>.from(json['startTime'] as Map),
+      ),
+      endTime: TimeOfDayValue.fromJson(
+        Map<String, dynamic>.from(json['endTime'] as Map),
+      ),
       daysOfWeek: validDays,
       createdAt: DateTime.parse(json['createdAt'] as String),
       updatedAt: DateTime.parse(json['updatedAt'] as String),

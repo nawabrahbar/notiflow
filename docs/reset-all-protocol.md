@@ -19,6 +19,23 @@ it also clears the in-memory sensitive-repeat cache. External backup files remai
 Digest read flags and event revisions are stored on Activity rows, so Reset All
 removes them with those rows; new events start unread.
 
+Quick Mute widgets use the existing native schedule `payload`; they add no
+separate user-data store. Reset All must retain an explicitly empty native
+payload rather than removing its key: ordinary Flutter synchronization must
+not seed a stale pre-reset global override. Refresh every widget and cancel
+the widget expiry- and progress-refresh alarms as soon as the empty native payload commits,
+even if a later reset step fails. Launcher-owned widget placement remains.
+Rendering and alarm updates share the native reset lock so an older progress
+refresh cannot overwrite the post-reset widget or re-arm its alarms.
+The widget returns to default presets, or setup when Notification Access is
+missing. Verify resume/restart and an in-flight pre-reset hydration cannot
+restore a cleared mute, alongside existing held-notification release checks.
+
+The former phone-sound feature is removed. Reset All does not change the
+device's ringer mode. Startup removes its obsolete rule, override and native
+settings fields and cancels its boundary alarm without changing notification
+schedules or Quick Mute state.
+
 Reset All also resets native summary notification state via
 `DigestNotifier.reset`: it clears all Catch-up Digest and Weekly Insights
 notification preferences in `notiflow_digest`

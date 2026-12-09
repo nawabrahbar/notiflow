@@ -54,11 +54,16 @@ class BulkApplyResult {
 
 /// True when [rules] already contain a schedule with the same mode, times and
 /// days as [template].
-bool templateAlreadyApplied(RuleTemplate template, Iterable<ScheduleRule> rules) {
-  return rules.any((r) => template.matchesConfiguration(
-        targetMode: r.mode,
-        targetStartTime: r.startTime,
-        targetEndTime: r.endTime,
-        targetDaysOfWeek: r.daysOfWeek,
-      ));
+bool templateAlreadyApplied(
+  RuleTemplate template,
+  Iterable<ScheduleRule> rules,
+) {
+  return rules.any(
+    (r) => template.matchesConfiguration(
+      targetMode: r.mode,
+      targetStartTime: r.startTime,
+      targetEndTime: r.endTime,
+      targetDaysOfWeek: r.daysOfWeek,
+    ),
+  );
 }
