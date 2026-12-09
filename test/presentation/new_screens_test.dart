@@ -3229,10 +3229,49 @@ void main() {
       await flushFontsAndSettle(tester);
       expect(find.byKey(const ValueKey('whats-new-sheet')), findsNothing);
       version = '1.6.7';
+      buildNumber = '17';
       await tester.pumpWidget(const SizedBox());
       await tester.pumpWidget(shell());
       await flushFontsAndSettle(tester);
       expect(find.text('Version 1.6.7'), findsOneWidget);
+      expect(find.text('Quick Mute home-screen widget'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('whats-new-sheet')),
+          matching: find.text('Weekly Insights'),
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Digest that keeps up'), findsOneWidget);
+      expect(find.text('Clear active Digest entries'), findsOneWidget);
+      expect(find.text('Follow Notiflow'), findsOneWidget);
+      expect(find.text('Customizable Daily Catch-up Summary'), findsOneWidget);
+      expect(find.text('Sunday Insights Summary'), findsOneWidget);
+      expect(find.text('Clearer summary controls'), findsOneWidget);
+      expect(find.text('Categorized Settings'), findsOneWidget);
+      expect(find.text('Tab-scoped Clear Log'), findsOneWidget);
+      expect(find.text('Refreshed Quick Mute card'), findsOneWidget);
+      expect(find.text('Saved Rules & Rate Notiflow'), findsOneWidget);
+      expect(prefs.getString(whatsNewSeenVersionKey), '1.6.7');
+      expect(
+        find.text('Release notes are not available for this version.'),
+        findsNothing,
+      );
+      await tester.ensureVisible(find.text('Saved Rules & Rate Notiflow'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.byKey(const ValueKey('whats-new-close')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('whats-new-close')));
+      await flushFontsAndSettle(tester);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpWidget(shell());
+      await flushFontsAndSettle(tester);
+      expect(find.byKey(const ValueKey('whats-new-sheet')), findsNothing);
+      version = '1.6.8';
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpWidget(shell());
+      await flushFontsAndSettle(tester);
+      expect(find.text('Version 1.6.8'), findsOneWidget);
       expect(
         find.text('Release notes are not available for this version.'),
         findsOneWidget,

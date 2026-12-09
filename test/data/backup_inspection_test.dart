@@ -48,6 +48,12 @@ void main() {
     },
   );
 
+  test('ignores obsolete phone-sound settings in older backups', () async {
+    final old = backup()..['settings'] = {'phoneSoundEnabled': 'obsolete'};
+    final inspected = await inspectBackup(jsonEncode(old));
+    expect(inspected.payload['settings'], {'phoneSoundEnabled': 'obsolete'});
+  });
+
   test(
     'rejects unknown versions, modes, identities and orphaned rules',
     () async {

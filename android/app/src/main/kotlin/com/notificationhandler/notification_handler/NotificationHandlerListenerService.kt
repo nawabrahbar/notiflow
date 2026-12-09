@@ -43,6 +43,7 @@ class NotificationHandlerListenerService : NotificationListenerService(), HeldNo
         controller = this
         Log.i(TAG, "Notification listener connected successfully.")
         checkHeldAfterConnect()
+        QuickMuteWidgetProvider.refreshAll(this)
     }
 
     override fun onListenerDisconnected() {
@@ -50,6 +51,7 @@ class NotificationHandlerListenerService : NotificationListenerService(), HeldNo
         isConnected = false
         controller = null
         Log.i(TAG, "Notification listener disconnected.")
+        QuickMuteWidgetProvider.refreshAll(this)
     }
 
     /** True when a chat notification was re-posted because the user sent the latest message. */

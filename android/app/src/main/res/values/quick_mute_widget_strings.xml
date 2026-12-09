@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="quick_mute_widget_label">Notiflow Quick Mute</string>
+    <string name="quick_mute_widget_description">Quick Mute notifications with Notiflow</string>
+    <string name="quick_mute_widget_remaining_format">%s</string>
+    <string name="quick_mute_widget_15">15m</string>
+    <string name="quick_mute_widget_30">30m</string>
+    <string name="quick_mute_widget_extend">+15m</string>
+    <string name="quick_mute_widget_extend_compact">+15</string>
+    <string name="quick_mute_widget_end">End now</string>
+    <string name="quick_mute_widget_setup">Set up</string>
+    <string name="quick_mute_widget_access_error">Enable Notification Access using Set up on the Notiflow widget.</string>
+    <string name="quick_mute_widget_error">Could not update Quick Mute. Open Notiflow and retry.</string>
+    <string name="quick_mute_widget_reconcile_error">Quick Mute was saved, but held notifications could not be updated. Open Notiflow and retry.</string>
+    <string name="quick_mute_widget_open_app">Open Notiflow to retry</string>
+</resources>

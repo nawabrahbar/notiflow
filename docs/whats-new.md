@@ -2,7 +2,7 @@
 
 **Status:** Implemented.
 The app version is declared in `pubspec.yaml`; the current release is
-**1.6.6+16** (version name 1.6.6, build 16). App pages read installed Android
+**1.6.7+17** (version name 1.6.7, build 17). App pages read installed Android
 package metadata rather than maintaining their own version values.
 
 ## Goal
@@ -47,6 +47,23 @@ safe areas, larger text sizes and reduced motion.
 ## Initial content and destinations
 
 Bundled content:
+
+### Version 1.6.7
+
+| Change | Explanation | Action |
+| --- | --- | --- |
+| Quick Mute home-screen widget | Start a 15- or 30-minute notification mute, extend by 15 minutes, or end it with the countdown button. Quick Mute does not change the phone's sound mode. | **Open Dashboard** → Dashboard. |
+| Weekly Insights | See recorded silenced notifications, busiest apps and recent-week comparisons. Insights stay on the device. | **Open Dashboard** → Dashboard, where the Insights report can be opened. |
+| Digest that keeps up | Review notifications during active rules; Catch-up counts unread notifications, including new arrivals. | **Open Digest** → Activity → Digest. |
+| Clear active Digest entries | Clear Digest entries from active and ended rules while keeping Activity history, Insights and held notifications. | Informational. |
+| Follow Notiflow | Instagram and Threads links appear at the bottom of Settings. | Informational. |
+| Customizable Daily Catch-up Summary | Choose morning and evening times for quiet digests. | Informational. |
+| Sunday Insights Summary | Enable a weekly Sunday recap when Insights collection is on and activity was recorded. | Informational. |
+| Clearer summary controls | Time cards use time-of-day labels; one reset restores both daily times. | Informational. |
+| Categorized Settings | Settings uses categories on phones and a split view on tablets. | Informational. |
+| Tab-scoped Clear Log | Clearing Digest keeps notification history intact. | **Open Digest** → Activity → Digest. |
+| Refreshed Quick Mute card | Track the Dashboard timer with progress, +15m and End now. | **Open Dashboard** → Dashboard. |
+| Saved Rules & Rate Notiflow | Create reusable rules and access the rating action from About & Updates. | Informational. |
 
 ### Version 1.6.6
 

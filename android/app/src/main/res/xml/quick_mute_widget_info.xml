@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:minWidth="180dp"
+    android:minHeight="40dp"
+    android:targetCellWidth="3"
+    android:targetCellHeight="1"
+    android:resizeMode="none"
+    android:initialLayout="@layout/quick_mute_widget"
+    android:previewLayout="@layout/quick_mute_widget"
+    android:description="@string/quick_mute_widget_description"
+    android:updatePeriodMillis="1800000"
+    android:widgetCategory="home_screen" />

@@ -1,7 +1,11 @@
 package com.notificationhandler.notification_handler
 
 import android.content.Context
+import android.content.ComponentName
+import android.content.Intent
 import android.content.SharedPreferences
+import android.app.AlarmManager
+import android.app.PendingIntent
 import org.json.JSONObject
 import java.util.Calendar
 
@@ -556,10 +560,17 @@ class NativeScheduleStore(context: Context) {
         private const val KEY_LAST_PRUNE_MS = "activity_last_prune_ms"
         private const val DEDUP_WINDOW_MS = 2000L
         private const val PRUNE_INTERVAL_MS = 24L * 60 * 60 * 1000
+        private const val LEGACY_PHONE_SOUND_PREFS = "notiflow_phone_silence"
+        private const val LEGACY_PHONE_SOUND_ACTION =
+            "com.notificationhandler.PHONE_SILENCE_BOUNDARY"
+        private const val LEGACY_PHONE_SOUND_RECEIVER =
+            "com.notificationhandler.notification_handler.PhoneSilenceReceiver"
         val resetLock = Any()
 
         @Volatile
         var onActivityUpdatedListener: (() -> Unit)? = null
+        @Volatile
+        var onGlobalOverridesUpdatedListener: (() -> Unit)? = null
     }
 
     private val appContext: Context = context.applicationContext
@@ -578,16 +589,97 @@ class NativeScheduleStore(context: Context) {
     private val windowCache = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, Long>>()
 
     init {
+        cleanupLegacyPhoneSound()
         loadFromPreferences()
         migrateLegacyActivityLog()
         pruneIfDue(force = true)
     }
 
-    fun savePayload(jsonPayload: String) {
-        prefs.edit().putString(KEY_PAYLOAD, jsonPayload).apply()
-        evaluator.parsePayload(jsonPayload)
-        lastLoadedPayload = jsonPayload
+    fun savePayload(jsonPayload: String) = synchronized(resetLock) {
+        val current = prefs.getString(KEY_PAYLOAD, null)?.let(::JSONObject)
+        commitPayload(QuickMutePayload.merge(current, JSONObject(jsonPayload)))
+    }
+
+    fun getGlobalOverrides(): JSONObject = synchronized(resetLock) {
+        val root = prefs.getString(KEY_PAYLOAD, null)?.let(::JSONObject)
+        JSONObject().put("initialized", root != null)
+            .put("overrides", root?.let(QuickMutePayload::globals) ?: org.json.JSONArray())
+    }
+
+    fun changeGlobalOverride(
+        action: String,
+        durationMs: Long = 15 * QuickMutePayload.MINUTE_MS,
+        replacement: JSONObject? = null
+    ): JSONObject = synchronized(resetLock) {
+        val needsAccess = action in setOf("start", "extend") ||
+            (action == "replace" && replacement?.optString("mode") == "block")
+        if (needsAccess && !androidx.core.app.NotificationManagerCompat
+                .getEnabledListenerPackages(appContext).contains(appContext.packageName)) {
+            throw SecurityException("Notification Access is required for Quick Mute")
+        }
+        val root = prefs.getString(KEY_PAYLOAD, null)?.let(::JSONObject) ?: QuickMutePayload.empty()
+        commitPayload(QuickMutePayload.change(root, action, System.currentTimeMillis(), durationMs, replacement))
+        try {
+            reconcileHeld(NotificationHandlerListenerService.controller, failOnError = true)
+        } catch (e: Exception) {
+            throw QuickMuteReconciliationException(e)
+        }
+        getGlobalOverrides()
+    }
+
+    private fun cleanupLegacyPhoneSound() = synchronized(resetLock) {
+        val alarm = appContext.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        val legacyIntent = Intent().setComponent(
+            ComponentName(appContext.packageName, LEGACY_PHONE_SOUND_RECEIVER)
+        ).setAction(LEGACY_PHONE_SOUND_ACTION)
+        val pending = PendingIntent.getBroadcast(
+            appContext,
+            0,
+            legacyIntent,
+            PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
+        )
+        if (pending != null) {
+            alarm.cancel(pending)
+            pending.cancel()
+        }
+
+        val soundPrefs = appContext.getSharedPreferences(
+            LEGACY_PHONE_SOUND_PREFS, Context.MODE_PRIVATE
+        )
+        if (soundPrefs.all.isNotEmpty()) {
+            check(soundPrefs.edit().clear().commit()) {
+                "Could not remove obsolete phone sound settings"
+            }
+        }
+
+        val payload = prefs.getString(KEY_PAYLOAD, null) ?: return@synchronized
+        val root = try {
+            JSONObject(payload)
+        } catch (e: Exception) {
+            android.util.Log.e(
+                "NativeScheduleStore",
+                "Could not inspect legacy phone sound fields; existing payload was preserved",
+                e
+            )
+            return@synchronized
+        }
+        if (QuickMutePayload.removePhoneSoundFields(root)) {
+            check(prefs.edit().putString(KEY_PAYLOAD, root.toString()).commit()) {
+                "Could not remove obsolete phone sound fields"
+            }
+        }
+    }
+
+    private fun commitPayload(root: JSONObject) {
+        val payload = root.toString()
+        check(prefs.edit().putString(KEY_PAYLOAD, payload).commit()) {
+            "Could not save notification rules"
+        }
+        evaluator.parsePayload(payload)
+        lastLoadedPayload = payload
         windowCache.clear()
+        onGlobalOverridesUpdatedListener?.invoke()
+        QuickMuteWidgetProvider.refreshAll(appContext)
     }
 
     fun reloadIfChanged() {
@@ -791,7 +883,7 @@ class NativeScheduleStore(context: Context) {
      * a changed end time re-snoozes, a finished/deleted/disabled rule releases now, and a
      * switch to permanent mute cancels. Uses its own evaluator so it can run off the main thread.
      */
-    fun reconcileHeld(controller: HeldNotificationController?) {
+    fun reconcileHeld(controller: HeldNotificationController?, failOnError: Boolean = false) = synchronized(resetLock) {
         try {
             val now = System.currentTimeMillis()
             val eval = NativeScheduleEvaluator().apply { parsePayload(prefs.getString(KEY_PAYLOAD, null)) }
@@ -821,13 +913,18 @@ class NativeScheduleStore(context: Context) {
                     is DigestPlanner.HeldAction.Resnooze ->
                         if (controller?.snooze(held.key, action.durationMs) == true) {
                             database.updateHeldRelease(held.key, action.releaseAtMs)
+                        } else if (failOnError) {
+                            error("Could not extend a held notification")
                         }
-                    DigestPlanner.HeldAction.Release ->
-                        // Comes back in a moment; the listener then marks it released.
-                        controller?.snooze(held.key, DigestPlanner.RELEASE_NOW_MS)
+                    DigestPlanner.HeldAction.Release -> {
+                        val released = controller?.snooze(held.key, DigestPlanner.RELEASE_NOW_MS) == true
+                        if (failOnError) check(released) { "Could not release a held notification" }
+                    }
                     DigestPlanner.HeldAction.Cancel ->
                         if (controller?.cancel(held.key) == true) {
                             database.finishHeld(held.key, NotiflowDatabase.DELIVERY_REMOVED)
+                        } else if (failOnError) {
+                            error("Could not cancel a held notification")
                         }
                     DigestPlanner.HeldAction.Keep -> Unit
                 }
@@ -837,6 +934,7 @@ class NativeScheduleStore(context: Context) {
             if (changed) onActivityUpdatedListener?.invoke()
         } catch (e: Exception) {
             android.util.Log.w("NativeScheduleStore", "Could not apply rule changes to held notifications", e)
+            if (failOnError) throw e
         }
     }
 
@@ -954,6 +1052,7 @@ class NativeScheduleStore(context: Context) {
     }
 
     fun resetAllData(controller: HeldNotificationController?) = synchronized(resetLock) {
+        cleanupLegacyPhoneSound()
         val held = database.getAllHeld()
         check(held.isEmpty() || controller != null) {
             "Notification access is needed to release held notifications"
@@ -965,6 +1064,8 @@ class NativeScheduleStore(context: Context) {
         }
         evaluator.parsePayload(emptyPayload)
         lastLoadedPayload = emptyPayload
+        onGlobalOverridesUpdatedListener?.invoke()
+        QuickMuteWidgetProvider.refreshAll(appContext)
 
         for (notification in held) {
             check(controller!!.snooze(notification.key, DigestPlanner.RELEASE_NOW_MS)) {
@@ -976,3 +1077,9 @@ class NativeScheduleStore(context: Context) {
         DigestNotifier.reset(appContext)
     }
 }
+
+internal class QuickMuteReconciliationException(cause: Throwable) :
+    IllegalStateException(
+        "Quick Mute was saved, but held notifications could not be updated. Open Notiflow and retry.",
+        cause
+    )

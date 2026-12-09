@@ -6,7 +6,9 @@ import 'package:google_fonts/google_fonts.dart';
 
 import '../../data/repositories/schedule_repository.dart';
 import '../../domain/models/temporary_override.dart';
+import '../../platform/platform_factory.dart';
 import '../theme/app_theme.dart';
+import 'app_toast.dart';
 
 /// "Quick Mute · All apps" dashboard section.
 ///
@@ -33,14 +35,83 @@ class QuickMuteAllCard extends StatefulWidget {
 
 class _QuickMuteAllCardState extends State<QuickMuteAllCard> {
   Timer? _ticker;
+  bool _busy = false;
+  bool _hadActiveMute = false;
+
+  Future<void> _runAction(Future<void> Function() action) async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      unawaited(
+        HapticFeedback.selectionClick().catchError((Object error) {
+          debugPrint('Quick Mute haptic feedback failed: $error');
+        }),
+      );
+      await action();
+    } on PlatformException catch (error) {
+      if (!mounted) return;
+      final needsAccess = error.code == 'NOTIFICATION_ACCESS_REQUIRED';
+      final response = AppToast.show(
+        context,
+        message: needsAccess
+            ? 'Enable Notification Access to use Quick Mute.'
+            : error.code == 'QUICK_MUTE_RECONCILIATION_ERROR'
+            ? 'Quick Mute was saved, but held notifications could not be updated. Retry in Notiflow.'
+            : 'Could not update Quick Mute. Please try again.',
+        type: AppToastType.error,
+        actionLabel: needsAccess ? 'Set up' : null,
+      );
+      if (needsAccess && await response == AppToastClosedReason.action) {
+        try {
+          await PlatformFactory.createPlatformService()
+              .openNotificationAccessSettings();
+        } catch (setupError) {
+          debugPrint('Could not open Notification Access: $setupError');
+          if (mounted) {
+            AppToast.show(
+              context,
+              message: 'Could not open setup. Enable Notification Access in Android settings.',
+              type: AppToastType.error,
+            );
+          }
+        }
+      }
+    } catch (error) {
+      debugPrint('Quick Mute action failed: $error');
+      if (mounted) {
+        AppToast.show(
+          context,
+          message: 'Could not update Quick Mute. Please try again.',
+          type: AppToastType.error,
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
 
   @override
   void initState() {
     super.initState();
     _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
       final mute = _activeMute;
-      if (!mounted || mute == null) return;
-      final remainingSecs = mute.endDateTime.difference(DateTime.now()).inSeconds;
+      if (!mounted) return;
+      if (mute == null) {
+        if (_hadActiveMute) {
+          setState(() => _hadActiveMute = false);
+          unawaited(
+            widget.repository.refreshGlobalOverrides().catchError((
+              Object error,
+            ) {
+              debugPrint('Quick Mute expiry refresh failed: $error');
+            }),
+          );
+        }
+        return;
+      }
+      final remainingSecs = mute.endDateTime
+          .difference(DateTime.now())
+          .inSeconds;
       if (remainingSecs <= 60 || DateTime.now().second % 15 == 0) {
         setState(() {});
       }
@@ -53,14 +124,7 @@ class _QuickMuteAllCardState extends State<QuickMuteAllCard> {
     super.dispose();
   }
 
-  TemporaryOverride? get _activeMute => widget.repository.overrides
-      .where(
-        (o) =>
-            o.appId == QuickMuteAllCard.overrideKey &&
-            o.mode == OverrideMode.block &&
-            o.isActive,
-      )
-      .firstOrNull;
+  TemporaryOverride? get _activeMute => widget.repository.activeGlobalMute;
 
   static String _presetLabel(Duration d) =>
       d.inMinutes >= 60 ? '${d.inHours}h' : '${d.inMinutes}m';
@@ -105,6 +169,7 @@ class _QuickMuteAllCardState extends State<QuickMuteAllCard> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final labelColor = colors.onSurfaceVariant;
     final mute = _activeMute;
+    _hadActiveMute = mute != null;
 
     return Column(
       key: const Key('quick_mute_all_card'),
@@ -121,7 +186,7 @@ class _QuickMuteAllCardState extends State<QuickMuteAllCard> {
         ),
         const SizedBox(height: 2),
         Text(
-          'Silences notifications for a while. Calls are not controlled.',
+          'Silences notifications for a while.',
           style: GoogleFonts.plusJakartaSans(
             fontSize: 12,
             fontWeight: FontWeight.w500,
@@ -129,6 +194,19 @@ class _QuickMuteAllCardState extends State<QuickMuteAllCard> {
           ),
         ),
         const SizedBox(height: 10),
+        if (widget.repository.globalOverrideError case final error?) ...[
+          Text(
+            error,
+            key: const Key('quick_mute_refresh_error'),
+            style: TextStyle(color: colors.error),
+          ),
+          TextButton(
+            onPressed: _busy
+                ? null
+                : () => _runAction(widget.repository.refreshGlobalOverrides),
+            child: const Text('Retry'),
+          ),
+        ],
         AnimatedSwitcher(
           duration: const Duration(milliseconds: 220),
           child: mute == null
@@ -151,13 +229,12 @@ class _QuickMuteAllCardState extends State<QuickMuteAllCard> {
             key: Key('quick_mute_all_${d.inMinutes}'),
             icon: Icons.notifications_paused_outlined,
             label: _presetLabel(d),
-            onTap: () {
-              HapticFeedback.selectionClick();
-              widget.repository.setTemporaryMute(
+            onTap: () => _runAction(
+              () => widget.repository.setTemporaryMute(
                 appId: QuickMuteAllCard.overrideKey,
                 duration: d,
-              );
-            },
+              ),
+            ),
           ),
         ),
       );
@@ -304,13 +381,14 @@ class _QuickMuteAllCardState extends State<QuickMuteAllCard> {
                   constraints.maxWidth < 240 || textScale > 1.35;
               final extendButton = OutlinedButton.icon(
                 key: const Key('quick_mute_all_extend'),
-                onPressed: () {
-                  HapticFeedback.selectionClick();
-                  widget.repository.extendTemporaryMute(
-                    appId: QuickMuteAllCard.overrideKey,
-                    extra: QuickMuteAllCard.extendStep,
-                  );
-                },
+                onPressed: _busy
+                    ? null
+                    : () => _runAction(
+                        () => widget.repository.extendTemporaryMute(
+                          appId: QuickMuteAllCard.overrideKey,
+                          extra: QuickMuteAllCard.extendStep,
+                        ),
+                      ),
                 style: OutlinedButton.styleFrom(
                   backgroundColor: extendBg,
                   foregroundColor: colors.primary,
@@ -339,12 +417,13 @@ class _QuickMuteAllCardState extends State<QuickMuteAllCard> {
               );
               final endButton = FilledButton.icon(
                 key: const Key('quick_mute_all_end'),
-                onPressed: () {
-                  HapticFeedback.selectionClick();
-                  widget.repository.clearOverride(
-                    QuickMuteAllCard.overrideKey,
-                  );
-                },
+                onPressed: _busy
+                    ? null
+                    : () => _runAction(
+                        () => widget.repository.clearOverride(
+                          QuickMuteAllCard.overrideKey,
+                        ),
+                      ),
                 style: FilledButton.styleFrom(
                   backgroundColor: errorBg,
                   foregroundColor: errorFg,
@@ -419,7 +498,7 @@ class _QuickMuteAllCardState extends State<QuickMuteAllCard> {
       shadowColor: colors.shadow.withValues(alpha: 0.12),
       borderRadius: BorderRadius.circular(8),
       child: InkWell(
-        onTap: onTap,
+        onTap: _busy ? null : onTap,
         borderRadius: BorderRadius.circular(8),
         child: Container(
           padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 4),

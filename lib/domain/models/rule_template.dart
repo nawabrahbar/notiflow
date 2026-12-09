@@ -108,8 +108,12 @@ class RuleTemplate {
       id: json['id'] as String,
       name: json['name'] as String,
       mode: ScheduleMode.fromJson(json['mode'] as String),
-      startTime: TimeOfDayValue.fromJson(Map<String, dynamic>.from(json['startTime'] as Map)),
-      endTime: TimeOfDayValue.fromJson(Map<String, dynamic>.from(json['endTime'] as Map)),
+      startTime: TimeOfDayValue.fromJson(
+        Map<String, dynamic>.from(json['startTime'] as Map),
+      ),
+      endTime: TimeOfDayValue.fromJson(
+        Map<String, dynamic>.from(json['endTime'] as Map),
+      ),
       daysOfWeek: validDays,
       allowVipContacts: json['allowVipContacts'] as bool? ?? true,
       isPreSeeded: json['isPreSeeded'] as bool? ?? false,

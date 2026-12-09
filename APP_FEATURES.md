@@ -20,6 +20,7 @@ the current navigation and metric UI are described in
 
 - [Planning backlog](docs/backlog.md)
 - [Dashboard and Activity UI](docs/dashboard-activity-ui.md)
+- [Quick Mute Android widget](docs/quick-mute-widget.md)
 - [Settings layout](docs/settings-layout.md)
 - [Catch-Up Digest](docs/catch-up-digest.md)
 - [History-only notification tracking](docs/history-only.md)

@@ -40,6 +40,7 @@ object AppThemePrefs {
             } catch (_: Exception) {
             }
         }
+        QuickMuteWidgetProvider.refreshAll(context)
     }
 
     /** Window colour shown between the launch screen and Flutter's first frame. */

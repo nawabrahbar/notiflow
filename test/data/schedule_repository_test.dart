@@ -12,6 +12,7 @@ import 'package:notification_handler/domain/models/rule_template.dart';
 import 'package:notification_handler/domain/models/schedule_rule.dart';
 import 'package:notification_handler/domain/models/temporary_override.dart';
 import 'package:notification_handler/platform/notification_platform_interface.dart';
+import 'package:notification_handler/platform/quick_mute_platform.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class MockPlatformService implements NotificationPlatformInterface {
@@ -121,6 +122,115 @@ class MockPlatformService implements NotificationPlatformInterface {
   }
 }
 
+class NativeMutePlatform extends MockPlatformService
+    implements QuickMutePlatform {
+  bool initialized = true;
+  bool failMutation = false;
+  Object? mutationError;
+  List<TemporaryOverride> canonicalGlobals = [];
+  List<TemporaryOverride> lastPerAppOverrides = [];
+  final listeners = <void Function()>{};
+  Completer<GlobalOverrideState>? nextRead;
+
+  GlobalOverrideState get snapshot => GlobalOverrideState(
+    initialized: initialized,
+    overrides: List.of(canonicalGlobals),
+  );
+
+  @override
+  Future<GlobalOverrideState> readGlobalOverrides() async {
+    final pending = nextRead;
+    nextRead = null;
+    return pending != null ? await pending.future : snapshot;
+  }
+
+  void externalChange(TemporaryOverride? value, {bool notify = true}) {
+    initialized = true;
+    canonicalGlobals = [?value];
+    if (notify) {
+      for (final listener in List.of(listeners)) {
+        listener();
+      }
+    }
+  }
+
+  @override
+  Future<GlobalOverrideState> changeGlobalOverride({
+    required String action,
+    Duration? duration,
+    TemporaryOverride? replacement,
+  }) async {
+    if (mutationError case final error?) throw error;
+    if (failMutation) throw StateError('native commit failed');
+    final now = DateTime.now();
+    final byKey = {for (final item in canonicalGlobals) item.appId: item};
+    final candidate =
+        byKey['global_mute'] ?? byKey['global_allow'] ?? byKey['global'];
+    final active =
+        candidate != null &&
+            candidate.mode == OverrideMode.block &&
+            candidate.isActive
+        ? candidate
+        : null;
+    switch (action) {
+      case 'end':
+        externalChange(null);
+      case 'replace':
+        externalChange(replacement);
+      case 'start':
+      case 'extend':
+        final current = action == 'extend' ? active : null;
+        externalChange(
+          TemporaryOverride(
+            id: current?.id ?? 'native_${now.microsecondsSinceEpoch}',
+            appId: 'global_mute',
+            mode: OverrideMode.block,
+            startDateTime: current?.startDateTime ?? now,
+            endDateTime: (current?.endDateTime ?? now).add(duration!),
+            createdAt: current?.createdAt ?? now,
+          ),
+        );
+      default:
+        throw StateError('unexpected action');
+    }
+    return snapshot;
+  }
+
+  @override
+  Future<void> syncSchedules({
+    required List<ManagedApp> managedApps,
+    required List<ScheduleRule> schedules,
+    required List<TemporaryOverride> overrides,
+    bool unmanagedAppsUntouched = true,
+    bool vipEmergencyBypass = true,
+  }) async {
+    const keys = {'global', 'global_mute', 'global_allow'};
+    lastPerAppOverrides = overrides
+        .where((o) => !keys.contains(o.appId))
+        .toList();
+    if (!initialized) {
+      canonicalGlobals = overrides
+          .where((o) => keys.contains(o.appId))
+          .toList();
+      initialized = true;
+    }
+    await super.syncSchedules(
+      managedApps: managedApps,
+      schedules: schedules,
+      overrides: overrides,
+      unmanagedAppsUntouched: unmanagedAppsUntouched,
+      vipEmergencyBypass: vipEmergencyBypass,
+    );
+  }
+
+  @override
+  void addGlobalOverridesListener(void Function() listener) =>
+      listeners.add(listener);
+  @override
+  void removeGlobalOverridesListener(void Function() listener) =>
+      listeners.remove(listener);
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -132,6 +242,210 @@ void main() {
     mockPlatform = MockPlatformService();
     repository = ScheduleRepository(platformService: mockPlatform);
     await repository.initialize();
+  });
+
+  test('removes obsolete phone-sound flags from saved rules', () async {
+    final now = DateTime.now();
+    final legacyRule = ScheduleRule(
+      id: 'legacy-rule',
+      appId: 'legacy-app',
+      name: 'Legacy rule',
+      mode: ScheduleMode.blockDuring,
+      startTime: const TimeOfDayValue(hour: 9, minute: 0),
+      endTime: const TimeOfDayValue(hour: 17, minute: 0),
+      daysOfWeek: const {1},
+      createdAt: now,
+      updatedAt: now,
+    ).toJson()..['silencePhone'] = true;
+    final legacyTemplate = RuleTemplate.defaultWorkFocus.toJson()
+      ..['silencePhone'] = true;
+    SharedPreferences.setMockInitialValues({
+      'pref_schedule_rules': jsonEncode([legacyRule]),
+      'pref_rule_templates': jsonEncode([legacyTemplate]),
+    });
+
+    final migrated = ScheduleRepository(platformService: mockPlatform);
+    addTearDown(migrated.dispose);
+    await migrated.initialize();
+    final prefs = await SharedPreferences.getInstance();
+    final savedRule =
+        (jsonDecode(prefs.getString('pref_schedule_rules')!) as List).single
+            as Map;
+    final savedTemplate =
+        (jsonDecode(prefs.getString('pref_rule_templates')!) as List).single
+            as Map;
+
+    expect(savedRule.containsKey('silencePhone'), isFalse);
+    expect(savedTemplate.containsKey('silencePhone'), isFalse);
+    expect(migrated.schedules.single.id, 'legacy-rule');
+    expect(
+      migrated.ruleTemplates.single.name,
+      RuleTemplate.defaultWorkFocus.name,
+    );
+  });
+
+  group('Native Quick Mute authority', () {
+    TemporaryOverride mute({
+      String key = 'global_mute',
+      String id = 'mute',
+      DateTime? end,
+    }) {
+      final now = DateTime.now();
+      return TemporaryOverride(
+        id: id,
+        appId: key,
+        mode: OverrideMode.block,
+        startDateTime: now.subtract(const Duration(minutes: 1)),
+        endDateTime: end ?? now.add(const Duration(minutes: 30)),
+        createdAt: now,
+      );
+    }
+
+    Future<ScheduleRepository> open(NativeMutePlatform platform) async {
+      final result = ScheduleRepository(platformService: platform);
+      addTearDown(result.dispose);
+      await result.initialize();
+      return result;
+    }
+
+    test('canonical empty state defeats a stale Flutter mute at startup and restart', () async {
+      SharedPreferences.setMockInitialValues({
+        'pref_temporary_overrides': jsonEncode([mute(id: 'stale').toJson()]),
+      });
+      final platform = NativeMutePlatform();
+      final first = await open(platform);
+      expect(first.activeGlobalMute, isNull);
+      await first.setVipEmergencyBypass(false);
+      final restarted = await open(platform);
+      expect(restarted.activeGlobalMute, isNull);
+      expect(platform.canonicalGlobals, isEmpty);
+    });
+
+    test(
+      'native-less legacy installation seeds once then widget changes win',
+      () async {
+        SharedPreferences.setMockInitialValues({
+          'pref_temporary_overrides': jsonEncode([mute(id: 'legacy').toJson()]),
+        });
+        final platform = NativeMutePlatform()..initialized = false;
+        final repo = await open(platform);
+        expect(repo.activeGlobalMute?.id, 'legacy');
+        platform.externalChange(mute(id: 'widget'));
+        await Future<void>.delayed(Duration.zero);
+        expect(repo.activeGlobalMute?.id, 'widget');
+        await repo.setUse24HourFormat(true);
+        await repo.setVipEmergencyBypass(false);
+        expect(platform.canonicalGlobals.single.id, 'widget');
+      },
+    );
+
+    test(
+      'a hydration started before a newer Dashboard action cannot overwrite it',
+      () async {
+        final platform = NativeMutePlatform()
+          ..externalChange(mute(id: 'old'), notify: false);
+        final repo = await open(platform);
+        final stale = platform.snapshot;
+        final gate = Completer<GlobalOverrideState>();
+        platform.nextRead = gate;
+        final hydration = repo.refreshGlobalOverrides();
+        await repo.setTemporaryMute(
+          appId: 'global_mute',
+          duration: const Duration(minutes: 15),
+        );
+        final current = repo.activeGlobalMute!.id;
+        expect(current, isNot('old'));
+        gate.complete(stale);
+        await hydration;
+        expect(repo.activeGlobalMute!.id, current);
+        expect(platform.canonicalGlobals.single.id, current);
+      },
+    );
+
+    test('extend uses native legacy end even when local display is stale; end preserves per-app overrides', () async {
+      final platform = NativeMutePlatform();
+      final repo = await open(platform);
+      final appOverride = mute(key: 'chat_app', id: 'per-app');
+      await repo.setOverride(appOverride);
+      final latestEnd = DateTime.now().add(const Duration(minutes: 45));
+      platform.externalChange(
+        mute(key: 'global', id: 'widget-legacy', end: latestEnd),
+        notify: false,
+      );
+      await repo.extendTemporaryMute(
+        appId: 'global_mute',
+        extra: const Duration(minutes: 15),
+      );
+      expect(
+        repo.activeGlobalMute!.endDateTime,
+        latestEnd.add(const Duration(minutes: 15)),
+      );
+      expect(repo.activeGlobalMute!.appId, 'global_mute');
+      await repo.clearOverride('global_mute');
+      expect(platform.canonicalGlobals, isEmpty);
+      expect(repo.overrides.single.id, 'per-app');
+      expect(platform.lastPerAppOverrides.single.id, 'per-app');
+      final prefs = await SharedPreferences.getInstance();
+      expect(
+        jsonDecode(prefs.getString('pref_temporary_overrides')!) as List,
+        hasLength(1),
+      );
+    });
+
+    test('commit failure does not display a successful mute and retry uses native state', () async {
+      final platform = NativeMutePlatform();
+      final repo = await open(platform);
+      platform.failMutation = true;
+      await expectLater(
+        repo.setTemporaryMute(
+          appId: 'global_mute',
+          duration: const Duration(minutes: 15),
+        ),
+        throwsStateError,
+      );
+      expect(repo.activeGlobalMute, isNull);
+      expect(platform.canonicalGlobals, isEmpty);
+      platform.failMutation = false;
+      await repo.setTemporaryMute(
+        appId: 'global_mute',
+        duration: const Duration(minutes: 15),
+      );
+      expect(repo.activeGlobalMute, isNotNull);
+    });
+
+    test('replace-all backup import explicitly clears native mute', () async {
+      final platform = NativeMutePlatform()
+        ..externalChange(mute(), notify: false);
+      final repo = await open(platform);
+      expect(
+        await repo.importRulesJson(
+          '{"managedApps":[],"schedules":[]}',
+          replaceAll: true,
+        ),
+        isTrue,
+      );
+      expect(platform.canonicalGlobals, isEmpty);
+      expect(repo.activeGlobalMute, isNull);
+    });
+
+    test('reset invalidates in-flight hydration and later sync cannot restore the mute', () async {
+      final platform = NativeMutePlatform()
+        ..externalChange(mute(), notify: false);
+      final repo = await open(platform);
+      final old = platform.snapshot;
+      final gate = Completer<GlobalOverrideState>();
+      platform.nextRead = gate;
+      final hydration = repo.refreshGlobalOverrides();
+      platform.externalChange(null, notify: false);
+      await repo.resetAllData();
+      gate.complete(old);
+      await hydration;
+      await repo.setVipEmergencyBypass(true);
+      expect(repo.activeGlobalMute, isNull);
+      expect(platform.canonicalGlobals, isEmpty);
+      final restarted = await open(platform);
+      expect(restarted.activeGlobalMute, isNull);
+    });
   });
 
   test('Add app persists and notifies native layer', () async {
@@ -524,6 +838,21 @@ void main() {
     test('returns null for an invalid backup', () async {
       expect(await repository.importRulesWithReport('not json'), isNull);
     });
+
+    test(
+      'ignores obsolete phone-sound settings in legacy rule imports',
+      () async {
+        final report = await repository.importRulesWithReport(
+          jsonEncode({
+            'managedApps': [],
+            'schedules': [],
+            'ruleTemplates': [],
+            'phoneSoundEnabled': 'obsolete',
+          }),
+        );
+        expect(report, isNotNull);
+      },
+    );
   });
 
   test('Legacy "Work Focus Hours" default is renamed; a custom default name is kept', () async {
