@@ -21,7 +21,7 @@ import 'add_apps_screen.dart';
 /// Activity Screen (Audit Trail) adhering strictly to Botanical Sanctuary / Nocturne design:
 /// - Responsive: Multi-column tablet layout (>= 600dp) with top 3-metric bento spread and wide audit cards
 /// - Filter bar (All, Digest, History, Silenced, Allowed) & Clear Log action
-/// - Digest: one card per finished rule window with the unique notifications it silenced
+/// - Digest: one card per rule window with the unique notifications it silenced
 /// - Real native app icons from PackageManager
 /// - Notification details inspector bottom sheet
 class ActivityScreen extends StatefulWidget {
@@ -51,6 +51,7 @@ class ActivityScreenState extends State<ActivityScreen>
   static const double _uninstalledOpacity = 0.55;
   List<Map<String, dynamic>> _rawLogs = const [];
   List<DigestWindow> _rawDigest = const [];
+  int _nativeLoadVersion = 0;
   // Swiped away but not yet deleted natively (Undo is still possible), or
   // deleted natively and waiting for the reload that no longer has them.
   final Set<String> _hiddenEventIds = {};
@@ -219,18 +220,27 @@ class ActivityScreenState extends State<ActivityScreen>
     return '${months[dt.month - 1]} ${dt.day}, ${dt.year} at $hm';
   }
 
-  Future<void> _loadNativeEvents() async {
+  Future<void> _loadNativeEvents({bool throwOnDigestError = false}) async {
     // Log and digest load together; app names and icons come from the shared
     // cache so the list shows without waiting for the installed-apps scan.
-    final results = await Future.wait<Object>([
-      AndroidNotificationPlatform.fetchNativeActivityLog(),
-      AndroidNotificationPlatform.fetchDigest(),
-    ]);
-    if (!mounted) return;
-    _rawLogs = results[0] as List<Map<String, dynamic>>;
-    _rawDigest = results[1] as List<DigestWindow>;
-    setState(_rebuildDisplay);
-    _loadAppDetails();
+    final version = ++_nativeLoadVersion;
+    try {
+      final results = await Future.wait<Object>([
+        AndroidNotificationPlatform.fetchNativeActivityLog(),
+        AndroidNotificationPlatform.fetchDigest(throwOnError: true),
+      ]);
+      if (!mounted || version != _nativeLoadVersion) return;
+      _rawLogs = results[0] as List<Map<String, dynamic>>;
+      _rawDigest = results[1] as List<DigestWindow>;
+      setState(_rebuildDisplay);
+      _loadAppDetails();
+    } on Exception catch (error) {
+      if (throwOnDigestError) rethrow;
+      debugPrint('Could not load Digest: $error');
+      if (mounted && version == _nativeLoadVersion) {
+        AppToast.show(context, message: 'Could not load Digest. Please try again.', type: AppToastType.warning);
+      }
+    }
   }
 
   Future<void> _loadAppDetails() async {
@@ -2000,33 +2010,29 @@ class ActivityScreenState extends State<ActivityScreen>
 
   int get unreviewedDigestCount => _digest
       .where((w) => !w.reviewed)
-      .fold(0, (sum, w) => sum + _windowCount(w));
+      .fold(0, (sum, w) => sum + w.unreadCount);
 
   int _windowCount(DigestWindow w) => _digestEvents[w.id]?.length ?? 0;
 
-  void _toggleDigestWindow(DigestWindow window) {
+  Future<void> _toggleDigestWindow(DigestWindow window) async {
     final wasExpanded = _expandedDigest.contains(window.id);
-    // A window still running can't be reviewed yet, so its end-of-rule
-    // notification still covers everything silenced in it.
-    final markReviewed =
-        !window.reviewed && !window.end.isAfter(DateTime.now());
     setState(() {
       if (wasExpanded) {
         _expandedDigest.remove(window.id);
       } else {
         _expandedDigest.add(window.id);
       }
-      if (markReviewed) {
-        final index = _digest.indexWhere((w) => w.id == window.id);
-        if (index >= 0) _digest[index] = window.copyWith(reviewed: true);
-        _rawDigest = [
-          for (final w in _rawDigest)
-            w.id == window.id ? w.copyWith(reviewed: true) : w,
-        ];
-      }
     });
-    if (markReviewed) {
-      AndroidNotificationPlatform.markDigestReviewed([window.id]);
+    if (!wasExpanded && !window.reviewed) {
+      try {
+        await AndroidNotificationPlatform.markDigestReviewed(window);
+        await _loadNativeEvents(throwOnDigestError: true);
+      } on Exception catch (error) {
+        debugPrint('Could not mark Digest as read: $error');
+        if (mounted) {
+          AppToast.show(context, message: 'Could not mark Digest as read. Please try again.', type: AppToastType.warning);
+        }
+      }
     }
   }
 
@@ -2036,7 +2042,7 @@ class ActivityScreenState extends State<ActivityScreen>
         isDark,
         textMain,
         textMuted,
-        message: 'Nothing to catch up on. When a rule ends, the notifications it silenced are grouped here by app.',
+        message: 'Nothing to catch up on. Notifications silenced by active and ended rules are grouped here by app.',
       );
     }
     return HeaderScrollTransition(
@@ -2820,12 +2826,12 @@ _ClearScopeCopy _clearScopeCopy(String scope, int appCount) {
       emptyToast: 'Digest is already empty.',
       sheetTitle: 'Clear Digest?',
       warningText:
-          'You are clearing from Digest only. Selected entries are removed from Digest, while your Silenced, All, and other Activity logs and Insights counts remain.',
+          'This clears Digest entries from active and ended rules. Activity logs, Insights counts, and held notifications remain. New notifications can appear in Digest.',
       clearAllTitle: 'Clear entire Digest',
       clearAllSubtitle: 'Remove Digest entries for all $appsPhrase',
       confirmTitle: 'Clear all Digest?',
       confirmMessage:
-          'This removes Digest entries for all $appsPhrase. Your Silenced, All, and other Activity logs and Insights counts remain.',
+          'This removes active and ended Digest entries for all $appsPhrase. Activity logs, Insights counts, and held notifications remain. New notifications can appear in Digest.',
       clearedAllToast: 'Digest cleared.',
       clearedAppsToast: (n) =>
           'Cleared Digest for $n ${n == 1 ? 'app' : 'apps'}.',

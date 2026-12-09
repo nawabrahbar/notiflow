@@ -42,7 +42,7 @@ class MainActivity : FlutterActivity() {
     private fun handleDigestIntent(intent: Intent?) {
         when (intent?.action) {
             DigestNotifier.ACTION_OPEN_DIGEST -> {
-                DigestNotifier.markReviewed(applicationContext, intent.getLongArrayExtra(DigestNotifier.EXTRA_WINDOW_IDS))
+                DigestNotifier.markReviewed(applicationContext, intent)
                 intent.action = Intent.ACTION_MAIN
                 pendingDigestOpen = true
                 bridge?.notifyOpenDigest()

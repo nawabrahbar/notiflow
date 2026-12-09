@@ -65,3 +65,34 @@ flutter test test/domain/schedule_evaluator_test.dart
 # Run all test suites
 flutter test
 ```
+
+## 4. Version 1.6.6 pre-push verification
+
+Verified on 2026-12-09 against the combined sensitive-content, Digest read-state,
+Settings social-link and release-note changes:
+
+| Check | Result |
+| --- | --- |
+| `flutter test --reporter expanded` | 323 passed. |
+| Analysis of all modified Dart files | No errors; one existing unused `textMain` warning in Activity and informational lints remain. The warning is outside changed lines. |
+| `:app:testDebugUnitTest --rerun` | 40 JVM tests passed. |
+| `:app:compileDebugKotlin :app:compileDebugAndroidTestKotlin` | Passed. |
+| `:app:assembleDebugAndroidTest` and `NotiflowDatabaseTest` through AndroidJUnitRunner | 37 passed on the connected Android 17 phone, using a matching debug app and a separate test database. |
+| `flutter build apk --release` | Passed; APK metadata confirms 1.6.6, build 16, with no `INTERNET` permission. Verified APK installed in place and launched successfully; the temporary companion test app was removed, not Notiflow. |
+
+The device database suite covers v2/v5 schema upgrades, sensitive redaction and
+ephemeral deduplication, read/update races and restart persistence, partial
+read-state backup/restore, scoped Digest clearing without releasing held
+notifications, Reset All, and numeric release-time/summary-range boundaries.
+Review corrected nested test methods that prevented JUnit initialization and
+integer-versus-text SQLite comparisons that made summary-range queries empty.
+
+The debug test runner cannot be used against an optimized release APK: classes
+used by the runner may have been removed or renamed. Use matching build variants
+and signing certificates. Install only freshly verified APKs in place; never
+uninstall Notiflow or reset a user's real data to run these tests.
+
+These checks do not establish live notification capture, OEM snooze/release and
+alarm delivery, actual scheduled-summary taps/dismissals, social-app intent
+handling, or TalkBack behavior. Those remain manual device checks; synthetic
+database tests are not a substitute.

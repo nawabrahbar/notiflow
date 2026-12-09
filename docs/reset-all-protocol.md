@@ -12,6 +12,13 @@ seen-version marker are retained to avoid replaying first-run prompts. Android
 permissions and backup files saved outside the app are not erased. New activity
 can be collected after a reset.
 
+Sensitive-content detection adds no separate setting or persistent storage location.
+Reset All deletes protected and unprotected Activity rows in the same way;
+it also clears the in-memory sensitive-repeat cache. External backup files remain untouched.
+
+Digest read flags and event revisions are stored on Activity rows, so Reset All
+removes them with those rows; new events start unread.
+
 Reset All also resets native summary notification state via
 `DigestNotifier.reset`: it clears all Catch-up Digest and Weekly Insights
 notification preferences in `notiflow_digest`

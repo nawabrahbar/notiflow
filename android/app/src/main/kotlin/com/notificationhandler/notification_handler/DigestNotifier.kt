@@ -22,6 +22,9 @@ import java.util.Date
  * keeping one-shot inexact alarms for the next scheduled slot of each.
  */
 object DigestNotifier {
+    const val EXTRA_EVENT_IDS = "digest_event_ids"
+    const val EXTRA_EVENT_REVISIONS = "digest_event_revisions"
+    const val EXTRA_EVENT_WINDOWS = "digest_event_windows"
     private const val TAG = "DigestNotifier"
     const val CHANNEL_ID = "catch_up_digest"
     const val INSIGHTS_CHANNEL_ID = "weekly_insights"
@@ -293,10 +296,16 @@ object DigestNotifier {
             "Twice-daily quiet summary when notifications were silenced."
         )
         val ids = windows.map { it.id }.toLongArray()
+        val eventIds = windows.flatMap { it.events }.map { it.id }.toLongArray()
+        val revisions = windows.flatMap { it.events }.map { it.revision }.toLongArray()
+        val eventWindows = windows.flatMap { window -> window.events.map { window.id } }.toLongArray()
 
         val openIntent = Intent(context, MainActivity::class.java).apply {
             action = ACTION_OPEN_DIGEST
             putExtra(EXTRA_WINDOW_IDS, ids)
+            putExtra(EXTRA_EVENT_IDS, eventIds)
+            putExtra(EXTRA_EVENT_REVISIONS, revisions)
+            putExtra(EXTRA_EVENT_WINDOWS, eventWindows)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         }
         val contentIntent = PendingIntent.getActivity(
@@ -305,6 +314,9 @@ object DigestNotifier {
         val dismissIntent = Intent(context, DigestReceiver::class.java).apply {
             action = ACTION_DIGEST_DISMISSED
             putExtra(EXTRA_WINDOW_IDS, ids)
+            putExtra(EXTRA_EVENT_IDS, eventIds)
+            putExtra(EXTRA_EVENT_REVISIONS, revisions)
+            putExtra(EXTRA_EVENT_WINDOWS, eventWindows)
         }
         val deleteIntent = PendingIntent.getBroadcast(
             context, REQUEST_DISMISS_DIGEST, dismissIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
@@ -402,12 +414,21 @@ object DigestNotifier {
         )
 
     /** Marks windows from a tapped or dismissed digest notification as reviewed. */
-    fun markReviewed(context: Context, ids: LongArray?) {
-        if (ids == null || ids.isEmpty()) return
+    fun markReviewed(context: Context, intent: Intent) {
+        val ids = intent.getLongArrayExtra(EXTRA_EVENT_IDS) ?: return
+        val revisions = intent.getLongArrayExtra(EXTRA_EVENT_REVISIONS) ?: return
+        val windows = intent.getLongArrayExtra(EXTRA_EVENT_WINDOWS) ?: return
+        if (ids.size != revisions.size || ids.size != windows.size) return
         try {
-            NotiflowDatabase.getInstance(context).markWindowsReviewed(ids.toList())
+            val db = NotiflowDatabase.getInstance(context)
+            for (window in windows.toSet()) {
+                val events = ids.indices.filter { windows[it] == window }
+                    .map { NotiflowDatabase.DigestEventVersion(ids[it], revisions[it]) }
+                db.markDigestEventsReviewed(window, events)
+            }
             NativeScheduleStore.onActivityUpdatedListener?.invoke()
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            Log.w(TAG, "Could not mark summary events reviewed", e)
         }
     }
 }
@@ -439,7 +460,7 @@ class DigestReceiver : BroadcastReceiver() {
             DigestNotifier.ACTION_DIGEST_DISMISSED ->
                 DigestNotifier.markReviewed(
                     context.applicationContext,
-                    intent.getLongArrayExtra(DigestNotifier.EXTRA_WINDOW_IDS)
+                    intent
                 )
         }
     }

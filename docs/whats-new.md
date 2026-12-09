@@ -1,7 +1,9 @@
 # Interactive What's New
 
 **Status:** Implemented.
-The current app version is **1.6.4+14** (version name 1.6.4, build 14).
+The app version is declared in `pubspec.yaml`; the current release is
+**1.6.6+16** (version name 1.6.6, build 16). App pages read installed Android
+package metadata rather than maintaining their own version values.
 
 ## Goal
 
@@ -16,7 +18,7 @@ explain changes briefly and, where useful, take users to the relevant feature.
 - Also provide **Settings → About & Updates → What's new**, where it can be opened at any time.
 - On a fresh install, wait until onboarding and startup permission prompts are
   finished before presenting it.
-- Show the current release first. For the current 1.6.4 release (and 1.6.3), retain useful
+- Show the current release first. For releases newer than 1.6.2, retain useful
   1.6.2 features under an expandable **Previous highlights** section.
 - Make suitable items interactive: tapping an action opens the relevant page or
   feature. Informational changes do not need a navigation action.
@@ -45,6 +47,21 @@ safe areas, larger text sizes and reduced motion.
 ## Initial content and destinations
 
 Bundled content:
+
+### Version 1.6.6
+
+| Change | Explanation | Action |
+| --- | --- | --- |
+| Sensitive content protection | Detected codes, passwords, and financial details are hidden in newly recorded notifications. Detection is not guaranteed; existing records and imported backups stay unchanged. | Informational. |
+| Digest that keeps up | Active and ended rule windows can be reviewed; Catch-up counts unread notifications, including later arrivals or updates. | **Open Digest** → Activity → Digest. |
+| Clear active Digest entries | Clear Digest membership from active and ended rules while keeping Activity history, Insights, and held notifications. | Informational. |
+| Follow Notiflow | Instagram and Threads links appear at the bottom of Settings. | Informational. |
+
+### Version 1.6.5
+
+Daily Catch-up Summary supports customizable morning/evening times; Sunday
+Insights Summary is optional; summary time cards use time-of-day labels with
+one reset for both daily times. These items are informational.
 
 ### Version 1.6.4
 

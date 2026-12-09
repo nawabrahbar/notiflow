@@ -914,20 +914,13 @@ class NativeScheduleStore(context: Context) {
     }
 
     fun getDigestJson(): String {
-        return try {
-            database.getDigestJson(System.currentTimeMillis())
-        } catch (_: Exception) {
-            "[]"
-        }
+        return database.getDigestJson(System.currentTimeMillis())
     }
 
-    fun markDigestReviewed(ids: List<Long>) {
-        try {
-            database.markWindowsReviewed(ids)
-            DigestNotifier.onReviewed(appContext)
-            onActivityUpdatedListener?.invoke()
-        } catch (_: Exception) {
-        }
+    fun markDigestReviewed(windowId: Long, events: List<NotiflowDatabase.DigestEventVersion>) {
+        database.markDigestEventsReviewed(windowId, events)
+        DigestNotifier.onReviewed(appContext)
+        onActivityUpdatedListener?.invoke()
     }
 
     fun deleteActivityEvents(ids: List<Long>) = afterDelete { database.deleteEvents(ids) }

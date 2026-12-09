@@ -1,17 +1,34 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:notification_handler/domain/engine/activity_grouping.dart';
 
-Map<String, dynamic> e(int minute, String title,
-        {String pkg = 'com.whatsapp', bool blocked = true, String conv = ''}) =>
-    {
-      'packageName': pkg,
-      'notifTitle': title,
-      'conversationKey': conv,
-      'isBlocked': blocked,
-      'timestampMs': minute * 60000,
-    };
+Map<String, dynamic> e(
+  int minute,
+  String title, {
+  String pkg = 'com.whatsapp',
+  bool blocked = true,
+  String conv = '',
+}) => {
+  'packageName': pkg,
+  'notifTitle': title,
+  'conversationKey': conv,
+  'isBlocked': blocked,
+  'timestampMs': minute * 60000,
+};
 
 void main() {
+  test(
+    'hidden events do not group merely because their placeholder matches',
+    () {
+      Map<String, dynamic> hidden(int minute) => {
+        ...e(minute, 'Sensitive content hidden'),
+        'notifMessage': 'Sensitive content hidden',
+        'subText': 'Sensitive content hidden',
+      };
+      final cards = groupActivityEvents([hidden(10), hidden(9)]);
+      expect(cards.map((c) => c['groupCount']), [1, 1]);
+    },
+  );
+
   test('groups consecutive messages from one person and splits on change', () {
     final cards = groupActivityEvents([
       e(100, 'Sunil'),
@@ -46,13 +63,16 @@ void main() {
     expect(cards.map((c) => c['groupCount']), [3, 1]);
   });
 
-  test('capture source changes start a new card without relabelling old events', () {
-    final cards = groupActivityEvents([
-      {...e(10, 'Sunil'), 'isHistoryOnly': false},
-      {...e(9, 'Sunil'), 'isHistoryOnly': true},
-      {...e(8, 'Sunil'), 'isHistoryOnly': true},
-    ]);
-    expect(cards.map((c) => c['groupCount']), [1, 2]);
-    expect(cards.map((c) => c['isHistoryOnly']), [false, true]);
-  });
+  test(
+    'capture source changes start a new card without relabelling old events',
+    () {
+      final cards = groupActivityEvents([
+        {...e(10, 'Sunil'), 'isHistoryOnly': false},
+        {...e(9, 'Sunil'), 'isHistoryOnly': true},
+        {...e(8, 'Sunil'), 'isHistoryOnly': true},
+      ]);
+      expect(cards.map((c) => c['groupCount']), [1, 2]);
+      expect(cards.map((c) => c['isHistoryOnly']), [false, true]);
+    },
+  );
 }

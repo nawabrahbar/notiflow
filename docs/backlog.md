@@ -1,0 +1,195 @@
+# Notiflow backlog
+
+Planning backlog for development agents. Items describe requested work, not
+implemented behavior. IDs remain stable when items are updated or regrouped.
+New items start as **To do**; development agents update status as work
+progresses. Available statuses: **To do**, **In progress**, **Done**, **Blocked**.
+Preserve existing statuses when editing other fields. Priorities marked
+**Unconfirmed** need a user decision.
+
+## Dashboard and Android home screen
+
+### NF-001: Quick Mute home-screen widget
+
+- **Status:** To do
+- **Priority:** High
+- **Request:** Offer an Android home-screen widget for the Dashboard's
+  all-app Quick Mute, with 15m, 30m and 1h choices.
+- **Context:** The existing Dashboard control uses a shared temporary mute;
+  paused apps and recognized call notifications have exceptions. See
+  [Dashboard and Activity UI](dashboard-activity-ui.md) and
+  [App Features](../APP_FEATURES.md).
+- **Dependencies:** Existing Quick Mute behavior; widget platform and launcher
+  support need investigation.
+- **Open questions:** Should the widget also display the active mute and offer
+  the Dashboard's +15m and End now actions? How should missing notification
+  access and widget size be handled?
+- **Verification considerations:** Check each preset against the Dashboard,
+  active and expired state, existing exceptions, permission failures and
+  accessibility on an Android device or emulator.
+
+## Phone sound and rules
+
+### NF-004: Scheduled phone silent and ring modes
+
+- **Status:** To do
+- **Priority:** High
+- **Request:** Explore an Android phone ring/silent feature that silences the
+  phone during a rule's scheduled time and changes it back to ring when the
+  rule ends, separate from snoozing and releasing notifications.
+- **Context:** The request does not seek to block calls. Existing notification
+  rules do not control call ringing, and earlier unreliable call controls were
+  removed; see [Call-control limitations](call-control-removal-plan.md).
+  Device-wide sound changes can affect more than a single app or call.
+- **Dependencies:** Existing rule scheduling; Android sound-mode APIs,
+  permissions, device support and reliability require investigation. Do not
+  promise call-silencing behavior before verification.
+- **Suggestions, not approved:** Make phone sound control optional and
+  explain its device-wide effect; consider restoring the previous sound mode
+  rather than always selecting ring.
+- **Open questions:** Which rules should control phone sound, and should it be
+  opt-in? Restore the previous mode or always switch to ring? What happens if
+  the user changes sound mode during a rule, or multiple rules overlap?
+  Should silent or vibrate be used? What priority should this have?
+- **Verification considerations:** Check permission denial, overlapping and
+  edited schedules, manual sound changes, reboot and app interruption,
+  recovery, time changes and real-device behavior, including calls and other
+  sounds. Verify any stored state against the
+  [Reset All protocol](reset-all-protocol.md).
+
+## Weekly Insights
+
+### NF-002: Visual previous-week comparison
+
+- **Status:** To do
+- **Priority:** Medium
+- **Request:** Make **Weekly Insights → Previous week** more visual and less
+  text-heavy; explore suggestions rather than assuming a chart is required.
+- **Context:** The current card presents recorded totals for the current
+  seven-day period and prior seven days as text. Today is incomplete, and
+  insufficient collection history prevents a comparison. See
+  [Weekly Focus Insights](weekly-focus-insights.md).
+- **Suggestions, not approved:** Two labeled horizontal bars for current and
+  previous totals; a compact direction indicator and absolute difference; or
+  two side-by-side number cards with a small visual comparison. Retain
+  accessible values and clear partial/insufficient-coverage messaging.
+- **Dependencies:** Existing Insights totals and collection coverage.
+- **Open questions:** Which visual direction is preferred? Should interaction
+  reveal further detail, or should the comparison remain glanceable?
+- **Verification considerations:** Check equal, zero and unequal totals,
+  incomplete collection, partial today, accessibility and both themes; do not
+  imply the figures count all notifications or measure productivity.
+
+## Settings: Backup & Data
+
+### NF-003: Consistent destructive-action presentation
+
+- **Status:** To do
+- **Priority:** Medium
+- **Request:** Make **Clear Insights data** red and consider making it look
+  similar to **Reset All**, since both remove data.
+- **Context:** Clear Insights removes aggregate counts while retaining
+  Activity and settings; Reset All has a wider scope. Each currently has a
+  confirmation. See [Settings layout](settings-layout.md) and
+  [Weekly Focus Insights](weekly-focus-insights.md).
+- **Suggestion, not approved:** Use a shared destructive visual treatment
+  while keeping distinct labels, descriptions and confirmation details.
+- **Dependencies:** Existing Settings styling and confirmation flows.
+- **Open questions:** Should the two actions share the same button style only,
+  or also matching card/layout treatment and placement?
+- **Verification considerations:** Check both themes, contrast, responsive
+  layout and accessibility; cancellation and each action's deletion scope
+  must remain distinct.
+
+## Notification privacy
+
+### NF-005: Prevent recording OTPs and sensitive content
+
+- **Status:** In progress
+- **Priority:** Unconfirmed
+- **Request:** Protect newly recorded notification content against OTPs and
+  other sensitive information before it is stored.
+- **Context:** This concerns notification recording, not blocking delivery.
+  Detection scope and completeness are unverified; do not promise that every
+  sensitive notification can be identified.
+- **Confirmed:** Automatically redact detected content for all apps already
+  recorded for rules or history, while retaining the event. Leave existing
+  records and imported backups unchanged. Detection is not guaranteed.
+- **Implementation:** Redaction and ephemeral repeat detection are implemented.
+  Automated and isolated Android database checks passed; live notification
+  capture/delivery checks remain. See [Testing](testing.md).
+- **Dependencies:** Review capture and storage paths shared by rule-based and
+  History-only recording, Activity/Digest, diagnostics, and optional Activity
+  backup/export. See [History-only tracking](history-only.md),
+  [Selective backup](selective-backup.md) and [Privacy](privacy.md).
+- **Open question:** What priority should this have?
+- **Verification considerations:** Use synthetic examples only. Check OTP
+  variants, ordinary numbers mistaken for OTPs, notification updates and
+  grouped content, and sensitive content in titles as well as bodies. Verify
+  the agreed handling before storage across capture, logs, Digest and export;
+  document missed detections and false positives. Check delivery/snooze
+  behavior remains unchanged. Apply the [Reset All protocol](reset-all-protocol.md)
+  if settings or stored data change.
+
+## Apps navigation
+
+### NF-006: Separate rule-based and History-only app lists
+
+- **Status:** To do
+- **Priority:** Unconfirmed
+- **Request:** Divide **Apps** into two sections: apps associated with rules
+  and apps selected only for notification history. Tabs are one suggested
+  presentation, not a confirmed layout.
+- **Context:** Apps currently lists managed rule-based apps. History-only
+  apps are managed through **Activity → History → Manage apps**. Existing
+  tracking distinguishes these modes, and adding rules can promote a
+  History-only app without losing its recorded history. See
+  [Dashboard and Activity UI](dashboard-activity-ui.md) and
+  [History-only tracking](history-only.md).
+- **Suggestions, not approved:** Use **Rules** and **History only** tabs within
+  Apps, reusing current app-management behavior rather than creating duplicate
+  tracking state.
+- **Dependencies:** Existing rule/History-only classification, app lists and
+  management flows. No dependency on NF-005 is established.
+- **Open questions:** Tabs or another section layout? Keep the existing
+  Activity entry point? Which actions should History-only rows expose?
+  How should paused apps or managed apps with no remaining rules be classified?
+  What priority should this have? Priority clarification was deferred.
+- **Verification considerations:** Check both lists and empty states, adding
+  and stopping tracking, adding/removing rules and bulk-apply undo, without
+  losing history or duplicating apps. Check uninstalled apps, Back navigation,
+  phone/tablet layouts, both themes, accessibility and app display names.
+
+## Catch-up Digest
+
+### NF-007: Digest stays unread after being opened
+
+- **Status:** In progress
+- **Priority:** Unconfirmed
+- **Request:** Investigate an intermittent issue where opening and expanding
+  a Digest entry leaves its orange unread dot visible and the Dashboard still
+  reports notifications pending review.
+- **Context:** User-observed symptom; the previous implementation optimistically
+  marked whole ended windows reviewed while suppressing write errors. See
+  [Catch-Up Digest](catch-up-digest.md).
+- **Confirmed requirements:** Show active and ended windows in Digest and
+  Dashboard Catch-up. Opening a window marks its currently seen notifications
+  read, even while the rule is active. New notifications in that window make
+  it unread again; the Dashboard count includes only unseen notifications.
+  Clearing Digest includes active windows, preserves Activity, Insights and
+  held notifications, and permits later notifications to appear again.
+- **Dependencies:** Existing rule-window eligibility, persisted reviewed state,
+  Digest indicators and Dashboard pending counts; no dependency on another
+  backlog item is established.
+- **Open question:** What priority should this have?
+- **Implementation:** Active and ended windows use per-event
+  review state and version-checked writes. Scheduled summaries count unread
+  ended events. Automated and isolated Android database checks passed,
+  including migration, partial-read backup/restore and numeric release
+  boundaries. Live notification and scheduled-summary checks remain. See
+  [Testing](testing.md).
+- **Verification considerations:** Check active and ended windows; opening
+  a card updates the dot and unseen count and persists across navigation and
+  restart. Check multiple windows, new arrivals during review, and
+  review-write failures without falsely reporting success. Use synthetic
+  notifications, not private message content.

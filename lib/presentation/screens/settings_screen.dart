@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import '../../data/repositories/schedule_repository.dart';
@@ -604,9 +605,9 @@ class _SettingsScreenState extends State<SettingsScreen>
               const SizedBox(height: 14),
               Text(
                 '• 0 external network packets transmitted (ZERO INTERNET permission).\n'
-                '• 0 notification title or body bytes inspected or cached.\n'
+                '• New recorded notifications are checked locally for likely sensitive content and hidden when detected. Detection cannot catch everything.\n'
+                '• Existing Activity and imported backups are not changed; they may contain sensitive content.\n'
                 '• 100% on-device SQLite database stored locally in private storage.\n'
-                '• Deterministic evaluation of package keys and timestamps in < 0.1ms.\n'
                 '• Zero tracking SDKs, zero telemetry, zero analytics beacons.\n'
                 '• In-App updates handled strictly via official Google Play Core IPC.',
                 style: GoogleFonts.plusJakartaSans(
@@ -949,6 +950,8 @@ class _SettingsScreenState extends State<SettingsScreen>
                       _buildEngineSection(p),
                       SizedBox(height: isTablet ? 24 : 20),
                       _buildCategoryCard(context, p, isSplit: false),
+                      SizedBox(height: isTablet ? 24 : 20),
+                      _buildSocialLinks(p, context),
                     ],
                   );
                 }
@@ -968,6 +971,8 @@ class _SettingsScreenState extends State<SettingsScreen>
                             _buildEngineSection(p, compact: true),
                             const SizedBox(height: 16),
                             _buildCategoryCard(context, p, isSplit: true),
+                            const SizedBox(height: 16),
+                            _buildSocialLinks(p, context),
                           ],
                         ),
                       ),
@@ -1015,6 +1020,124 @@ class _SettingsScreenState extends State<SettingsScreen>
   // ---------------------------------------------------------------------------
   // Shared building blocks
   // ---------------------------------------------------------------------------
+  Widget _buildSocialLinks(_SettingsPalette p, BuildContext ctx) {
+    const profiles = [
+      (
+        key: 'settings-social-instagram',
+        name: 'Instagram',
+        profile: 'instagram',
+        icon: FontAwesomeIcons.instagram,
+      ),
+      (
+        key: 'settings-social-threads',
+        name: 'Threads',
+        profile: 'threads',
+        icon: FontAwesomeIcons.threads,
+      ),
+    ];
+
+    return Padding(
+      key: const ValueKey('settings-social-links'),
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Column(
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              for (var i = 0; i < profiles.length; i++) ...[
+                if (i > 0) const SizedBox(width: 14),
+                _buildSocialProfileButton(ctx, profiles[i]),
+              ],
+            ],
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'Follow for updates!',
+            textAlign: TextAlign.center,
+            style: _bodyStyle(p),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSocialProfileButton(
+    BuildContext ctx,
+    ({String key, String name, String profile, FaIconData icon}) profile,
+  ) {
+    final isInstagram = profile.profile == 'instagram';
+    return Semantics(
+      button: true,
+      label: profile.name,
+      child: Tooltip(
+        message: profile.name,
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            key: ValueKey(profile.key),
+            borderRadius: BorderRadius.circular(14),
+            onTap: () => _openSocialProfile(
+              ctx,
+              name: profile.name,
+              profile: profile.profile,
+            ),
+            child: SizedBox(
+              width: 48,
+              height: 48,
+              child: Center(
+                child: Ink(
+                  width: 36,
+                  height: 36,
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    gradient: isInstagram
+                        ? const LinearGradient(
+                            begin: Alignment.bottomLeft,
+                            end: Alignment.topRight,
+                            colors: [
+                              Color(0xFF833AB4),
+                              Color(0xFFE1306C),
+                              Color(0xFFFCAF45),
+                            ],
+                          )
+                        : null,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Center(
+                    child: FaIcon(
+                      profile.icon,
+                      size: 22,
+                      color: isInstagram ? Colors.white : Colors.black,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openSocialProfile(
+    BuildContext ctx, {
+    required String name,
+    required String profile,
+  }) async {
+    try {
+      await AndroidNotificationPlatform.openSocialProfile(profile);
+    } on Exception catch (error) {
+      debugPrint('Could not open $name profile: $error');
+      if (ctx.mounted) {
+        AppToast.show(
+          ctx,
+          message: 'Could not open $name.',
+          type: AppToastType.warning,
+        );
+      }
+    }
+  }
+
   Widget _buildWhatsNewEntry(
     _SettingsPalette p,
     BuildContext ctx, {

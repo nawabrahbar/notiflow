@@ -1,4 +1,4 @@
-/// One finished rule window and the unique notifications it silenced.
+/// One rule window and the unique notifications it silenced.
 class DigestWindow {
   final int id;
   final String packageName;
@@ -23,6 +23,7 @@ class DigestWindow {
   });
 
   int get count => events.length;
+  int get unreadCount => events.where((event) => event['digestRead'] != true).length;
 
   String get displayName => appName.isNotEmpty ? appName : packageName;
 

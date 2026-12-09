@@ -36,6 +36,98 @@ class NotiflowDatabaseTest {
         )
 
     @Test
+    fun sensitiveNewEventsAreHiddenWithoutChangingExistingOrImportedContent() {
+        database.recordEvent(event("old", 1000, "Before"), null, 2000)
+        val old = database.writableDatabase
+        old.execSQL("UPDATE notification_events SET message = 'OTP 123456' WHERE notification_key = 'old'")
+        database.recordEvent(event("one", 4000).copy(message = "OTP 123456"), null, 2000)
+        database.recordEvent(event("two", 4100).copy(message = "OTP 987654"), null, 2000)
+        val events = JSONArray(database.getEventsJson(0))
+        assertEquals(3, events.length())
+        val rows = (0 until events.length()).map { events.getJSONObject(it) }
+        assertTrue(rows.any { it.getString("message") == "OTP 123456" })
+        val hidden = rows.filter { it.getString("title") == SensitiveContent.HIDDEN }
+        assertEquals(2, hidden.size)
+        hidden.forEach {
+            assertEquals(SensitiveContent.HIDDEN, it.getString("message"))
+            assertEquals(SensitiveContent.HIDDEN, it.getString("subText"))
+        }
+    }
+
+    @Test
+    fun sensitiveRapidRepeatsRequireSameKeyAndCompleteContentAndDoNotSurviveRestart() {
+        val first = event("same", 10000).copy(message = "Verification code is 123 456")
+        assertTrue(database.recordEvent(first, null, 2000))
+        assertFalse(database.recordEvent(first.copy(postTimeMs = 10100), null, 2000))
+        assertTrue(database.recordEvent(first.copy(postTimeMs = 10200, message = "Verification code is 654 321"), null, 2000))
+        assertTrue(database.recordEvent(first.copy(postTimeMs = 10300, notificationKey = "other"), null, 2000))
+        assertTrue(database.recordEvent(first.copy(postTimeMs = 10400, notificationKey = ""), null, 2000))
+        assertTrue(database.recordEvent(first.copy(postTimeMs = 10500, notificationKey = ""), null, 2000))
+        assertTrue(database.recordEvent(first.copy(postTimeMs = 10600, subText = "different"), null, 2000))
+        database.close()
+        database = NotiflowDatabase(context, name)
+        assertTrue(database.recordEvent(first.copy(postTimeMs = 10700, subText = "different"), null, 2000))
+        assertEquals(7, JSONArray(database.getEventsJson(0)).length())
+    }
+
+    @Test
+    fun sensitiveRapidRepeatIsDetectedDespiteInterveningDifferentContent() {
+        val first = event("same", 10000).copy(message = "Verification code is 123 456")
+        val second = first.copy(postTimeMs = 10100, message = "Verification code is 654 321")
+        assertTrue(database.recordEvent(first, null, 2000))
+        assertTrue(database.recordEvent(second, null, 2000))
+        assertFalse(database.recordEvent(first.copy(postTimeMs = 10200), null, 2000))
+        assertTrue(database.recordEvent(first.copy(postTimeMs = 10300, notificationKey = "other"), null, 2000))
+        assertTrue(database.recordEvent(first.copy(postTimeMs = 13000), null, 2000))
+        assertEquals(4, JSONArray(database.getEventsJson(0)).length())
+    }
+
+    @Test
+    fun sensitiveFingerprintIsNotCommittedWhenEventTransactionFails() {
+        val db = database.writableDatabase
+        db.execSQL("CREATE TRIGGER fail_insight BEFORE INSERT ON insight_hours BEGIN SELECT RAISE(ABORT, 'test failure'); END")
+        val input = event("same", System.currentTimeMillis()).copy(message = "OTP 123456")
+        try {
+            database.recordEvent(input, null, 2000)
+            fail("Transaction should fail")
+        } catch (_: android.database.sqlite.SQLiteException) {
+            assertEquals(0, JSONArray(database.getEventsJson(0)).length())
+        }
+        db.execSQL("DROP TRIGGER fail_insight")
+        assertTrue(database.recordEvent(input, null, 2000))
+        assertFalse(database.recordEvent(input.copy(postTimeMs = input.postTimeMs + 100), null, 2000))
+    }
+
+    @Test
+    fun resetClearsSensitiveRepeatStateAndNewActivityCanBeRecorded() {
+        val input = event("same", System.currentTimeMillis()).copy(message = "OTP 123456")
+        assertTrue(database.recordEvent(input, null, 2000))
+        database.resetAllData()
+        assertTrue(database.recordEvent(input.copy(postTimeMs = input.postTimeMs + 100), null, 2000))
+        assertFalse(database.recordEvent(input.copy(postTimeMs = input.postTimeMs + 200), null, 2000))
+        assertEquals(1, JSONArray(database.getEventsJson(0)).length())
+    }
+
+    @Test
+    fun backupPreservesHiddenNewContentAndUnchangedLegacyContent() {
+        val now = System.currentTimeMillis()
+        database.recordEvent(event("new", now).copy(message = "OTP 123456"), null, 2000)
+        val snapshot = org.json.JSONObject(database.getBackupSnapshot(setOf("silenced"), false, now))
+        val exported = snapshot.getJSONObject("activity").getJSONArray("events")
+        assertEquals(SensitiveContent.HIDDEN, exported.getJSONObject(0).getString("message"))
+        exported.getJSONObject(0).put("message", "OTP 987654")
+        exported.getJSONObject(0).put("title", "Legacy")
+        exported.getJSONObject(0).put("id", "legacy-event")
+        val result = database.restoreBackupSnapshot(
+            snapshot.toString(), setOf("com.example.chat"), setOf("silenced"), false,
+            emptySet(), false, now
+        )
+        assertEquals(1, result.getInt("events"))
+        val events = JSONArray(database.getEventsJson(0))
+        assertTrue((0 until events.length()).any { events.getJSONObject(it).getString("message") == "OTP 987654" })
+    }
+
+    @Test
     fun resetAllDataClearsAllUserTablesAndRestoresInsightsDefaults() {
         val now = System.currentTimeMillis()
         val window = database.upsertWindow("com.example.chat", "Chat", "Work", now - 1000, now + 1000)
@@ -120,6 +212,8 @@ class NotiflowDatabaseTest {
                 INSERT INTO rule_windows(package_name,start_ms,end_ms)
                 VALUES('com.example.chat',1000,9000)
             """.trimIndent())
+            db.execSQL("UPDATE rule_windows SET reviewed = 1")
+            db.execSQL("UPDATE notification_events SET window_id = 1")
             db.version = 2
         }
         database = NotiflowDatabase(context, name)
@@ -127,6 +221,7 @@ class NotiflowDatabaseTest {
         assertEquals(1, events.length())
         assertEquals("Before upgrade", events.getJSONObject(0).getString("title"))
         assertFalse(events.getJSONObject(0).getBoolean("isHistoryOnly"))
+        assertTrue(JSONArray(database.getDigestJson(100000)).getJSONObject(0).getBoolean("reviewed"))
         fun backupId(table: String): String =
             database.readableDatabase.rawQuery("SELECT backup_id FROM $table", null).use {
                 assertTrue(it.moveToFirst())
@@ -138,6 +233,102 @@ class NotiflowDatabaseTest {
         database = NotiflowDatabase(context, name)
         assertEquals(eventId, backupId("notification_events"))
         assertEquals(windowId, backupId("rule_windows"))
+    }
+
+    @Test
+    fun versionFiveUpgradePreservesReviewedAndUnreadDigestEvents() {
+        database.close()
+        context.openOrCreateDatabase(name, Context.MODE_PRIVATE, null).use { db ->
+            db.execSQL("""
+                CREATE TABLE notification_events (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT, package_name TEXT NOT NULL,
+                    app_name TEXT, title TEXT, message TEXT, sub_text TEXT, category TEXT,
+                    post_time_ms INTEGER NOT NULL, notification_key TEXT, conversation_key TEXT,
+                    action TEXT NOT NULL, reason TEXT, rule_name TEXT, time_window TEXT,
+                    window_id INTEGER, is_group_summary INTEGER NOT NULL DEFAULT 0, delivery TEXT,
+                    history_only INTEGER NOT NULL DEFAULT 0, backup_id TEXT NOT NULL UNIQUE
+                )
+            """.trimIndent())
+            db.execSQL("""
+                CREATE TABLE rule_windows (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT, package_name TEXT NOT NULL, app_name TEXT,
+                    rule_name TEXT, start_ms INTEGER NOT NULL, end_ms INTEGER NOT NULL,
+                    reviewed INTEGER NOT NULL DEFAULT 0, digest_posted INTEGER NOT NULL DEFAULT 0,
+                    backup_id TEXT NOT NULL UNIQUE
+                )
+            """.trimIndent())
+            db.execSQL("INSERT INTO rule_windows(id,package_name,start_ms,end_ms,reviewed,backup_id) VALUES(1,'com.example.chat',1000,9000,1,'window-read'),(2,'com.example.chat',10000,20000,0,'window-unread')")
+            db.execSQL("INSERT INTO notification_events(package_name,title,message,post_time_ms,notification_key,action,window_id,backup_id) VALUES('com.example.chat','Seen','Hello',2000,'seen','silenced',1,'event-read'),('com.example.chat','Unseen','Hello',11000,'unseen','silenced',2,'event-unread')")
+            db.execSQL("CREATE TABLE insight_settings (id INTEGER PRIMARY KEY, enabled INTEGER NOT NULL)")
+            db.execSQL("INSERT INTO insight_settings VALUES(1, 0)")
+            db.version = 5
+        }
+        database = NotiflowDatabase(context, name)
+        fun windows() = JSONArray(database.getDigestJson(100000))
+        fun window(id: Long): org.json.JSONObject =
+            (0 until windows().length()).map { windows().getJSONObject(it) }.single { it.getLong("id") == id }
+        assertTrue(window(1).getBoolean("reviewed"))
+        assertEquals(0, window(1).getInt("unreadCount"))
+        assertFalse(window(2).getBoolean("reviewed"))
+        assertEquals(1, window(2).getInt("unreadCount"))
+        val first = window(1).getJSONArray("events").getJSONObject(0)
+        assertEquals("Seen", first.getString("title"))
+        assertEquals(1L, first.getLong("digestRevision"))
+        database.recordEvent(event("seen", 3000, "Changed"), 1, 2000)
+        assertEquals(1, window(1).getInt("unreadCount"))
+        database.close()
+        database = NotiflowDatabase(context, name)
+        assertEquals(1, window(1).getInt("unreadCount"))
+        assertEquals(1, window(2).getInt("unreadCount"))
+    }
+
+    @Test
+    fun identicalWindowRepostsStayReadWhileChangesAndNewKeysBecomeUnread() {
+        val window = database.upsertWindow("com.example.chat", "Chat", "Work", 1000, 100000)
+        val first = event("one", 2000).copy(conversationKey = "conversation")
+        database.recordEvent(first, window, 2000)
+        fun digest() = JSONArray(database.getDigestJson(3000)).getJSONObject(0)
+        fun review() {
+            val item = digest().getJSONArray("events").getJSONObject(0)
+            database.markDigestEventsReviewed(window, listOf(NotiflowDatabase.DigestEventVersion(item.getLong("id"), item.getLong("digestRevision"))))
+        }
+        review()
+        assertFalse(database.recordEvent(first.copy(postTimeMs = 3000), window, 2000))
+        assertEquals(0, digest().getInt("unreadCount"))
+        assertTrue(database.recordEvent(first.copy(postTimeMs = 4001), window, 2000))
+        assertEquals(1, digest().getInt("unreadCount"))
+        review()
+        assertTrue(database.recordEvent(first.copy(postTimeMs = 5000, subText = "Changed"), window, 2000))
+        assertEquals(1, digest().getInt("unreadCount"))
+        review()
+        assertTrue(database.recordEvent(first.copy(postTimeMs = 6000, notificationKey = "two", subText = "Changed"), window, 2000))
+        assertEquals(1, digest().getInt("unreadCount"))
+    }
+
+    @Test
+    fun sensitiveWindowRepostsUseOnlyEphemeralFingerprintAndFailSafeAfterRestart() {
+        val window = database.upsertWindow("com.example.chat", "Chat", "Work", 1000, 100000)
+        val input = event("secret", 2000).copy(message = "OTP 123456")
+        database.recordEvent(input, window, 2000)
+        fun digest() = JSONArray(database.getDigestJson(3000)).getJSONObject(0)
+        fun review() {
+            val item = digest().getJSONArray("events").getJSONObject(0)
+            database.markDigestEventsReviewed(window, listOf(NotiflowDatabase.DigestEventVersion(item.getLong("id"), item.getLong("digestRevision"))))
+        }
+        review()
+        assertFalse(database.recordEvent(input.copy(postTimeMs = 3000), window, 2000))
+        assertEquals(0, digest().getInt("unreadCount"))
+        assertTrue(database.recordEvent(input.copy(postTimeMs = 4001), window, 2000))
+        assertEquals(1, digest().getInt("unreadCount"))
+        review()
+        assertTrue(database.recordEvent(input.copy(postTimeMs = 5000, message = "OTP 654321"), window, 2000))
+        assertEquals(1, digest().getInt("unreadCount"))
+        review()
+        database.close()
+        database = NotiflowDatabase(context, name)
+        assertTrue(database.recordEvent(input.copy(postTimeMs = 6000, message = "OTP 654321"), window, 2000))
+        assertEquals(1, digest().getInt("unreadCount"))
+        assertFalse(database.getEventsJson(0).contains("654321"))
     }
 
     @Test
@@ -201,22 +392,22 @@ class NotiflowDatabaseTest {
         } catch (_: IllegalArgumentException) {
             assertEquals(0, JSONArray(database.getEventsJson(0)).length())
         }
+    }
 
-        @Test
-        fun restoreCountsOnlyExpiredEventsInSelectedCategories() {
-            val now = System.currentTimeMillis()
-            val old = now - NotiflowDatabase.RETENTION_MS - 1
-            val snapshot = """{"activity":{"ranges":[],"windows":[],"events":[
-                {"id":"history","packageName":"com.example.chat","timestampMs":$old,"action":"allowed","historyOnly":true},
-                {"id":"other","packageName":"com.example.chat","timestampMs":$old,"action":"silenced","historyOnly":false}
-            ]}}"""
-            val result = database.restoreBackupSnapshot(
-                snapshot, setOf("com.example.chat"), setOf("history"), false,
-                emptySet(), false, now
-            )
-            assertEquals(1, result.getInt("oldEvents"))
-            assertEquals(0, result.getInt("events"))
-        }
+    @Test
+    fun restoreCountsOnlyExpiredEventsInSelectedCategories() {
+        val now = System.currentTimeMillis()
+        val old = now - NotiflowDatabase.RETENTION_MS - 1
+        val snapshot = """{"activity":{"ranges":[],"windows":[],"events":[
+            {"id":"history","packageName":"com.example.chat","timestampMs":$old,"action":"allowed","historyOnly":true},
+            {"id":"other","packageName":"com.example.chat","timestampMs":$old,"action":"silenced","historyOnly":false}
+        ]}}"""
+        val result = database.restoreBackupSnapshot(
+            snapshot, setOf("com.example.chat"), setOf("history"), false,
+            emptySet(), false, now
+        )
+        assertEquals(1, result.getInt("oldEvents"))
+        assertEquals(0, result.getInt("events"))
     }
 
     @Test
@@ -347,6 +538,67 @@ class NotiflowDatabaseTest {
     }
 
     @Test
+    fun reviewUsesEventVersionsAndPersistsUnreadArrivalsAndUpdates() {
+        val window = database.upsertWindow("com.example.chat", "Chat", "Work", 1000, 100000)
+        database.recordEvent(event("one", 2000), window, 2000)
+        database.recordEvent(event("two", 3000), window, 2000)
+        fun digest() = JSONArray(database.getDigestJson(4000)).getJSONObject(0)
+        fun snapshot(): List<NotiflowDatabase.DigestEventVersion> {
+            val events = digest().getJSONArray("events")
+            return (0 until events.length()).map {
+                val item = events.getJSONObject(it)
+                NotiflowDatabase.DigestEventVersion(item.getLong("id"), item.getLong("digestRevision"))
+            }
+        }
+        val seen = snapshot()
+        database.recordEvent(event("one", 4000, "Updated"), window, 2000)
+        database.recordEvent(event("three", 5000), window, 2000)
+        database.markDigestEventsReviewed(window, seen)
+        assertEquals(2, digest().getInt("unreadCount"))
+        database.close()
+        database = NotiflowDatabase(context, name)
+        assertEquals(2, digest().getInt("unreadCount"))
+        database.markDigestEventsReviewed(window, snapshot())
+        assertTrue(digest().getBoolean("reviewed"))
+        assertTrue(database.getUnreviewedEndedWindowsInRange(0, 200000, 200000).isEmpty())
+        database.recordEvent(event("four", 6000), window, 2000)
+        assertEquals(1, digest().getInt("unreadCount"))
+        assertEquals(1, database.getUnreviewedEndedWindowsInRange(0, 200000, 200000).single().count)
+        database.resetAllData()
+        assertEquals(0, JSONArray(database.getDigestJson(200000)).length())
+    }
+
+    @Test
+    fun failedReviewTransactionDoesNotMarkEventsRead() {
+        val window = database.upsertWindow("com.example.chat", "Chat", "Work", 1000, 100000)
+        database.recordEvent(event("one", 2000), window, 2000)
+        val item = JSONArray(database.getDigestJson(3000)).getJSONObject(0).getJSONArray("events").getJSONObject(0)
+        database.writableDatabase.execSQL("CREATE TRIGGER fail_review BEFORE UPDATE OF digest_read ON notification_events BEGIN SELECT RAISE(ABORT, 'test failure'); END")
+        try {
+            database.markDigestEventsReviewed(window, listOf(NotiflowDatabase.DigestEventVersion(item.getLong("id"), item.getLong("digestRevision"))))
+            fail("Review should fail")
+        } catch (_: android.database.sqlite.SQLiteException) {
+            assertEquals(1, JSONArray(database.getDigestJson(3000)).getJSONObject(0).getInt("unreadCount"))
+        }
+    }
+
+    @Test
+    fun digestBackupRestoresPartialReadState() {
+        val now = System.currentTimeMillis()
+        val window = database.upsertWindow("com.example.chat", "Chat", "Work", now - 240000, now - 120000)
+        database.recordEvent(event("one", now - 180000), window, 2000)
+        val first = JSONArray(database.getDigestJson(now)).getJSONObject(0).getJSONArray("events").getJSONObject(0)
+        database.markDigestEventsReviewed(window, listOf(NotiflowDatabase.DigestEventVersion(first.getLong("id"), first.getLong("digestRevision"))))
+        database.recordEvent(event("two", now - 170000), window, 2000)
+        val snapshot = database.getBackupSnapshot(setOf("digest"), false, now)
+        database.resetAllData()
+        database.restoreBackupSnapshot(snapshot, setOf("com.example.chat"), setOf("digest"), false, emptySet(), false, now)
+        val restored = JSONArray(database.getDigestJson(now)).getJSONObject(0)
+        assertEquals(2, restored.getInt("count"))
+        assertEquals(1, restored.getInt("unreadCount"))
+    }
+
+    @Test
     fun retentionPrunesEventsJustOverThirtyDaysButKeepsBoundary() {
         val now = 2 * NotiflowDatabase.RETENTION_MS
         val cutoff = now - NotiflowDatabase.RETENTION_MS
@@ -409,7 +661,7 @@ class NotiflowDatabaseTest {
     }
 
     @Test
-    fun scopedClearDigestDetachesCompletedWindowsWithoutDeletingEventsOrActiveWindows() {
+    fun scopedClearDigestDetachesActiveAndEndedEventsWithoutChangingHoldsOrHistory() {
         val now = System.currentTimeMillis()
         val chatCompleted = database.upsertWindow("com.example.chat", "Chat", "Work", now - 240_000, now - 60_000)
         val otherCompleted = database.upsertWindow("com.other", "Other", "Focus", now - 240_000, now - 60_000)
@@ -418,15 +670,16 @@ class NotiflowDatabaseTest {
         database.recordEvent(event("c1", now - 120_000, "ChatCompletedDigest"), chatCompleted, 2000)
         database.recordEvent(event("o1", now - 110_000, "OtherCompletedDigest").copy(packageName = "com.other"), otherCompleted, 2000)
         database.recordEvent(event("c2", now - 10_000, "ChatActiveDigest"), chatActive, 2000)
+        database.holdNotification("c2", "com.example.chat", chatActive, now + 60_000)
         val insightsBefore = insightTotals()
         assertEquals(0 to 3, insightsBefore)
 
-        assertEquals(2, JSONArray(database.getDigestJson(now)).length())
+        assertEquals(3, JSONArray(database.getDigestJson(now)).length())
 
         database.deleteActivityForApps(listOf("com.example.chat"), "digest", now)
         val digestAfterAppClear = JSONArray(database.getDigestJson(now))
         assertEquals(1, digestAfterAppClear.length())
-        assertEquals("com.other", digestAfterAppClear.getJSONObject(0).getString("packageName"))
+        assertTrue((0 until digestAfterAppClear.length()).any { digestAfterAppClear.getJSONObject(it).getString("packageName") == "com.other" })
         assertEquals(
             setOf("ChatCompletedDigest", "OtherCompletedDigest", "ChatActiveDigest"),
             eventTitles()
@@ -440,21 +693,37 @@ class NotiflowDatabaseTest {
 
         assertEquals(1, windowReviewed(chatCompleted))
         assertEquals(0, windowReviewed(otherCompleted))
-        assertEquals(0, windowReviewed(chatActive))
+        assertEquals(1, windowReviewed(chatActive))
+        assertEquals(chatActive, database.getHeld("c2")?.windowId)
+        assertEquals(now + 60_000, database.getHeld("c2")?.releaseAtMs)
+
+        database.finishHeld("c2", NotiflowDatabase.DELIVERY_RELEASED)
+        val released = JSONArray(database.getEventsJson(0))
+        val releasedEvent = (0 until released.length()).map { released.getJSONObject(it) }
+            .first { it.getString("title") == "ChatActiveDigest" }
+        assertEquals(NotiflowDatabase.DELIVERY_RELEASED, releasedEvent.getString("delivery"))
+        database.recordEvent(event("new", now + 1000, "NewActiveDigest"), chatActive, 2000)
+        database.holdNotification("new", "com.example.chat", chatActive, now + 90_000)
+        assertEquals(1, JSONArray(database.getDigestJson(now)).getJSONObject(0).getInt("unreadCount"))
+        assertEquals(0 to 4, insightTotals())
 
         database.deleteAllActivityDetails("digest", now)
         assertEquals(0, JSONArray(database.getDigestJson(now)).length())
         assertEquals(
-            setOf("ChatCompletedDigest", "OtherCompletedDigest", "ChatActiveDigest"),
+            setOf("ChatCompletedDigest", "OtherCompletedDigest", "ChatActiveDigest", "NewActiveDigest"),
             eventTitles()
         )
         assertEquals(1, windowReviewed(otherCompleted))
-        assertEquals(0, windowReviewed(chatActive))
-        // Active window still shows up in digest once its minute finishes.
-        val futureDigest = JSONArray(database.getDigestJson(now + 60_000))
-        assertEquals(1, futureDigest.length())
-        assertEquals(chatActive, futureDigest.getJSONObject(0).getLong("id"))
-        assertEquals(insightsBefore, insightTotals())
+        assertEquals(1, windowReviewed(chatActive))
+        assertEquals(0 to 4, insightTotals())
+        assertEquals(chatActive, database.getHeld("new")?.windowId)
+        database.finishHeld("new", NotiflowDatabase.DELIVERY_RELEASED)
+        val afterRelease = JSONArray(database.getEventsJson(0))
+        val newEvent = (0 until afterRelease.length()).map { afterRelease.getJSONObject(it) }
+            .first { it.getString("title") == "NewActiveDigest" }
+        assertEquals(NotiflowDatabase.DELIVERY_RELEASED, newEvent.getString("delivery"))
+        database.recordEvent(event("later", now + 2000, "LaterActiveDigest"), chatActive, 2000)
+        assertEquals(1, JSONArray(database.getDigestJson(now)).getJSONObject(0).getInt("unreadCount"))
     }
 
     @Test
@@ -512,6 +781,23 @@ class NotiflowDatabaseTest {
             eventTitles()
         )
         assertEquals(insightsAfterAdds, insightTotals())
+    }
+
+    @Test
+    fun digestReleaseBoundariesUseNumericTimestampComparisons() {
+        val window = database.upsertWindow("com.example.chat", "Chat", "Work", 1000, 9000)
+        database.recordEvent(event("boundary", 2000), window, 2000)
+        val release = 69000L
+        assertEquals(listOf(window), database.getOpenWindows(release - 1).map { it.id })
+        assertTrue(database.getOpenWindows(release).isEmpty())
+        assertEquals(release, database.nextPendingDueAfter(release - 1))
+        assertNull(database.nextPendingDueAfter(release))
+        assertTrue(database.getDueDigestWindows(release - 1).isEmpty())
+        assertEquals(listOf(window), database.getDueDigestWindows(release).map { it.id })
+        assertTrue(database.getUnreviewedEndedWindowsInRange(0, release, release - 1).isEmpty())
+        assertTrue(database.getUnreviewedEndedWindowsInRange(0, release - 1, release).isEmpty())
+        assertEquals(listOf(window), database.getUnreviewedEndedWindowsInRange(0, release, release).map { it.id })
+        assertTrue(database.getUnreviewedEndedWindowsInRange(release, release + 1, release + 1).isEmpty())
     }
 
     @Test
