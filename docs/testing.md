@@ -36,6 +36,11 @@ Installed release APK SHA-256:
 
 ### Version 1.6.7 release (2026-12-10)
 
+The PR's Flutter test job found a stale Quick Mute subtitle assertion. The
+assertion now matches the notification-only subtitle; the affected
+`QuickMuteAllCard mutes all apps, shows live status, extends and ends` test
+passed in isolation. No full local suite was run for this correction.
+
 `flutter analyze --no-fatal-infos` on the What's New widget and its test
 passed with nine informational lints; the focused `new_screens_test.dart`
 `--name "What's New"` selection passed 9 tests. No full suite was run.

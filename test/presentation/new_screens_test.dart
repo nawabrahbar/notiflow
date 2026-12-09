@@ -2392,12 +2392,7 @@ void main() {
         find.byKey(const Key('quick_mute_all_repeat_callers')),
         findsNothing,
       );
-      expect(
-        find.text(
-          'Silences notifications for a while. Calls are not controlled.',
-        ),
-        findsOneWidget,
-      );
+      expect(find.text('Silences notifications for a while.'), findsOneWidget);
     },
   );
 
