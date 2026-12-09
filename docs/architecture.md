@@ -98,4 +98,4 @@ Notification Handler follows a clean, decoupled architecture dividing responsibi
 ### 3.1 Activity history and Catch-Up Digest
 - `notification_events` and `rule_windows` keep 30 days of history; older rows are pruned when the store starts and at most once a day while recording.
 - On first run the legacy `activity_log` `SharedPreferences` key is migrated into the database and removed.
-- Flutter reads history with `getActivityLog`, ended windows with `getDigest`, and marks windows reviewed with `markDigestReviewed`. The Dashboard digest card and the Activity **Digest** filter are built on these calls.
+- Flutter reads history with `getActivityLog`, active and ended windows with `getDigest`, and marks displayed event versions reviewed with `markDigestReviewed`. The Dashboard digest card and the Activity **Digest** filter are built on these calls.

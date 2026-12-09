@@ -10,6 +10,7 @@ import 'package:notification_handler/data/services/installed_apps_cache.dart';
 import 'package:notification_handler/data/services/backup_inspection.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:notification_handler/data/repositories/schedule_repository.dart';
 import 'package:notification_handler/data/services/app_rating_controller.dart';
@@ -760,11 +761,11 @@ void main() {
       scope: 'digest',
       tabKey: 'activity-filter-digest',
       sheetTitle: 'Clear Digest?',
-      warningText: 'You are clearing from Digest only. Selected entries are removed from Digest, while your Silenced, All, and other Activity logs and Insights counts remain.',
+      warningText: 'This clears Digest entries from active and ended rules. Activity logs, Insights counts, and held notifications remain. New notifications can appear in Digest.',
       clearAllTitle: 'Clear entire Digest',
       clearAllSubtitle: 'Remove Digest entries for all 2 apps',
       confirmTitle: 'Clear all Digest?',
-      confirmMessageSnippet: 'Your Silenced, All, and other Activity logs and Insights counts remain.',
+      confirmMessageSnippet: 'Activity logs, Insights counts, and held notifications remain.',
       expectedPackages: ['com.digest.alpha', 'com.digest.beta'],
       expectedAppNames: ['Digest Alpha', 'App name unavailable'],
       excludedAppNames: [
@@ -926,7 +927,7 @@ void main() {
                   'appName': 'Digest Alpha',
                   'ruleName': 'Focus',
                   'startMs': startMs,
-                  'endMs': endMs,
+                  'endMs': nowMs + const Duration(hours: 1).inMilliseconds,
                   'reviewed': false,
                   'isPriority': true,
                   'events': [
@@ -2258,9 +2259,17 @@ void main() {
       (WidgetTester tester) async {
         tester.view.physicalSize = scenario.size;
         tester.view.devicePixelRatio = 1.0;
+        const channel = MethodChannel('com.notificationhandler/bridge');
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(channel, (call) async {
+              if (call.method == 'getDigest') return '[]';
+              return null;
+            });
         addTearDown(() {
           tester.view.resetPhysicalSize();
           tester.view.resetDevicePixelRatio();
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+              .setMockMethodCallHandler(channel, null);
         });
 
         await tester.pumpWidget(
@@ -3199,10 +3208,31 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('whats-new-close')));
       await flushFontsAndSettle(tester);
       version = '1.6.6';
+      buildNumber = '16';
       await tester.pumpWidget(const SizedBox());
       await tester.pumpWidget(shell());
       await flushFontsAndSettle(tester);
       expect(find.text('Version 1.6.6'), findsOneWidget);
+      expect(find.text('Sensitive content protection'), findsOneWidget);
+      expect(find.text('Digest that keeps up'), findsOneWidget);
+      expect(find.text('Clear active Digest entries'), findsOneWidget);
+      expect(find.text('Follow Notiflow'), findsOneWidget);
+      expect(prefs.getString(whatsNewSeenVersionKey), '1.6.6');
+      expect(
+        find.text('Release notes are not available for this version.'),
+        findsNothing,
+      );
+      await tester.tap(find.byKey(const ValueKey('whats-new-close')));
+      await flushFontsAndSettle(tester);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpWidget(shell());
+      await flushFontsAndSettle(tester);
+      expect(find.byKey(const ValueKey('whats-new-sheet')), findsNothing);
+      version = '1.6.7';
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpWidget(shell());
+      await flushFontsAndSettle(tester);
+      expect(find.text('Version 1.6.7'), findsOneWidget);
       expect(
         find.text('Release notes are not available for this version.'),
         findsOneWidget,
@@ -4231,6 +4261,7 @@ void main() {
     DateTime now, {
     bool reviewed = false,
     bool running = false,
+    int? unreadCount,
   }) => jsonEncode([
     {
       'id': 7,
@@ -4260,6 +4291,8 @@ void main() {
             'isBlocked': true,
             'reason': 'Scheduled quiet time',
             'windowId': 7,
+            'digestRevision': 1,
+            'digestRead': unreadCount == null ? reviewed : i > unreadCount,
           },
       ],
     },
@@ -4279,7 +4312,7 @@ void main() {
         const channel = MethodChannel('com.notificationhandler/bridge');
         final now = DateTime.now();
         var reviewed = false;
-        final markedIds = <List<Object?>>[];
+        final markedIds = <Object?>[];
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
             .setMockMethodCallHandler(channel, (call) async {
               switch (call.method) {
@@ -4288,9 +4321,7 @@ void main() {
                 case 'getActivityLog':
                   return '[]';
                 case 'markDigestReviewed':
-                  markedIds.add(
-                    (call.arguments as Map)['ids'] as List<Object?>,
-                  );
+                  markedIds.add((call.arguments as Map)['windowId']);
                   reviewed = true;
                   return null;
               }
@@ -4331,9 +4362,7 @@ void main() {
         await tester.tap(find.byKey(const ValueKey('digest_window_7')));
         await flushFontsAndSettle(tester);
 
-        expect(markedIds, [
-          [7],
-        ]);
+        expect(markedIds, [7]);
         expect(find.byKey(const ValueKey('digest_unreviewed_7')), findsNothing);
         expect(find.textContaining('Chat 1'), findsOneWidget);
         expect(find.textContaining('Chat 3'), findsOneWidget);
@@ -4347,22 +4376,24 @@ void main() {
   }
 
   testWidgets(
-    'Opening a digest window that is still running does not mark it reviewed',
+    'Opening a digest window that is still running marks it reviewed',
     (tester) async {
       tester.view.physicalSize = const Size(390, 1400);
       tester.view.devicePixelRatio = 1.0;
       const channel = MethodChannel('com.notificationhandler/bridge');
       final now = DateTime.now();
       final markedIds = <Object?>[];
+      var reviewed = false;
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .setMockMethodCallHandler(channel, (call) async {
             switch (call.method) {
               case 'getDigest':
-                return digestJson(now, running: true);
+                return digestJson(now, running: true, reviewed: reviewed);
               case 'getActivityLog':
                 return '[]';
               case 'markDigestReviewed':
                 markedIds.add(call.arguments);
+                reviewed = true;
                 return null;
             }
             return null;
@@ -4388,10 +4419,99 @@ void main() {
       await flushFontsAndSettle(tester);
 
       expect(find.textContaining('Chat 1'), findsOneWidget);
-      expect(markedIds, isEmpty);
-      expect(find.byKey(const ValueKey('digest_unreviewed_7')), findsOneWidget);
+      expect(markedIds, hasLength(1));
+      expect(find.byKey(const ValueKey('digest_unreviewed_7')), findsNothing);
     },
   );
+
+  testWidgets('Empty Digest explains active and ended rule notifications', (tester) async {
+    tester.view.physicalSize = const Size(390, 1400);
+    tester.view.devicePixelRatio = 1;
+    const channel = MethodChannel('com.notificationhandler/bridge');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'getDigest' || call.method == 'getActivityLog') {
+        return '[]';
+      }
+      return null;
+    });
+    addTearDown(() {
+      messenger.setMockMethodCallHandler(channel, null);
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+    await tester.pumpWidget(MaterialApp(
+      theme: AppTheme.lightTheme,
+      home: MainNavigationShell(repository: repository),
+    ));
+    await flushFontsAndSettle(tester);
+    await tester.tap(find.byKey(const Key('digest_overview_card')));
+    await flushFontsAndSettle(tester);
+    expect(
+      find.text('Nothing to catch up on. Notifications silenced by active and ended rules are grouped here by app.'),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Dashboard counts only unseen Digest events', (tester) async {
+        tester.view.physicalSize = const Size(390, 1400);
+        tester.view.devicePixelRatio = 1;
+        const channel = MethodChannel('com.notificationhandler/bridge');
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(channel, (call) async {
+              if (call.method == 'getDigest') {
+                return digestJson(DateTime.now(), running: true, unreadCount: 1);
+              }
+              if (call.method == 'getActivityLog') return '[]';
+              return null;
+            });
+        addTearDown(() {
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+              .setMockMethodCallHandler(channel, null);
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+        await tester.pumpWidget(MaterialApp(
+          theme: AppTheme.lightTheme,
+          home: MainNavigationShell(repository: repository),
+        ));
+        await flushFontsAndSettle(tester);
+        expect(find.text('1 silenced notification'), findsOneWidget);
+  });
+
+  testWidgets('Digest review failure keeps the unread indicator', (tester) async {
+        tester.view.physicalSize = const Size(390, 1400);
+        tester.view.devicePixelRatio = 1;
+        const channel = MethodChannel('com.notificationhandler/bridge');
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(channel, (call) async {
+              if (call.method == 'getDigest') return digestJson(DateTime.now(), running: true);
+              if (call.method == 'getActivityLog') return '[]';
+              if (call.method == 'markDigestReviewed') {
+                throw PlatformException(code: 'DIGEST_REVIEW_ERROR');
+              }
+              return null;
+            });
+        addTearDown(() {
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+              .setMockMethodCallHandler(channel, null);
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+        await tester.pumpWidget(MaterialApp(
+          theme: AppTheme.lightTheme,
+          home: MainNavigationShell(repository: repository),
+        ));
+        await flushFontsAndSettle(tester);
+        await tester.tap(find.byKey(const Key('digest_overview_card')));
+        await flushFontsAndSettle(tester);
+        await tester.tap(find.byKey(const ValueKey('digest_window_7')));
+        await tester.pump();
+        expect(find.byKey(const ValueKey('digest_unreviewed_7')), findsOneWidget);
+        expect(find.text('Could not mark Digest as read. Please try again.'), findsOneWidget);
+  });
 
   testWidgets('AppToast closes on ×, on timeout, and when replaced', (
     tester,
@@ -7528,6 +7648,13 @@ void main() {
           find.text('View Security & Privacy Audit Report'),
           findsOneWidget,
         );
+        await tester.tap(find.text('View Security & Privacy Audit Report'));
+        await flushFontsAndSettle(tester);
+        expect(find.textContaining('Detection cannot catch everything.'), findsOneWidget);
+        expect(find.textContaining('Existing Activity and imported backups'), findsOneWidget);
+        await tester.ensureVisible(find.text('Close Audit'));
+        await tester.tap(find.text('Close Audit'));
+        await flushFontsAndSettle(tester);
         expect(find.text('0.00 B'), findsNothing);
         expect(
           find.text(
@@ -8731,6 +8858,143 @@ void main() {
       ),
     ];
 
+    testWidgets(
+      'Root Hub lists social profiles after categories and opens their links',
+      (tester) async {
+        const channel = MethodChannel('com.notificationhandler/bridge');
+        final messenger =
+            TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+        final calls = <MethodCall>[];
+        var failInstagram = false;
+        messenger.setMockMethodCallHandler(channel, (call) async {
+          if (call.method == 'openSocialProfile') {
+            calls.add(call);
+            if (failInstagram && call.arguments['profile'] == 'instagram') {
+              throw PlatformException(
+                code: 'SOCIAL_PROFILE_UNAVAILABLE',
+                message: 'No app can open this profile.',
+              );
+            }
+          }
+          return null;
+        });
+        addTearDown(() {
+          messenger.setMockMethodCallHandler(channel, null);
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        for (final size in [const Size(390, 844), const Size(1024, 1100)]) {
+          tester.view.physicalSize = size;
+          tester.view.devicePixelRatio = 1.0;
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: AppTheme.lightTheme,
+              darkTheme: AppTheme.darkTheme,
+              themeMode: ThemeMode.light,
+              home: SettingsScreen(
+                repository: repository,
+                showBackButton: true,
+              ),
+            ),
+          );
+          await flushFontsAndSettle(tester);
+
+          final socialLinks = find.byKey(
+            const ValueKey('settings-social-links'),
+          );
+          expect(find.text('FOLLOW NOTIFLOW'), findsNothing);
+          final caption = find.text('Follow for updates!');
+          expect(caption, findsOneWidget);
+          final logoIcons = tester
+              .widgetList<FaIcon>(
+                find.descendant(of: socialLinks, matching: find.byType(FaIcon)),
+              )
+              .map((icon) => icon.icon!.codePoint)
+              .toList();
+          expect(logoIcons, [
+            FontAwesomeIcons.instagram.codePoint,
+            FontAwesomeIcons.threads.codePoint,
+          ]);
+          expect(
+            tester.getRect(socialLinks).top,
+            greaterThan(
+              tester
+                  .getRect(
+                    find.byKey(const ValueKey('settings-category-about')),
+                  )
+                  .bottom,
+            ),
+          );
+          expect(
+            tester
+                .getRect(
+                  find.byKey(const ValueKey('settings-social-instagram')),
+                )
+                .center
+                .dy,
+            tester
+                .getRect(find.byKey(const ValueKey('settings-social-threads')))
+                .center
+                .dy,
+          );
+          expect(
+            tester.getRect(caption).top,
+            greaterThan(
+              tester
+                  .getRect(
+                    find.byKey(const ValueKey('settings-social-threads')),
+                  )
+                  .bottom,
+            ),
+          );
+          expect(
+            tester.getCenter(caption).dx,
+            closeTo(tester.getCenter(socialLinks).dx, 0.1),
+          );
+
+          for (final profile in [
+            (key: 'settings-social-instagram', id: 'instagram'),
+            (key: 'settings-social-threads', id: 'threads'),
+          ]) {
+            final button = find.byKey(ValueKey(profile.key));
+            expect(tester.getSize(button), const Size(48, 48));
+            final icon = tester.widget<FaIcon>(
+              find.descendant(of: button, matching: find.byType(FaIcon)),
+            );
+            expect(icon.size, 22);
+            expect(
+              tester.getSize(
+                find.descendant(of: button, matching: find.byType(Ink)),
+              ),
+              const Size(36, 36),
+            );
+            await tester.ensureVisible(button);
+            await tester.pumpAndSettle();
+            await tester.tap(button);
+            await tester.pump();
+            expect(calls.last.method, 'openSocialProfile');
+            expect(calls.last.arguments, {'profile': profile.id});
+          }
+
+          expect(tester.takeException(), isNull);
+        }
+
+        failInstagram = true;
+        await tester.ensureVisible(
+          find.byKey(const ValueKey('settings-social-instagram')),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const ValueKey('settings-social-instagram')),
+        );
+        await tester.pump();
+        await tester.pump();
+        expect(find.text('Could not open Instagram.'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
     for (final mode in [ThemeMode.light, ThemeMode.dark]) {
       testWidgets(
         'Phone Hub opens every category sub-page, toggles theme, and returns cleanly ($mode)',
@@ -8851,6 +9115,10 @@ void main() {
           expect(
             find.byKey(const ValueKey('settings-subpage-back')),
             findsNothing,
+          );
+          expect(
+            find.byKey(const ValueKey('settings-social-links')),
+            findsOneWidget,
           );
           expect(
             find.byKey(const ValueKey('settings-version-footer')),

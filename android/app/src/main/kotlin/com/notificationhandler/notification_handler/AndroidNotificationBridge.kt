@@ -679,14 +679,30 @@ class AndroidNotificationBridge(
             }
             "getDigest" -> {
                 dbExecutor.execute {
-                    val json = scheduleStore.getDigestJson()
-                    mainHandler.post { result.success(json) }
+                    try {
+                        val json = scheduleStore.getDigestJson()
+                        mainHandler.post { result.success(json) }
+                    } catch (e: Exception) {
+                        mainHandler.post { result.error("DIGEST_READ_ERROR", "Could not load Digest", e.message) }
+                    }
                 }
             }
             "markDigestReviewed" -> {
-                val ids = call.argument<List<Number>>("ids")?.map { it.toLong() } ?: emptyList()
-                scheduleStore.markDigestReviewed(ids)
-                result.success(null)
+                val windowId = call.argument<Number>("windowId")?.toLong()
+                val items = call.argument<List<Map<String, Number>>>("events")
+                if (windowId == null || items == null || items.any { it["id"] == null || it["revision"] == null }) {
+                    result.error("INVALID_ARGUMENT", "Digest event versions are required", null)
+                    return
+                }
+                val events = items.map { NotiflowDatabase.DigestEventVersion(it.getValue("id").toLong(), it.getValue("revision").toLong()) }
+                dbExecutor.execute {
+                    try {
+                        scheduleStore.markDigestReviewed(windowId, events)
+                        mainHandler.post { result.success(null) }
+                    } catch (e: Exception) {
+                        mainHandler.post { result.error("DIGEST_REVIEW_ERROR", "Could not mark Digest as read", e.message) }
+                    }
+                }
             }
             "deleteActivityEvents", "deleteDigestWindows" -> {
                 val ids = call.argument<List<Any>>("ids")
@@ -737,6 +753,27 @@ class AndroidNotificationBridge(
                     result.error("PLAY_STORE_UNAVAILABLE", "Google Play is not available.", null)
                 } catch (error: SecurityException) {
                     result.error("PLAY_STORE_UNAVAILABLE", "Google Play could not be opened.", null)
+                }
+            }
+            "openSocialProfile" -> {
+                val profileUri = when (call.argument<String>("profile")) {
+                    "instagram" -> Uri.parse("https://www.instagram.com/notificationflow")
+                    "threads" -> Uri.parse("https://www.threads.net/@notificationflow")
+                    else -> {
+                        result.error("INVALID_SOCIAL_PROFILE", "Unsupported social profile.", null)
+                        return
+                    }
+                }
+                try {
+                    context.startActivity(
+                        Intent(Intent.ACTION_VIEW, profileUri)
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    )
+                    result.success(null)
+                } catch (error: ActivityNotFoundException) {
+                    result.error("SOCIAL_PROFILE_UNAVAILABLE", "No app can open this profile.", null)
+                } catch (error: SecurityException) {
+                    result.error("SOCIAL_PROFILE_UNAVAILABLE", "This profile could not be opened.", null)
                 }
             }
             "openApp" -> {

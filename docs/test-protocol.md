@@ -61,6 +61,8 @@ Verified against the repository's existing test files:
 | `android/app/src/test/kotlin/com/notificationhandler/notification_handler/DigestPlannerTest.kt` | JVM unit tests for snooze release math, re-snooze reconciliation, alarm timing, digest wording |
 | `android/app/src/test/kotlin/com/notificationhandler/notification_handler/NativeScheduleEvaluatorTest.kt` | JVM unit tests for Kotlin rule evaluation and precedence |
 | `android/app/src/test/kotlin/com/notificationhandler/notification_handler/SilencedWindowTest.kt` | JVM unit tests for silenced window detection (`findSilencedWindow`) |
+| `android/app/src/test/kotlin/com/notificationhandler/notification_handler/SensitiveContentTest.kt` | Local sensitive-content detection examples and ordinary-content controls |
+| `android/app/src/test/kotlin/com/notificationhandler/notification_handler/SensitiveRepeatCacheTest.kt` | Keyed in-memory repeat fingerprints, expiration, capacity and clearing |
 | `android/app/src/androidTest/kotlin/com/notificationhandler/notification_handler/NotiflowDatabaseTest.kt` | SQLite schema, migrations, event recording, scoped Clear Log/Digest deletion, Insights buckets, Reset All |
 
 ---
@@ -96,6 +98,7 @@ When modifying an area below, add or update tests covering these paths:
 3. **Teardown isolation (`addTearDown`):** Every test that sets `tester.view.physicalSize`, `tester.view.devicePixelRatio`, `themeModeNotifier.value`, or `TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(...)` must register cleanup in `addTearDown(...)` so subsequent tests never inherit stale viewport sizes, dark mode, or mock handlers.
 4. **Isolated (`--name`) vs. full-suite independence:** Tests must pass both when run standalone with `--name "..."` and as part of the full suite. Never rely on fonts, singletons (such as `InstalledAppsCache`), or preferences warmed by an earlier test.
 5. **Stable selectors and multi-pane uniqueness:** Prefer explicit `ValueKey(...)` finders on interactive rows/buttons. On wide-tablet master–detail layouts (such as `SettingsScreen` at `>= 900 dp`), verify that status pills, version strings, and action keys are not duplicated across both panes simultaneously.
+6. **Android JUnit discovery:** Keep every `@Test` method at class scope, not nested inside another test. Kotlin compilation can succeed for a nested annotated function while AndroidJUnitRunner rejects the entire test class. Execute instrumentation to verify discovery and SQLite behavior; compiling Android test sources alone does not run them.
 
 ---
 

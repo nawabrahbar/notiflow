@@ -15,9 +15,11 @@ import java.util.UUID
 class NotiflowDatabase internal constructor(context: Context, databaseName: String = DB_NAME) :
     SQLiteOpenHelper(context.applicationContext, databaseName, null, DB_VERSION) {
 
+    private val sensitiveRepeats = SensitiveRepeatCache()
+
     companion object {
         const val DB_NAME = "notiflow.db"
-        private const val DB_VERSION = 5
+        private const val DB_VERSION = 6
         const val RETENTION_MS = 30L * 24 * 60 * 60 * 1000
         private const val MAX_TEXT_LENGTH = 1000
         /** A group summary posted this close to a real message of the same app repeats it. */
@@ -65,6 +67,8 @@ class NotiflowDatabase internal constructor(context: Context, databaseName: Stri
                 is_group_summary INTEGER NOT NULL DEFAULT 0,
                 delivery TEXT,
                 history_only INTEGER NOT NULL DEFAULT 0,
+                digest_revision INTEGER NOT NULL DEFAULT 1,
+                digest_read INTEGER NOT NULL DEFAULT 0,
                 backup_id TEXT NOT NULL UNIQUE
             )
             """.trimIndent()
@@ -107,6 +111,11 @@ class NotiflowDatabase internal constructor(context: Context, databaseName: Stri
                 db.execSQL("UPDATE $table SET backup_id = lower(hex(randomblob(16)))")
                 db.execSQL("CREATE UNIQUE INDEX idx_${table}_backup_id ON $table(backup_id)")
             }
+        }
+        if (oldVersion < 6) {
+            db.execSQL("ALTER TABLE notification_events ADD COLUMN digest_revision INTEGER NOT NULL DEFAULT 1")
+            db.execSQL("ALTER TABLE notification_events ADD COLUMN digest_read INTEGER NOT NULL DEFAULT 0")
+            db.execSQL("UPDATE notification_events SET digest_read = 1 WHERE window_id IN (SELECT id FROM rule_windows WHERE reviewed = 1)")
         }
     }
 
@@ -213,24 +222,40 @@ class NotiflowDatabase internal constructor(context: Context, databaseName: Stri
     @Synchronized
     fun recordEvent(input: EventInput, windowId: Long?, dedupWindowMs: Long): Boolean {
         val db = writableDatabase
+        val outcome: RecordOutcome
         db.beginTransaction()
         try {
-            val recorded = recordEventInTransaction(db, input, windowId, dedupWindowMs)
-            if (recorded) recordInsight(db, input)
+            outcome = recordEventInTransaction(db, input, windowId, dedupWindowMs)
+            if (outcome.recorded) recordInsight(db, input)
             db.setTransactionSuccessful()
-            return recorded
         } finally {
             db.endTransaction()
         }
+        outcome.invalidatedId?.let(sensitiveRepeats::remove)
+        if (outcome.insertedId != null && outcome.digest != null) {
+            sensitiveRepeats.put(outcome.insertedId, outcome.digest)
+        }
+        return outcome.recorded
     }
 
-    private fun recordEventInTransaction(db: SQLiteDatabase, input: EventInput, windowId: Long?, dedupWindowMs: Long): Boolean {
+    private data class RecordOutcome(
+        val recorded: Boolean,
+        val insertedId: Long? = null,
+        val digest: ByteArray? = null,
+        val invalidatedId: Long? = null
+    )
+
+    private fun recordEventInTransaction(db: SQLiteDatabase, input: EventInput, windowId: Long?, dedupWindowMs: Long): RecordOutcome {
+        val sensitive = SensitiveContent.containsSensitiveContent(input.title, input.message, input.subText)
+        val digest = if (sensitive && input.notificationKey.isNotBlank()) {
+            sensitiveRepeats.fingerprint(input.title, input.message, input.subText)
+        } else null
         val values = ContentValues().apply {
             put("package_name", input.packageName)
             put("app_name", input.appName)
-            put("title", input.title.take(MAX_TEXT_LENGTH))
-            put("message", input.message.take(MAX_TEXT_LENGTH))
-            put("sub_text", input.subText.take(MAX_TEXT_LENGTH))
+            put("title", if (sensitive) SensitiveContent.HIDDEN else input.title.take(MAX_TEXT_LENGTH))
+            put("message", if (sensitive) SensitiveContent.HIDDEN else input.message.take(MAX_TEXT_LENGTH))
+            put("sub_text", if (sensitive) SensitiveContent.HIDDEN else input.subText.take(MAX_TEXT_LENGTH))
             put("category", input.category)
             put("post_time_ms", input.postTimeMs)
             put("notification_key", input.notificationKey)
@@ -244,15 +269,61 @@ class NotiflowDatabase internal constructor(context: Context, databaseName: Stri
             put("history_only", if (input.isHistoryOnly) 1 else 0)
         }
 
-        if (input.isGroupSummary && hasMessageSibling(db, input.packageName, input.postTimeMs)) return false
+        if (input.isGroupSummary && hasMessageSibling(db, input.packageName, input.postTimeMs)) return RecordOutcome(false)
 
         if (windowId != null && (input.notificationKey.isNotBlank() || input.conversationKey.isNotBlank())) {
             val existingId = findWindowDuplicate(db, windowId, input)
             if (existingId != null) {
+                val identical = db.rawQuery(
+                    "SELECT notification_key, conversation_key, category, is_group_summary, title, message, sub_text, post_time_ms " +
+                        "FROM notification_events WHERE id = ?",
+                    arrayOf(existingId.toString())
+                ).use { cursor ->
+                    if (!cursor.moveToFirst()) false else {
+                        val sameIdentity = (cursor.getString(0) ?: "") == input.notificationKey &&
+                            (cursor.getString(1) ?: "") == input.conversationKey &&
+                            (cursor.getString(2) ?: "") == input.category &&
+                            (cursor.getInt(3) != 0) == input.isGroupSummary
+                        val sameContent = if (sensitive) {
+                            digest != null && sensitiveRepeats.matches(existingId, digest)
+                        } else {
+                            (cursor.getString(4) ?: "") == input.title.take(MAX_TEXT_LENGTH) &&
+                                (cursor.getString(5) ?: "") == input.message.take(MAX_TEXT_LENGTH) &&
+                                (cursor.getString(6) ?: "") == input.subText.take(MAX_TEXT_LENGTH)
+                        }
+                        val withinWindow = kotlin.math.abs(input.postTimeMs - cursor.getLong(7)) <= dedupWindowMs
+                        sameIdentity && sameContent && withinWindow
+                    }
+                }
+                if (identical) return RecordOutcome(false)
                 // Capture source belongs to the original row, not today's app mode.
                 values.remove("history_only")
                 db.update("notification_events", values, "id = ?", arrayOf(existingId.toString()))
-                return true
+                db.execSQL("UPDATE notification_events SET digest_revision = digest_revision + 1, digest_read = 0 WHERE id = ?", arrayOf(existingId))
+                db.execSQL("UPDATE rule_windows SET reviewed = 0 WHERE id = ?", arrayOf(windowId))
+                return RecordOutcome(true, insertedId = existingId, digest = digest, invalidatedId = existingId)
+            }
+        }
+
+        if (digest != null && !input.isGroupSummary) {
+            val windowClause = if (windowId == null) "window_id IS NULL" else "window_id = ?"
+            val args = mutableListOf(
+                input.packageName,
+                if (input.isBlocked) "silenced" else "allowed",
+                input.notificationKey,
+                (input.postTimeMs - dedupWindowMs).toString(),
+                (input.postTimeMs + dedupWindowMs).toString()
+            )
+            if (windowId != null) args.add(windowId.toString())
+            db.rawQuery(
+                "SELECT id FROM notification_events WHERE package_name = ? AND action = ? " +
+                    "AND notification_key = ? AND post_time_ms BETWEEN ? AND ? AND $windowClause " +
+                    "ORDER BY post_time_ms DESC, id DESC LIMIT 256",
+                args.toTypedArray()
+            ).use { cursor ->
+                while (cursor.moveToNext()) {
+                    if (sensitiveRepeats.matches(cursor.getLong(0), digest)) return RecordOutcome(false)
+                }
             }
         }
 
@@ -268,13 +339,18 @@ class NotiflowDatabase internal constructor(context: Context, databaseName: Stri
                 val sameKey = input.notificationKey.isBlank() || (c.getString(3) ?: "").isBlank() ||
                     input.notificationKey == c.getString(3)
                 val sameWindow = if (windowId == null) c.isNull(4) else !c.isNull(4) && c.getLong(4) == windowId
-                if (withinWindow && sameWindow && sameKey && (sameContent || input.isGroupSummary)) return false
+                if (withinWindow && sameWindow && sameKey && ((!sensitive && sameContent) || input.isGroupSummary)) {
+                    return RecordOutcome(false)
+                }
             }
         }
 
         values.put("backup_id", UUID.randomUUID().toString())
-        db.insertOrThrow("notification_events", null, values)
-        return true
+        val id = db.insertOrThrow("notification_events", null, values)
+        if (windowId != null && !input.isGroupSummary) {
+            db.execSQL("UPDATE rule_windows SET reviewed = 0 WHERE id = ?", arrayOf(windowId))
+        }
+        return RecordOutcome(true, insertedId = id, digest = digest)
     }
 
     private fun recordInsight(db: SQLiteDatabase, input: EventInput) {
@@ -421,7 +497,8 @@ class NotiflowDatabase internal constructor(context: Context, databaseName: Stri
                     "SELECT e.backup_id, e.package_name, e.app_name, e.title, e.message, e.sub_text, " +
                         "e.category, e.post_time_ms, e.action, e.reason, e.rule_name, e.time_window, " +
                         "e.conversation_key, e.history_only, e.is_group_summary, e.delivery, " +
-                        "w.backup_id, w.app_name, w.rule_name, w.start_ms, w.end_ms, w.reviewed " +
+                        "w.backup_id, w.app_name, w.rule_name, w.start_ms, w.end_ms, " +
+                        "CASE WHEN EXISTS (SELECT 1 FROM notification_events unread WHERE unread.window_id = w.id AND unread.is_group_summary = 0 AND unread.digest_read = 0) THEN 0 ELSE 1 END, e.digest_read " +
                         "FROM notification_events e LEFT JOIN rule_windows w ON e.window_id = w.id " +
                         "WHERE e.post_time_ms >= ? AND e.post_time_ms <= ? ORDER BY e.post_time_ms, e.id",
                     arrayOf(cutoff.toString(), nowMs.toString())
@@ -467,6 +544,7 @@ class NotiflowDatabase internal constructor(context: Context, databaseName: Stri
                         if ("digest" in categories && digest) {
                             val id = cursor.getString(16)
                             event.put("windowId", id)
+                            event.put("digestRead", cursor.getInt(22) != 0)
                             if (includedWindows.add(id)) {
                                 windows.put(JSONObject().apply {
                                     put("id", id)
@@ -543,6 +621,7 @@ class NotiflowDatabase internal constructor(context: Context, databaseName: Stri
         insightsReplace: Boolean,
         nowMs: Long
     ): JSONObject {
+        sensitiveRepeats.clear()
         require(activityCategories.all { it in setOf("history", "digest", "silenced", "allowed") }) {
             "Unknown Activity backup category"
         }
@@ -603,6 +682,7 @@ class NotiflowDatabase internal constructor(context: Context, databaseName: Stri
 
                 val windows = activity.optJSONArray("windows") ?: JSONArray()
                 val windowIds = mutableMapOf<String, Long>()
+                val windowReviewed = mutableMapOf<String, Boolean>()
                 if ("digest" in activityCategories) {
                     for (i in 0 until windows.length()) {
                         val item = windows.getJSONObject(i)
@@ -630,6 +710,7 @@ class NotiflowDatabase internal constructor(context: Context, databaseName: Stri
                             importedWindows++
                         }
                         windowIds[backupId] = localId!!
+                        windowReviewed[backupId] = item.optBoolean("reviewed")
                     }
                 }
 
@@ -671,12 +752,19 @@ class NotiflowDatabase internal constructor(context: Context, databaseName: Stri
                         put("history_only", if (history) 1 else 0)
                         put("is_group_summary", if (summary) 1 else 0)
                         put("delivery", item.optString("delivery").ifBlank { null })
+                        if (isDigest) put("digest_read", if (item.optBoolean("digestRead", windowReviewed[backupWindow] == true)) 1 else 0)
                         if (isDigest) put("window_id", windowIds[backupWindow]) else putNull("window_id")
                     }
                     if (db.insertWithOnConflict(
                             "notification_events", null, values, SQLiteDatabase.CONFLICT_IGNORE
                         ) == -1L
                     ) skippedEvents++ else importedEvents++
+                }
+                for (id in windowIds.values) {
+                        db.execSQL(
+                            "UPDATE rule_windows SET reviewed = CASE WHEN EXISTS (SELECT 1 FROM notification_events e WHERE e.window_id = ? AND e.is_group_summary = 0 AND e.digest_read = 0) THEN 0 ELSE 1 END WHERE id = ?",
+                            arrayOf(id, id)
+                        )
                 }
             }
 
@@ -819,6 +907,7 @@ class NotiflowDatabase internal constructor(context: Context, databaseName: Stri
 
     @Synchronized
     fun clearAll() {
+        sensitiveRepeats.clear()
         val db = writableDatabase
         db.delete("notification_events", null, null)
         db.delete("rule_windows", null, null)
@@ -826,6 +915,7 @@ class NotiflowDatabase internal constructor(context: Context, databaseName: Stri
 
     @Synchronized
     fun resetAllData() {
+        sensitiveRepeats.clear()
         val db = writableDatabase
         db.beginTransaction()
         try {
@@ -902,7 +992,7 @@ class NotiflowDatabase internal constructor(context: Context, databaseName: Stri
         nowMs: Long = System.currentTimeMillis()
     ) {
         require(packages.isNotEmpty()) { "At least one package is required" }
-        deleteScopedActivity(packages, scope, nowMs)
+        deleteScopedActivity(packages, scope)
     }
 
     /** Deletes activity rows matching [scope] across all apps. */
@@ -911,17 +1001,17 @@ class NotiflowDatabase internal constructor(context: Context, databaseName: Stri
         scope: String = "all",
         nowMs: Long = System.currentTimeMillis()
     ) {
-        deleteScopedActivity(null, scope, nowMs)
+        deleteScopedActivity(null, scope)
     }
 
-    private fun deleteScopedActivity(packages: List<String>?, scope: String, nowMs: Long) {
+    private fun deleteScopedActivity(packages: List<String>?, scope: String) {
         require(scope in ACTIVITY_CLEAR_SCOPES) { "Unsupported activity clear scope: $scope" }
         if (scope == "all" && packages == null) {
             writableDatabase.delete("notification_events", null, null)
             return
         }
         if (scope == "digest") {
-            clearCompletedDigest(packages, nowMs)
+            clearDigest(packages)
             return
         }
         val predicates = mutableListOf<String>()
@@ -945,29 +1035,23 @@ class NotiflowDatabase internal constructor(context: Context, databaseName: Stri
         deleteEvents(ids)
     }
 
-    private fun clearCompletedDigest(packages: List<String>?, nowMs: Long) {
+    private fun clearDigest(packages: List<String>?) {
         val db = writableDatabase
         val packageClause = if (packages == null) {
             ""
         } else {
-            " AND package_name IN (${packages.joinToString(",") { "?" }})"
+            " WHERE package_name IN (${packages.joinToString(",") { "?" }})"
         }
-        val args = if (packages == null) {
-            arrayOf<Any>(nowMs)
-        } else {
-            Array<Any>(packages.size + 1) { index ->
-                if (index == 0) nowMs else packages[index - 1]
-            }
-        }
+        val args = packages?.toTypedArray() ?: emptyArray()
         db.beginTransaction()
         try {
             db.execSQL(
                 "UPDATE notification_events SET window_id = NULL WHERE window_id IN " +
-                    "(SELECT id FROM rule_windows WHERE end_ms + 60000 <= ?$packageClause)",
+                    "(SELECT id FROM rule_windows$packageClause)",
                 args
             )
             db.execSQL(
-                "UPDATE rule_windows SET reviewed = 1 WHERE end_ms + 60000 <= ?$packageClause",
+                "UPDATE rule_windows SET reviewed = 1$packageClause",
                 args
             )
             db.setTransactionSuccessful()
@@ -1017,32 +1101,35 @@ class NotiflowDatabase internal constructor(context: Context, databaseName: Stri
     }
 
     /**
-     * Ended windows (newest first) that silenced at least one notification, each with its
-     * unique events. `endMs` is the last silenced minute; the window counts as ended once
-     * that minute is over.
+     * Active and ended windows that silenced at least one notification, with unique events.
      */
     @Synchronized
     fun getDigestJson(nowMs: Long): String {
         val windows = JSONArray()
         val db = readableDatabase
         db.rawQuery(
-            "SELECT w.id, w.package_name, w.app_name, w.rule_name, w.start_ms, w.end_ms, w.reviewed " +
-                "FROM rule_windows w WHERE w.end_ms + 60000 <= ? AND EXISTS (SELECT 1 FROM notification_events e " +
+            "SELECT w.id, w.package_name, w.app_name, w.rule_name, w.start_ms, w.end_ms " +
+                "FROM rule_windows w WHERE EXISTS (SELECT 1 FROM notification_events e " +
                 "WHERE e.window_id = w.id AND e.is_group_summary = 0) ORDER BY w.end_ms DESC, w.id DESC",
-            arrayOf(nowMs.toString())
+            null
         ).use { c ->
             while (c.moveToNext()) {
                 val windowId = c.getLong(0)
                 val events = JSONArray()
                 var priority = false
+                var unreadCount = 0
                 db.rawQuery(
                     "SELECT id, package_name, app_name, title, message, sub_text, category, post_time_ms, action, " +
-                        "reason, rule_name, time_window, window_id, conversation_key, delivery, history_only FROM notification_events " +
+                        "reason, rule_name, time_window, window_id, conversation_key, delivery, history_only, digest_revision, digest_read FROM notification_events " +
                         "WHERE window_id = ? AND is_group_summary = 0 ORDER BY post_time_ms DESC, id DESC",
                     arrayOf(windowId.toString())
                 ).use { ec ->
                     while (ec.moveToNext()) {
-                        events.put(eventJson(ec))
+                        events.put(eventJson(ec).apply {
+                            put("digestRevision", ec.getLong(16))
+                            put("digestRead", ec.getInt(17) != 0)
+                        })
+                        if (ec.getInt(17) == 0) unreadCount++
                         if (isPriority(ec.getString(6) ?: "", ec.getString(13) ?: "")) priority = true
                     }
                 }
@@ -1053,7 +1140,8 @@ class NotiflowDatabase internal constructor(context: Context, databaseName: Stri
                     c.getString(3)?.takeIf { it.isNotBlank() }?.let { put("ruleName", it) }
                     put("startMs", c.getLong(4))
                     put("endMs", c.getLong(5))
-                    put("reviewed", c.getInt(6) == 1)
+                    put("reviewed", unreadCount == 0)
+                    put("unreadCount", unreadCount)
                     put("isPriority", priority)
                     put("count", events.length())
                     put("events", events)
@@ -1073,7 +1161,31 @@ class NotiflowDatabase internal constructor(context: Context, databaseName: Stri
         try {
             for (id in ids) {
                 db.update("rule_windows", values, "id = ? AND end_ms <= ?", arrayOf(id.toString(), nowMs.toString()))
+                db.execSQL("UPDATE notification_events SET digest_read = 1 WHERE window_id = ? AND window_id IN (SELECT id FROM rule_windows WHERE end_ms <= ?)", arrayOf(id, nowMs))
             }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    data class DigestEventVersion(val id: Long, val revision: Long)
+
+    @Synchronized
+    fun markDigestEventsReviewed(windowId: Long, events: List<DigestEventVersion>) {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            for (event in events) {
+                db.execSQL(
+                    "UPDATE notification_events SET digest_read = 1 WHERE id = ? AND window_id = ? AND digest_revision = ?",
+                    arrayOf(event.id, windowId, event.revision)
+                )
+            }
+            db.execSQL(
+                "UPDATE rule_windows SET reviewed = CASE WHEN EXISTS (SELECT 1 FROM notification_events e WHERE e.window_id = ? AND e.is_group_summary = 0 AND e.digest_read = 0) THEN 0 ELSE 1 END WHERE id = ?",
+                arrayOf(windowId, windowId)
+            )
             db.setTransactionSuccessful()
         } finally {
             db.endTransaction()
@@ -1093,7 +1205,7 @@ class NotiflowDatabase internal constructor(context: Context, databaseName: Stri
 
     data class OpenWindow(val id: Long, val packageName: String, val startMs: Long, val endMs: Long)
 
-    data class DueWindow(val id: Long, val packageName: String, val appName: String, val endMs: Long, val count: Int)
+    data class DueWindow(val id: Long, val packageName: String, val appName: String, val endMs: Long, val count: Int, val events: List<DigestEventVersion>)
 
     data class WeeklyInsightsSummary(
         val enabled: Boolean,
@@ -1166,7 +1278,7 @@ class NotiflowDatabase internal constructor(context: Context, databaseName: Stri
             db.update(
                 "notification_events",
                 ContentValues().apply { put("delivery", delivery) },
-                "notification_key = ? AND window_id = ? AND delivery = ?",
+                "notification_key = ? AND (window_id = ? OR window_id IS NULL) AND delivery = ?",
                 arrayOf(key, held.windowId.toString(), DELIVERY_SNOOZED)
             )
         }
@@ -1177,7 +1289,7 @@ class NotiflowDatabase internal constructor(context: Context, databaseName: Stri
     fun getOpenWindows(nowMs: Long): List<OpenWindow> {
         val result = mutableListOf<OpenWindow>()
         readableDatabase.rawQuery(
-            "SELECT id, package_name, start_ms, end_ms FROM rule_windows WHERE end_ms + 60000 > ? AND digest_posted = 0",
+            "SELECT id, package_name, start_ms, end_ms FROM rule_windows WHERE end_ms + 60000 > CAST(? AS INTEGER) AND digest_posted = 0",
             arrayOf(nowMs.toString())
         ).use { c ->
             while (c.moveToNext()) result.add(OpenWindow(c.getLong(0), c.getString(1), c.getLong(2), c.getLong(3)))
@@ -1196,8 +1308,8 @@ class NotiflowDatabase internal constructor(context: Context, databaseName: Stri
     }
 
     private val pendingDigestFilter =
-        "w.digest_posted = 0 AND w.reviewed = 0 AND EXISTS (SELECT 1 FROM notification_events e " +
-            "WHERE e.window_id = w.id AND e.is_group_summary = 0)"
+        "w.digest_posted = 0 AND EXISTS (SELECT 1 FROM notification_events e " +
+            "WHERE e.window_id = w.id AND e.is_group_summary = 0 AND e.digest_read = 0)"
 
     /** Earliest time a not-yet-notified window with silenced items ends, or null. */
     @Synchronized
@@ -1211,14 +1323,14 @@ class NotiflowDatabase internal constructor(context: Context, databaseName: Stri
     @Synchronized
     fun nextPendingDueAfter(nowMs: Long): Long? =
         readableDatabase.rawQuery(
-            "SELECT MIN(w.end_ms) + 60000 FROM rule_windows w WHERE w.end_ms + 60000 > ? AND $pendingDigestFilter",
+            "SELECT MIN(w.end_ms) + 60000 FROM rule_windows w WHERE w.end_ms + 60000 > CAST(? AS INTEGER) AND $pendingDigestFilter",
             arrayOf(nowMs.toString())
         ).use { c -> if (c.moveToFirst() && !c.isNull(0)) c.getLong(0) else null }
 
     /** Ended windows with silenced items that have not been notified yet. */
     @Synchronized
     fun getDueDigestWindows(nowMs: Long): List<DueWindow> = queryDigestWindows(
-        "w.end_ms + 60000 <= ? AND $pendingDigestFilter",
+        "w.end_ms + 60000 <= CAST(? AS INTEGER) AND $pendingDigestFilter",
         arrayOf(nowMs.toString())
     )
 
@@ -1226,7 +1338,7 @@ class NotiflowDatabase internal constructor(context: Context, databaseName: Stri
     @Synchronized
     fun getUnreviewedEndedWindowsInRange(startMs: Long, endMs: Long, nowMs: Long): List<DueWindow> =
         queryDigestWindows(
-            "w.end_ms + 60000 <= ? AND w.end_ms + 60000 > ? AND w.end_ms + 60000 <= ? AND $pendingDigestFilter",
+            "w.end_ms + 60000 <= CAST(? AS INTEGER) AND w.end_ms + 60000 > CAST(? AS INTEGER) AND w.end_ms + 60000 <= CAST(? AS INTEGER) AND $pendingDigestFilter",
             arrayOf(nowMs.toString(), startMs.toString(), endMs.toString())
         )
 
@@ -1273,7 +1385,7 @@ class NotiflowDatabase internal constructor(context: Context, databaseName: Stri
     /** Windows shown in the Notiflow notification that the user has not reviewed yet. */
     @Synchronized
     fun getShownUnreviewedWindows(): List<DueWindow> = queryDigestWindows(
-        "w.digest_posted = $DIGEST_SHOWN AND w.reviewed = 0",
+        "w.digest_posted = $DIGEST_SHOWN AND EXISTS (SELECT 1 FROM notification_events e WHERE e.window_id = w.id AND e.is_group_summary = 0 AND e.digest_read = 0)",
         emptyArray()
     )
 
@@ -1281,14 +1393,20 @@ class NotiflowDatabase internal constructor(context: Context, databaseName: Stri
         val result = mutableListOf<DueWindow>()
         readableDatabase.rawQuery(
             "SELECT w.id, w.package_name, w.app_name, w.end_ms, (SELECT COUNT(*) FROM notification_events e " +
-                "WHERE e.window_id = w.id AND e.is_group_summary = 0) AS cnt FROM rule_windows w WHERE $where " +
+                "WHERE e.window_id = w.id AND e.is_group_summary = 0 AND e.digest_read = 0) AS cnt FROM rule_windows w WHERE $where " +
                 "ORDER BY w.end_ms",
             args
         ).use { c ->
             while (c.moveToNext()) {
                 val count = c.getInt(4)
                 if (count > 0) {
-                    result.add(DueWindow(c.getLong(0), c.getString(1), c.getString(2) ?: "", c.getLong(3), count))
+                    val id = c.getLong(0)
+                    val events = mutableListOf<DigestEventVersion>()
+                    readableDatabase.rawQuery(
+                        "SELECT id, digest_revision FROM notification_events WHERE window_id = ? AND is_group_summary = 0 AND digest_read = 0",
+                        arrayOf(id.toString())
+                    ).use { ec -> while (ec.moveToNext()) events.add(DigestEventVersion(ec.getLong(0), ec.getLong(1))) }
+                    result.add(DueWindow(id, c.getString(1), c.getString(2) ?: "", c.getLong(3), count, events))
                 }
             }
         }

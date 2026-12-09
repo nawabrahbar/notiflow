@@ -37,7 +37,15 @@ List<Map<String, dynamic>> groupActivityEvents(
         previous != null &&
         (_timestampMs(previous) - _timestampMs(event)).abs() <=
             maxGap.inMilliseconds;
-    if (current != null && key == currentKey && withinGap) {
+    final hidden =
+        event['notifTitle'] == 'Sensitive content hidden' &&
+        event['notifMessage'] == 'Sensitive content hidden' &&
+        event['subText'] == 'Sensitive content hidden';
+    if (current != null &&
+        key == currentKey &&
+        withinGap &&
+        !hidden &&
+        current.last['notifTitle'] != 'Sensitive content hidden') {
       current.add(event);
     } else {
       close(current);

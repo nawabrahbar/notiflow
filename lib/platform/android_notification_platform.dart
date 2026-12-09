@@ -19,6 +19,9 @@ class AndroidNotificationPlatform implements NotificationPlatformInterface {
   static Future<void> openPlayStore() =>
       _channel.invokeMethod<void>('openPlayStore');
 
+  static Future<void> openSocialProfile(String profile) =>
+      _channel.invokeMethod<void>('openSocialProfile', {'profile': profile});
+
   @override
   Future<Map<String, dynamic>> readBackupSnapshot({
     required Set<String> categories,
@@ -498,8 +501,8 @@ class AndroidNotificationPlatform implements NotificationPlatformInterface {
     }
   }
 
-  /// Fetches ended Catch-Up Digest windows (newest first) from the native store.
-  static Future<List<DigestWindow>> fetchDigest() async {
+  /// Fetches active and ended Catch-Up Digest windows from the native store.
+  static Future<List<DigestWindow>> fetchDigest({bool throwOnError = false}) async {
     try {
       final String? raw = await _channel.invokeMethod<String>('getDigest');
       if (raw == null || raw.isEmpty) return [];
@@ -509,21 +512,23 @@ class AndroidNotificationPlatform implements NotificationPlatformInterface {
             (e) => DigestWindow.fromJson(Map<String, dynamic>.from(e as Map)),
           )
           .toList();
-    } on Exception {
+    } on Exception catch (error) {
+      if (throwOnError) rethrow;
+      debugPrint('Could not load Digest: $error');
       return [];
     }
   }
 
-  /// Marks the given digest windows as reviewed.
-  static Future<void> markDigestReviewed(List<int> windowIds) async {
-    if (windowIds.isEmpty) return;
-    try {
-      await _channel.invokeMethod<void>('markDigestReviewed', {
-        'ids': windowIds,
-      });
-    } on Exception {
-      // No-op when running in tests or non-Android platform
-    }
+  /// Marks only the displayed versions of the events as reviewed.
+  static Future<void> markDigestReviewed(DigestWindow window) async {
+    final events = window.events.map((event) => {
+      'id': int.parse(event['id'].toString()),
+      'revision': (event['digestRevision'] as num).toInt(),
+    }).toList();
+    await _channel.invokeMethod<void>('markDigestReviewed', {
+      'windowId': window.id,
+      'events': events,
+    });
   }
 
   /// Deletes single activity log entries (and their digest copies).

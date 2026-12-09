@@ -81,6 +81,7 @@ class _WhatsNewSheetState extends State<_WhatsNewSheet> {
         : AppTheme.lightOnSurfaceVariant;
     final accent = dark ? AppTheme.darkPrimary : AppTheme.lightPrimary;
     final version = widget.version;
+    final current166 = version == '1.6.6';
     final current165 = version == '1.6.5';
     final current164 = version == '1.6.4';
     final current163 = version == '1.6.3';
@@ -133,7 +134,34 @@ class _WhatsNewSheetState extends State<_WhatsNewSheet> {
                   ),
                 ),
                 const SizedBox(height: 16),
-                if (current165) ...[
+                if (current166) ...[
+                  _item(
+                    context,
+                    Icons.privacy_tip_outlined,
+                    'Sensitive content protection',
+                    'Detected codes, passwords, and financial details are hidden in newly recorded notifications. Detection is not guaranteed; existing records and imported backups stay unchanged.',
+                  ),
+                  _item(
+                    context,
+                    Icons.mark_email_read_outlined,
+                    'Digest that keeps up',
+                    'Review notifications during active rules. Catch-up counts only unread notifications, and new arrivals become unread again.',
+                    action: 'Open Digest',
+                    destination: WhatsNewDestination.digest,
+                  ),
+                  _item(
+                    context,
+                    Icons.delete_sweep_outlined,
+                    'Clear active Digest entries',
+                    'Clear Digest from active and ended rules while keeping Activity history, Insights, and held notifications.',
+                  ),
+                  _item(
+                    context,
+                    Icons.favorite_border_rounded,
+                    'Follow Notiflow',
+                    'Find Instagram and Threads links at the bottom of Settings.',
+                  ),
+                ] else if (current165) ...[
                   _item(
                     context,
                     Icons.notifications_active_outlined,

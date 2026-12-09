@@ -29,6 +29,11 @@ rules and data. Insights are exportable only when explicitly selected; source
 coverage is not applied on restore because the database tracks only
 destination-wide collection coverage.
 
+Sensitive-content detection applies to newly recorded notifications, not
+restored Activity. Older records and backups may contain sensitive text;
+imports retain that text, and future exports include the stored content.
+See [Privacy](privacy.md) for detection limits.
+
 ## Entry points and interaction
 
 These are functional requirements; exact visual styling and wording are
@@ -84,6 +89,9 @@ either sheet cancels the import without changing data. Sections without an
 effective selection say "None selected" without suggesting a merge or replace. Empty represented ranges do not clear local data. Do not
 assume that selecting Digest exports only a detached copy of data: its
 underlying event and relationship are required for an accurate restore.
+Digest exports retain each included event's read state. Older backups without
+that field use the window's reviewed state. Digest export continues to include
+ended windows only; an active window is not included until its release minute.
 
 App selections, review lists, replacement ranges, and completion sections show
 the app icon beside its display name. Icons come from the current device; when

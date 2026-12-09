@@ -71,6 +71,8 @@ class DashboardScreenState extends State<DashboardScreen>
   late bool _showRestorationBanner;
   final Set<String> _selectedAppIds = <String>{};
   int _unreviewedDigestCount = 0;
+  bool _digestUnavailable = false;
+  int _digestLoadVersion = 0;
   int? _silencedCount;
   int? _allowedCount;
   bool _activityCountsUnavailable = false;
@@ -279,12 +281,21 @@ class DashboardScreenState extends State<DashboardScreen>
   }
 
   Future<void> _loadDigestSummary() async {
-    final windows = await AndroidNotificationPlatform.fetchDigest();
-    if (!mounted) return;
-    final count = windows
-        .where((w) => !w.reviewed)
-        .fold<int>(0, (sum, w) => sum + w.count);
-    setState(() => _unreviewedDigestCount = count);
+    final version = ++_digestLoadVersion;
+    try {
+      final windows = await AndroidNotificationPlatform.fetchDigest(throwOnError: true);
+      if (!mounted || version != _digestLoadVersion) return;
+      final count = windows.fold<int>(0, (sum, w) => sum + w.unreadCount);
+      setState(() {
+        _digestUnavailable = false;
+        _unreviewedDigestCount = count;
+      });
+    } on Exception catch (error) {
+      debugPrint('Could not load Digest summary: $error');
+      if (mounted && version == _digestLoadVersion) {
+        setState(() => _digestUnavailable = true);
+      }
+    }
   }
 
   Widget _buildDigestOverviewCard({
@@ -340,7 +351,9 @@ class DashboardScreenState extends State<DashboardScreen>
                       shape: BoxShape.circle,
                     ),
                     child: Icon(
-                      hasNew
+                      _digestUnavailable
+                          ? Icons.error_outline
+                          : hasNew
                           ? Icons.mark_email_unread_outlined
                           : Icons.done_all_rounded,
                       size: 20,
@@ -353,7 +366,9 @@ class DashboardScreenState extends State<DashboardScreen>
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          hasNew
+                          _digestUnavailable
+                              ? 'Digest unavailable'
+                              : hasNew
                               ? '$count silenced ${count == 1 ? 'notification' : 'notifications'}'
                               : 'All caught up',
                           style: GoogleFonts.plusJakartaSans(
@@ -364,7 +379,11 @@ class DashboardScreenState extends State<DashboardScreen>
                         ),
                         const SizedBox(height: 2),
                         Text(
-                          hasNew ? 'Review now' : 'When a rule ends, what it silenced is grouped here by app.',
+                          _digestUnavailable
+                              ? 'Open Digest to try again.'
+                              : hasNew
+                                  ? 'Review now'
+                                  : 'Notifications silenced by rules are grouped here by app.',
                           style: GoogleFonts.plusJakartaSans(
                             fontSize: 13,
                             fontWeight: hasNew

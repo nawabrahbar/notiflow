@@ -1,6 +1,6 @@
 # Settings Layout and Navigation
 
-**Status:** Implemented and widget-tested (analysis reports 0 errors and 0 warnings; `flutter analyze --no-fatal-infos` passes with 21 informational lints; full `flutter test --reporter expanded` passes **318/318** with mocked `com.notificationhandler/bridge` calls; physical-device and TalkBack checks remain pending).
+**Status:** Implemented and widget-tested with mocked `com.notificationhandler/bridge` calls. Final verification results and remaining device checks are recorded in [Testing](testing.md). TalkBack checks remain pending.
 
 **Documentation protocol:** [documentation-protocol.md](documentation-protocol.md).
 
@@ -29,6 +29,8 @@ The Settings tab previously rendered all sections (Focus Shield, Saved Rules, Ru
   `savedRules`, `notifications`, `backupAndData`, `privacy`, `about`.
 - **`initialCategory` parameter:** `SettingsScreen` accepts `SettingsCategory initialCategory = SettingsCategory.savedRules`, initializing `_selectedCategory` in `_SettingsScreenState` for wide-tablet initial selection.
 - **Focus Shield pinned on the root/master surface:** Notification Access status (`Focus Shield Active` / `Focus Shield Paused`) and `Manage Notification Access` remain visible immediately upon opening Settings rather than buried inside a category.
+- **Social links at the root/master bottom:** A centered, single-line row of Instagram and Threads brand icons appears after the category selector on phones, portrait tablets, and the wide-tablet master pane, with **Follow for updates!** centered below. Each icon sits in a 36 dp tile with a 48 dp touch target. The icons have accessible names/tooltips and open their corresponding allowlisted profiles through the Android bridge; a launch failure is reported with a warning toast. No profile URLs are shown, and the icons do not appear on category sub-pages.
+- **Privacy audit:** The audit sheet explains that new recorded content is checked locally, detection cannot catch everything, and existing Activity and imported backups are not changed.
 - **Attention dot without duplicate badge text:** When `POST_NOTIFICATIONS` permission is missing and either summary notification toggle is active (`_digestSettings != null && !_digestSettings!.permissionGranted && (_digestSettings!.enabled || (_digestSettings!.weeklyInsightsEnabled && (_insightsEnabled ?? true)))`), the **Notifications & Behavior** category row shows an `8×8` circular error-colored dot (`p.error`). The **Daily Catch-up Summary** and **Sunday Insights Summary** rows show only `NEEDS PERMISSION` when permission is missing; neither shows an `ALLOWED` badge. The conditional `settings-digest-allow` action appears only where permission is needed.
 - **Version entry placement:**
   - The `< 900 dp` Root Hub contains the Focus Shield card and category rows, with no version/update footer.
@@ -51,6 +53,7 @@ Top-to-bottom `ListView` inside `HeaderScrollTransition` (padding `20, 12, 20, 3
    - Phone (`< 600 dp`): compact card with shield status icon, `Focus Shield Active` / `Focus Shield Paused`, `ACTIVE` / `NEEDS ACCESS` pill, explanatory text, and `Manage Notification Access` (`settings-manage-access`).
    - Portrait tablet (`600–899 dp`): labeled `ENGINE & BACKGROUND SERVICES`, full-width card with `System IPC connection nominal` / `offline` indicator and `Manage Notification Access` (`settings-manage-access`).
 3. Grouped Category Card (`_cardDecoration(p)`, `clipBehavior: Clip.antiAlias`) containing the 5 category rows separated by `16 dp` inset horizontal dividers.
+4. Centered Instagram and Threads brand buttons on one line, with **Follow for updates!** below. Their accessible labels identify the platform; tapping opens the profile.
 ### Layout 2: Pushed Category Sub-Page (`_SettingsCategoryPage`, `< 900 dp`)
 Pushed via `Navigator.of(ctx).push(MaterialPageRoute<void>(...))` when tapping any category row on `< 900 dp`:
 - Borderless `60 dp` app bar (plus status-bar top padding) matching the screen background:
@@ -65,6 +68,7 @@ Horizontal `Row` with two independent scrolling panes separated by a `1 dp` vert
   1. Conditional `AppUpdateNotice(controller: _updates)` (when `widget.updateController == null`).
   2. Compact Focus Shield (`_buildEngineSection(p, compact: true)`): `ENGINE & BACKGROUND SERVICES` label, status icon + title + pill, explanatory body, and full-width `Manage Notification Access` (`settings-manage-access`) button stacked to fit `340 dp` without overflow.
   3. Grouped 5-category card (`isSplit: true`). The active category (`_selectedCategory`) is highlighted with `p.secContainer.withValues(alpha: p.isDark ? 0.45 : 0.7)` and matching accent icon/chevron colors.
+  4. Centered Instagram and Threads brand buttons on one line, with **Follow for updates!** below, after the category selector.
 - **Right Detail Pane (`Expanded`, `ListView` keyed `ValueKey('settings-detail-${_selectedCategory.name}')`, padding `28, 16, 32, 40`):**
   - Category title (`GoogleFonts.newsreader`, `26`, `FontWeight.w600`) and subtitle, followed by that category's sections.
 
@@ -116,7 +120,8 @@ Horizontal `Row` with two independent scrolling panes separated by a `1 dp` vert
 
 - **Local state reactivity (`_SettingsStateNotifier`):** `_SettingsScreenState` notifies `_SettingsCategoryPage`'s `ListenableBuilder` (`Listenable.merge([widget.repository, _updates, _stateNotifier])`) whenever `_mutateState` runs—covering Notification Access status, `_digestSettings`, `_insightsEnabled`/`_insightsBusy`/`_insightsLoadFailed`, `_installedVersion`/`_versionError`, `_isResetting`, `_selectedCategory`, and `_updates` notifications.
 - **Active context anchoring:** All dialogs, bottom sheets, toasts, license pages, and navigations launched from inside `_SettingsCategoryPage` receive the sub-page's active `BuildContext ctx` rather than the underlying hub's `BuildContext`, preventing orphaned sheets or wrong-route pops.
-- **Version source:** Uses `AndroidNotificationPlatform.fetchAppVersion()`, showing `'Loading version...'` while pending or `'Version unavailable'` on failure rather than a hardcoded string.
+- **Version source:** `pubspec.yaml` is the single app-version source. Flutter passes its version and build number to Android's package metadata; app pages use `AndroidNotificationPlatform.fetchAppVersion()` to read the installed value, showing `'Loading version...'` while pending or `'Version unavailable'` on failure rather than a hardcoded string. Explicit version labels in release-note matching, historical test fixtures, and Markdown describe releases; they do not set the app version.
+- **1.6.6 release (build 16):** What's new describes sensitive-content protection for newly recorded notifications, active-window Digest read state and unread counts, clearing active and ended Digest entries without deleting Activity history, and the Settings social links. Sensitive-content detection remains heuristic; existing records and imported backups are unchanged. The sheet follows the existing show-once-per-version preference and Reset All behavior; unknown versions retain the unavailable-notes fallback.
 - **Privacy and Reset All:** Catch-up Digest and Weekly Insights notification preferences (`digest_notifications_enabled`, `digest_morning_minutes`, `digest_evening_minutes`, `last_posted_digest_slot_id`, `weekly_insights_notifications_enabled`, `last_posted_insights_week_id`) are stored natively in `notiflow_digest` `SharedPreferences` and cleared by Reset All (alongside active notifications and scheduled alarms) as governed by [reset-all-protocol.md](reset-all-protocol.md).
 
 ---

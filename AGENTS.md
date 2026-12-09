@@ -21,5 +21,46 @@ When changing app code, UI, or behavior, update affected tests and run the
 verification gates described in [`docs/test-protocol.md`](docs/test-protocol.md)
 before finishing or preparing a commit.
 
+## Coordinator and nested-session workflow
+
+The main session is the user's primary point of contact. It analyzes requests,
+plans and distributes implementation work, reuses suitable available nested
+sessions or creates them when needed, and monitors their progress. Assign clear
+ownership of shared files and serialize builds and device operations to avoid
+conflicting edits or artifacts. The coordinator must independently review
+delegated changes and coordinate verification before reporting work complete.
+
+Plan permission-sensitive steps as coordinator-owned work wherever possible.
+Before attempting an action they anticipate requires approval, nested sessions
+should send the coordinator the exact proposed action, its reason, and any
+prerequisites. The coordinator requests the user's permission in the main
+session through the applicable permission mechanism, executes only if allowed,
+and returns the actual outcome, not merely an "approved" message.
+
+While awaiting a result, nested sessions should continue independent work when
+possible and otherwise remain waiting on that prerequisite. Track the assignment
+as waiting or blocked, not complete. Resume the same session with its retained
+context when the prerequisite is resolved; an idle session or ended turn does
+not mean the assignment is finished.
+
+These conventions do not transfer permissions or override runtime gates. If a
+nested session unexpectedly encounters a permission gate or denial, do not
+repeat the protected action in another session or change permission settings to
+bypass it. Follow the runtime's approval instructions in the requesting session.
+The app may end an unattended turn when approval is unavailable; the coordinator
+cannot guarantee a continuously paused turn or an approval popup.
+
+When asked to write a commit message or command, remind the user to consider
+whether the app version should be updated. Do not change the version unless
+the user requests it.
+
+Never uninstall Notiflow from a device, including during installation or
+updates. If an install would require uninstalling, stop and inform the user.
+Before installing, verify that the exact APK contains the current requested
+changes; build a fresh APK when needed. Never install an old or unverified build.
+After app changes, install the verified current build on the connected phone
+and launch it, without uninstalling. If an in-place update fails, stop and
+inform the user.
+
 Use app display names, never package identifiers, in user-facing app lists,
 summaries, and dialogs.

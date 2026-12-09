@@ -18,6 +18,7 @@ the current navigation and metric UI are described in
 
 ### Features and user flows
 
+- [Planning backlog](docs/backlog.md)
 - [Dashboard and Activity UI](docs/dashboard-activity-ui.md)
 - [Settings layout](docs/settings-layout.md)
 - [Catch-Up Digest](docs/catch-up-digest.md)
@@ -255,7 +256,7 @@ flowchart TD
 ### Page 6: Dashboard / Rules Screen (`DashboardScreen`)
 
 * **Purpose**: One screen with two views. `DashboardView.home` (Dashboard tab) shows greetings, triage metrics, quick temporary override pills and the Catch-Up Digest card; `DashboardView.rules` (Rules tab) shows the managed applications.
-* **Catch-Up Digest card** (Dashboard): *"N silenced notifications — Review now"* counting unique notifications in unreviewed ended windows, or *"All caught up"*. Tapping opens Activity → Digest.
+* **Catch-Up Digest card** (Dashboard): *"N silenced notifications — Review now"* counts unseen notifications in active and ended rule windows, or shows *"All caught up"*. Opening a Digest window marks its displayed notifications read; later arrivals or updates are unread.
 * **Visual & Functional Elements**:
   * **Dynamic Time-Based Greeting**:
     - Evaluates the device's clock to render contextual greetings paired with matching vector icons:
@@ -310,6 +311,7 @@ flowchart TD
     - **Add rules** opens the existing schedule editor and promotes the app only when saved; cancellation leaves recording unchanged.
     - **Delete recorded history** requires confirmation, keeps recording on, and deletes only that package's History-source notifications from Activity and Digest.
     - Explanation: *"Save this app's notification history without setting up rules. Quick Mute still applies."* Details: [`docs/history-only.md`](docs/history-only.md).
+    - Newly recorded Activity is checked locally for likely sensitive content and hidden when detected. Detection is imperfect; older records and imported backups are not changed. See [`docs/privacy.md`](docs/privacy.md).
 
 ---
 
@@ -379,10 +381,10 @@ flowchart TD
 
 ### Page 11: Settings Screen (`SettingsScreen`)
 
-* **Purpose**: Categorized central controls for Notification Access (Focus Shield), Saved Rules, notification & triage behavior, selective `.notiflow` backups, Dormant Vault, on-device privacy & audit, What's new, Rate Notiflow, updates, licenses, and Reset All. Full layout and responsive spec: [`docs/settings-layout.md`](docs/settings-layout.md).
+* **Purpose**: Categorized central controls for Notification Access (Focus Shield), Saved Rules, notification & triage behavior, selective `.notiflow` backups, Dormant Vault, on-device privacy & audit, What's new, Rate Notiflow, updates, licenses, Reset All, and icon-only links to Notiflow's Instagram and Threads profiles. Full layout and responsive spec: [`docs/settings-layout.md`](docs/settings-layout.md).
 * **Responsive Navigation**:
-  * **Phone & Portrait Tablet (`< 900 dp`) — Root Hub → Sub-Pages**: Shows the conditional `AppUpdateNotice`, the **Focus Shield** status card (`Manage Notification Access`), a grouped card of five categories (each pushing a sub-page with a borderless header, Back button, category title, and `StitchThemeSwitch`), and the tappable **Notiflow** version footer (`100% On-Device · Zero Telemetry · Offline Engine`).
-  * **Wide Tablet (`>= 900 dp`) — Master-Detail Split View**: `340 dp` left master pane with `AppUpdateNotice`, a compact **Focus Shield** card (`ENGINE & BACKGROUND SERVICES`), and the five-category selector; `Expanded` right detail pane displaying the selected category's sections.
+  * **Phone & Portrait Tablet (`< 900 dp`) — Root Hub → Sub-Pages**: Shows the conditional `AppUpdateNotice`, the **Focus Shield** status card (`Manage Notification Access`), a grouped card of five categories (each pushing a sub-page with a borderless header, Back button, category title, and `StitchThemeSwitch`), the Instagram and Threads icons with **Follow for updates!** at the bottom of the root hub, and the tappable **Notiflow** version footer (`100% On-Device · Zero Telemetry · Offline Engine`) on the About sub-page.
+  * **Wide Tablet (`>= 900 dp`) — Master-Detail Split View**: `340 dp` left master pane with `AppUpdateNotice`, a compact **Focus Shield** card (`ENGINE & BACKGROUND SERVICES`), the five-category selector, and the icon-only social links at the bottom; `Expanded` right detail pane displaying the selected category's sections.
 * **Five Settings Categories**:
   1. **Saved Rules**: Fixed *Focus Hours* default rule (`DEFAULT`), custom saved rule templates (Edit / Delete), and **Add rule**.
   2. **Notifications & Behavior** (shows a live summary subtitle and an error-colored attention dot when either summary notification toggle is active without `POST_NOTIFICATIONS` permission):

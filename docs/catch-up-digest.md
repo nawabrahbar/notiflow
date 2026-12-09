@@ -18,9 +18,10 @@ When Notiflow silences an app during a rule window, the user has to open the Act
 
 **Decided & Current Implementation**
 
-- **Rule-end snooze-and-release is unchanged:** A digest record in SQLite (`rule_windows`) is still tied to a **rule window**, not a global focus session. When a finite rule window or temporary pause ends, Android still releases the snoozed original notifications automatically (`end_ms + 60_000L`) and `Activity → Digest` + Dashboard's *"Review now"* card continue to group by ended `rule_windows`.
+- **Rule-end snooze-and-release is unchanged:** A digest record in SQLite (`rule_windows`) is tied to a **rule window**, not a global focus session. Activity → Digest and Dashboard include active and ended windows. Android still releases snoozed originals automatically at `end_ms + 60_000L`.
 - **Twice-daily Notiflow summary (supersedes per-rule-end notification):** Notiflow's own Catch-up Digest notification no longer fires on every rule end. Instead, **Daily Catch-up Summary** fires twice a day at customizable **Morning** (default `7:00 AM` / `420` minutes) and **Evening** (default `7:00 PM` / `1140` minutes) times (`>= 60` minutes apart in circular 24-hour distance, formatted in 12h or 24h per **24-Hour Time Format**).
-- **Elapsed-period scoping:** Each scheduled summary checks unreviewed, unnotified ended windows (`end_ms + 60_000 <= now`, `digest_posted = 0`, `reviewed = 0`, non-summary event count > 0) whose release time fell in the elapsed period `(windowStartMs, windowEndMs]` since the previous slot boundary (supporting both `morning < evening` and `morning > evening` across midnight).
+- **Elapsed-period scoping:** Each scheduled summary checks unnotified ended windows with unread non-summary events whose release time fell in `(windowStartMs, windowEndMs]`. Its count includes only unread events.
+- **Numeric release boundaries:** Release-time queries cast timestamp parameters to integers because SQLite arithmetic expressions do not inherit column affinity and Android `rawQuery` binds string arguments. A window is open before its release millisecond and due exactly at release; summary ranges exclude their start and include their end. Verify these boundaries with Android instrumentation, not compilation alone.
 - **Silent when caught up:** If 0 unreviewed ended windows exist in that elapsed period, Notiflow stays completely silent (no empty notification is ever posted).
 
 ### Edge cases (all **Decided** / implemented)
@@ -73,7 +74,7 @@ When Notiflow silences an app during a rule window, the user has to open the Act
   - Several apps body: `<total> silenced · <App1> <N1> · <App2> <N2>` (sorted by count descending, then display name)
 - Content after unlock: **app display names and counts only** (no sender names or message text).
 - Lock screen (`VISIBILITY_PRIVATE` public version): `Quiet summary · <total> silenced`.
-- Tapping opens Notiflow on **Activity → Digest** (`ACTION_OPEN_DIGEST`) and marks those windows reviewed; dismissing (`ACTION_DIGEST_DISMISSED`) marks them reviewed. Reviewing or deleting them in the app triggers `DigestNotifier.onReviewed`, cancelling notification `7001` if no shown-unreviewed windows remain.
+- Tapping opens **Activity → Digest**; tapping or dismissing the summary marks only the event versions included in that summary reviewed. New arrivals or updates after it was prepared remain unread. Reviewing or deleting in the app cancels notification `7001` if no shown-unreviewed events remain.
 
 ### 3.3 Notification permission
 
@@ -128,7 +129,10 @@ When Notiflow silences an app during a rule window, the user has to open the Act
 ### Reviewed state (Decided)
 
 - Opening the digest or dismissing the Notiflow notification marks those items as reviewed.
-- Only windows that have ended can be marked reviewed. Opening a window while its rule is still running leaves it unreviewed, so the end-of-rule notification still covers everything silenced in it.
+- Opening an active or ended window marks the displayed event versions read after the database confirms the write. A subsequent arrival or update is unread, including when it races the review. Failures leave the indicator visible and show a retry message.
+- An identical repost with the same notification and conversation identity within the existing rapid-duplicate interval does not make a reviewed event unread; an identical later event, changed identity or changed displayed content does. An indistinguishable new alert inside that interval may still be treated as a repost. For redacted sensitive content, comparison uses a short-lived in-memory fingerprint; if it is unavailable after expiry or restart, the repost is conservatively treated as an update.
+- Database upgrades migrate existing window review state to its events, preserving reviewed and unread windows.
+- Digest-only Clear Log removes entries from active and ended windows without deleting their Activity records, Insights counts, or held notifications. Later notifications can appear in an active window again.
 - The Dashboard "review now" card counts only unreviewed items.
 - The next digest includes only new items.
 
@@ -215,7 +219,7 @@ Work is split into two phases. Phase 1 is in-app only and needs no new permissio
 
 ### Phase 1 — Storage, Dashboard tab and in-app Digest
 
-**Goal:** the user can see what each finished rule window silenced, grouped by app, from a new Dashboard tab and an Activity Digest view. Notification behaviour on the phone is unchanged (still cancelled during rules, exactly as today).
+**Goal:** the user can see what each active or ended rule window silenced, grouped by app, from the Dashboard and Activity Digest view. Notification behaviour on the phone is unchanged.
 
 **Status:** 1.1–1.5 implemented; automated checks and migration verified on the connected phone. A real notification through an ending rule still needs an end-to-end device check. Notes on how it was built:
 - The database is written natively in Kotlin (`NotiflowDatabase.kt`, `SQLiteOpenHelper`) because the listener service records events while Flutter is not running; Flutter reads it over the method channel.
@@ -248,10 +252,10 @@ Work is split into two phases. Phase 1 is in-app only and needs no new permissio
 
 - Read the Activity list from the database instead of `SharedPreferences` (no 150-event cap; 30 days of history).
 - Add a **Digest** filter next to **All** and **Silenced**:
-  - one card per ended window: app icon, app name, window time range (date + time in the existing format), unique notification count;
+  - one card per active or ended window: app icon, app name, window time range (date + time in the existing format), unique notification count;
   - expanding a card shows its notifications (bold title, regular text, same sizes as today's records);
   - messaging/conversation apps listed before promotional/other apps;
-  - unreviewed windows visually marked; opening a card marks it reviewed once its rule has ended;
+  - windows with unread events visually marked; opening a card marks its displayed events read;
   - tapping a notification opens the source app's home screen.
 - Empty state when there is nothing to catch up on.
 
@@ -318,7 +322,7 @@ Work is split into two phases. Phase 1 is in-app only and needs no new permissio
 - Lock screen shows total only (`Quiet summary · <total> silenced`).
 - App display names and counts only — no sender names or message text.
 - Never posted for an empty slot; posted even for a single silenced notification.
-- Tapping opens Notiflow on Activity → Digest; tapping or dismissing marks those windows reviewed.
+- Tapping opens Notiflow on Activity → Digest; tapping or dismissing marks the included event versions reviewed.
 - Respects the **Daily Catch-up Summary** Settings toggle.
 
 #### 2.4 Scheduling and restarts (updated)
@@ -355,10 +359,10 @@ Scenarios seen while testing on the phone, what happened, and the outcome.
 | 1 | Rule ends normally (e.g. WhatsApp rule ending 22:49) | Held originals came back about 1 minute after the end (`delivery = released`) | Works as designed |
 | 2 | Timing of the Notiflow notification | Rule ending 22:57 → notification at 22:58:15 (end + 1 minute release + 15 s settle) | Works as designed |
 | 3 | Message arrives during the rule's last minute (23:00:34 for a rule ending 23:00) | Still silenced, because rules work in whole minutes; held and returned at 23:01 | Works as designed |
-| 4 | Window opened in Activity → Digest **while the rule was still running** | Opening the card marked the window reviewed, so no end-of-rule notification was posted | **Fixed:** only ended windows can be marked reviewed (Activity screen and database both enforce it) |
+| 4 | Window opened in Activity → Digest **while the rule was still running** | The earlier design deferred review until the rule ended | Updated: displayed events are marked read immediately; later arrivals remain eligible for a scheduled summary. |
 | 5 | Rule **end time extended after** its notification was already posted (22:57 → 23:00) | New silenced items joined the old, already-notified window, so no new notification | **Fixed:** a window whose notification was handled is never reused or extended; a new window starts where the old one ended and gets its own notification |
 | 6 | Notiflow swiped away from Recents before the rule ended | The notification listener kept running (process stayed alive); the missing notification was caused by scenario 5, not by the swipe | Works; keep checking on other phones with aggressive battery savers |
-| 7 | Tapping the Notiflow notification | Opened Activity → Digest and marked those windows reviewed | Works as designed |
+| 7 | Tapping the Notiflow notification | Opens Activity → Digest | Marks the event versions included in that summary reviewed. |
 | 8 | `POST_NOTIFICATIONS` permission | Asked once on first open after the update; granted | Works as designed |
 | 9 | "Catch-up digest" channel on OnePlus | Default importance, but OnePlus turns banners off for new channels, so the notification appears in the shade without a pop-up | Device setting; the user can enable banners in system notification settings |
 

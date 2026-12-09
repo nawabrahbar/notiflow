@@ -48,7 +48,7 @@ icons or fallback icons, and the **APPS TO CLEAR** heading.
 | Scope | Effect |
 | --- | --- |
 | All | Delete notification details and related Digest entries |
-| Digest | Remove Digest membership; keep underlying Activity records |
+| Digest | Remove Digest membership from active and ended windows; keep Activity records, Insights counts and held notifications |
 | History | Delete History-source records and their related Digest entries |
 | Silenced | Delete silenced records and related Digest entries |
 | Allowed | Delete allowed non-History records |
@@ -62,6 +62,8 @@ confirmation for the captured scope. Cancel returns to the sheet without
 clearing and preserves selections. **Clear selected** acts only on selected
 apps in that scope. Empty scopes report that they are already empty.
 This is not Reset All.
+New notifications in an active window can appear in Digest after it is
+cleared. Held notifications keep their existing release schedule.
 
 ## Quick Mute presentation
 

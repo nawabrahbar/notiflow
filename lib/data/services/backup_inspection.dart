@@ -207,6 +207,9 @@ Future<InspectedBackup> inspectBackup(String content) async {
           );
         }
         final windowId = raw['windowId'];
+        if (raw.containsKey('digestRead') && raw['digestRead'] is! bool) {
+          throw const FormatException('Backup contains an invalid Digest read state.');
+        }
         if (windowId != null &&
             (windowId is! String ||
                 windowPackages[windowId] != raw['packageName'])) {
