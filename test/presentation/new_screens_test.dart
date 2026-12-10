@@ -195,6 +195,19 @@ Future<void> pumpFor(WidgetTester tester, Duration total) async {
   }
 }
 
+void mockEmptyActivityBridge() {
+  const channel = MethodChannel('com.notificationhandler/bridge');
+  final messenger =
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+  messenger.setMockMethodCallHandler(channel, (call) async {
+    if (call.method == 'getActivityLog' || call.method == 'getDigest') {
+      return '[]';
+    }
+    return null;
+  });
+  addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+}
+
 Future<void> openSettingsCategory(
   WidgetTester tester,
   String categoryKey,
@@ -4453,6 +4466,7 @@ void main() {
   testWidgets(
     'ActivityScreen displays Clear Log button in events section and handles empty state',
     (WidgetTester tester) async {
+      mockEmptyActivityBridge();
       tester.view.physicalSize = const Size(800, 1400);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(() {
@@ -4484,6 +4498,7 @@ void main() {
     testWidgets('ActivityScreen phone layout matches design ($mode)', (
       WidgetTester tester,
     ) async {
+      mockEmptyActivityBridge();
       tester.view.physicalSize = const Size(390, 1600);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(() {
@@ -5466,6 +5481,7 @@ void main() {
   testWidgets(
     'Activity Digest filter shows an empty state when nothing was silenced',
     (tester) async {
+      mockEmptyActivityBridge();
       tester.view.physicalSize = const Size(390, 900);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(() {
