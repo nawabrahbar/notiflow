@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:ui' show PlatformDispatcher;
 
+import 'package:flutter/foundation.dart' show LicenseEntryWithLineBreaks, LicenseRegistry;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -48,6 +49,14 @@ List<DeviceOrientation> allowedOrientations(double shortestSideDp) {
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  LicenseRegistry.addLicense(() async* {
+    for (final entry in {
+      'SQLCipher': 'assets/licenses/sqlcipher.txt',
+      'SQLCipher for Android': 'assets/licenses/sqlcipher-android.txt',
+    }.entries) {
+      yield LicenseEntryWithLineBreaks([entry.key], await rootBundle.loadString(entry.value));
+    }
+  });
   final display = PlatformDispatcher.instance.displays.firstOrNull;
   if (display != null) {
     final logical = display.size / display.devicePixelRatio;

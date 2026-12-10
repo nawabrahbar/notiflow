@@ -55,18 +55,23 @@ class _WhatsNewSheetState extends State<_WhatsNewSheet> {
     });
   }
 
-  // Historical notes are shown only for versions known to be newer.
-  bool get _hasPreviousHighlights {
+  String? get _previousHighlightsVersion {
     final match = RegExp(r'^(\d+)\.(\d+)\.(\d+)$')
         .firstMatch(widget.version ?? '');
-    if (match == null) return false;
+    if (match == null) return null;
     final parts = [for (var i = 1; i <= 3; i++) int.tryParse(match.group(i)!)];
-    if (parts.any((part) => part == null)) return false;
+    if (parts.any((part) => part == null)) return null;
     final major = parts[0]!;
     final minor = parts[1]!;
     final patch = parts[2]!;
-    return major > 1 ||
-        (major == 1 && (minor > 6 || (minor == 6 && patch > 2)));
+    if (major > 1 ||
+        (major == 1 && (minor > 6 || (minor == 6 && patch > 7)))) {
+      return '1.6.7';
+    }
+    if (major == 1 && (minor > 6 || (minor == 6 && patch > 2))) {
+      return '1.6.2';
+    }
+    return null;
   }
 
   @override
@@ -81,12 +86,14 @@ class _WhatsNewSheetState extends State<_WhatsNewSheet> {
         : AppTheme.lightOnSurfaceVariant;
     final accent = dark ? AppTheme.darkPrimary : AppTheme.lightPrimary;
     final version = widget.version;
+    final current168 = version == '1.6.8';
     final current167 = version == '1.6.7';
     final current166 = version == '1.6.6';
     final current165 = version == '1.6.5';
     final current164 = version == '1.6.4';
     final current163 = version == '1.6.3';
     final current162 = version == '1.6.2';
+    final previousVersion = _previousHighlightsVersion;
 
     return SafeArea(
       top: false,
@@ -135,26 +142,31 @@ class _WhatsNewSheetState extends State<_WhatsNewSheet> {
                   ),
                 ),
                 const SizedBox(height: 16),
-                if (current167) ...[
+                if (current168) ...[
                   _item(
                     context,
-                    Icons.widgets_outlined,
-                    'Quick Mute home-screen widget',
-                    'Start a 15 or 30 minute notification mute from your home screen, extend it by 15 minutes, or end it with the countdown button. Quick Mute does not change your phone’s sound mode.',
-                    action: 'Open Dashboard',
-                    destination: WhatsNewDestination.dashboard,
+                    Icons.lock_outline,
+                    'Encrypted local database',
+                    'Activity, Digest and Insights database records are encrypted on this device. Existing records migrate automatically.',
                   ),
                   _item(
                     context,
-                    Icons.insights_outlined,
-                    'Weekly Insights',
-                    'See the recorded notifications Notiflow silenced, discover your busiest apps and compare recent weeks. Your insights stay on your device.',
+                    Icons.apps_rounded,
+                    'Separate Rules and History apps',
+                    'Manage apps with rules and History-only recording in their own tabs, with a simpler flow for adding apps.',
+                    action: 'Open Apps',
+                    destination: WhatsNewDestination.rules,
+                  ),
+                  _item(
+                    context,
+                    Icons.bar_chart_rounded,
+                    'Clearer weekly comparison',
+                    'Compare recorded notifications with the previous week using labeled bars and a concise difference.',
                     action: 'Open Dashboard',
                     destination: WhatsNewDestination.dashboard,
                   ),
-                  ..._digestAndSocialHighlights(context),
-                  ..._release165Highlights(context),
-                  ..._release164Highlights(context),
+                ] else if (current167) ...[
+                  ..._release167Highlights(context),
                 ] else if (current166) ...[
                   _item(
                     context,
@@ -195,18 +207,23 @@ class _WhatsNewSheetState extends State<_WhatsNewSheet> {
                     'Release notes are not available for this version.',
                     style: GoogleFonts.plusJakartaSans(color: muted),
                   ),
-                if (_hasPreviousHighlights)
+                if (previousVersion != null)
                   ExpansionTile(
                     key: const ValueKey('whats-new-previous'),
                     tilePadding: EdgeInsets.zero,
+                    shape: Border(
+                      top: BorderSide(color: Theme.of(context).dividerColor),
+                    ),
                     title: Text(
-                      'Previous highlights · 1.6.2',
+                      'Previous highlights · $previousVersion',
                       style: GoogleFonts.plusJakartaSans(
                         color: text,
                         fontWeight: FontWeight.w700,
                       ),
                     ),
-                    children: _highlights(context),
+                    children: previousVersion == '1.6.7'
+                        ? _release167Highlights(context)
+                        : _highlights(context),
                   ),
                 const SizedBox(height: 12),
                 FilledButton(
@@ -227,6 +244,28 @@ class _WhatsNewSheetState extends State<_WhatsNewSheet> {
       ),
     );
   }
+
+  List<Widget> _release167Highlights(BuildContext context) => [
+    _item(
+      context,
+      Icons.widgets_outlined,
+      'Quick Mute home-screen widget',
+      'Start a 15 or 30 minute notification mute from your home screen, extend it by 15 minutes, or end it with the countdown button. Quick Mute does not change your phone’s sound mode.',
+      action: 'Open Dashboard',
+      destination: WhatsNewDestination.dashboard,
+    ),
+    _item(
+      context,
+      Icons.insights_outlined,
+      'Weekly Insights',
+      'See the recorded notifications Notiflow silenced, discover your busiest apps and compare recent weeks. Your insights stay on your device.',
+      action: 'Open Dashboard',
+      destination: WhatsNewDestination.dashboard,
+    ),
+    ..._digestAndSocialHighlights(context),
+    ..._release165Highlights(context),
+    ..._release164Highlights(context),
+  ];
 
   List<Widget> _release165Highlights(BuildContext context) => [
     _item(

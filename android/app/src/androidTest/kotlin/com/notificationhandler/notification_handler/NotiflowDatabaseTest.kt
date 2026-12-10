@@ -20,6 +20,8 @@ class NotiflowDatabaseTest {
     fun setup() {
         context = InstrumentationRegistry.getInstrumentation().targetContext
         context.deleteDatabase(name)
+        context.deleteDatabase("$name.encrypted")
+        context.deleteDatabase("$name.migrating")
         database = NotiflowDatabase(context, name)
     }
 
@@ -27,6 +29,8 @@ class NotiflowDatabaseTest {
     fun cleanup() {
         database.close()
         context.deleteDatabase(name)
+        context.deleteDatabase("$name.encrypted")
+        context.deleteDatabase("$name.migrating")
     }
 
     private fun event(key: String, time: Long, title: String = "Message") =
@@ -140,6 +144,8 @@ class NotiflowDatabaseTest {
         )
 
         database.resetAllData()
+        database.close()
+        database = NotiflowDatabase(context, name)
 
         for (table in listOf(
             "held_notifications", "notification_events", "rule_windows",

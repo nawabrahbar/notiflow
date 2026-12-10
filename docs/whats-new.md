@@ -2,7 +2,7 @@
 
 **Status:** Implemented.
 The app version is declared in `pubspec.yaml`; the current release is
-**1.6.7+17** (version name 1.6.7, build 17). App pages read installed Android
+**1.6.8+18** (version name 1.6.8, build 18). App pages read installed Android
 package metadata rather than maintaining their own version values.
 
 ## Goal
@@ -18,8 +18,9 @@ explain changes briefly and, where useful, take users to the relevant feature.
 - Also provide **Settings → About & Updates → What's new**, where it can be opened at any time.
 - On a fresh install, wait until onboarding and startup permission prompts are
   finished before presenting it.
-- Show the current release first. For releases newer than 1.6.2, retain useful
-  1.6.2 features under an expandable **Previous highlights** section.
+- Show features added since the last confirmed Google Play release as the
+  current release. The expandable **Previous highlights** section shows the
+  highlights of that last Play release, not the previous GitHub version.
 - Make suitable items interactive: tapping an action opens the relevant page or
   feature. Informational changes do not need a navigation action.
 - Keep the existing `< 900 dp` hub version-footer tap and tablet **About & Updates**
@@ -36,19 +37,30 @@ safe areas, larger text sizes and reduced motion.
 - Concise items with an icon, title and explanation of the change.
 - Actionable cards include a visible, specific action such as **Explore
   History**. Make the action accessible by screen reader and keyboard.
-- An expandable **Previous highlights** section contains older feature cards
-  without presenting them as new in 1.6.4.
+- An expandable **Previous highlights** section contains the last Play
+  release's feature cards without presenting them as new. Its expanded
+  content has no bottom divider above the **Done** button.
 - Provide a clear **Done** or close control; tapping outside or system Back
   should also dismiss the sheet consistently with the app's other sheets.
 - Avoid decorative animations or interactive elements that do not help users
   understand or reach a feature. Opening a destination must never silently
   enable a setting, create a rule or delete data.
 
-## Initial content and destinations
+## Release content and destinations
 
-Bundled content:
+The user confirmed **1.6.7** is the last version published on Google Play.
+Version **1.6.8** is being prepared; it is not confirmed as published.
+The two sections below are the maintenance reference for the 1.6.8 sheet.
 
-### Version 1.6.7
+### Current release: 1.6.8
+
+| Change | Explanation | Action |
+| --- | --- | --- |
+| Encrypted local database | Activity, Digest and Insights database records are encrypted on this device; existing records migrate automatically. | Informational. |
+| Separate Rules and History apps | Manage rule-based and History-only apps in separate tabs with simpler add flows. | **Open Apps** → Apps. |
+| Clearer weekly comparison | Compare recorded notification counts with the previous week using labeled bars and a concise difference. | **Open Dashboard** → Dashboard. |
+
+### Previous Play Store release: 1.6.7
 
 | Change | Explanation | Action |
 | --- | --- | --- |
@@ -64,6 +76,11 @@ Bundled content:
 | Tab-scoped Clear Log | Clearing Digest keeps notification history intact. | **Open Digest** → Activity → Digest. |
 | Refreshed Quick Mute card | Track the Dashboard timer with progress, +15m and End now. | **Open Dashboard** → Dashboard. |
 | Saved Rules & Rate Notiflow | Create reusable rules and access the rating action from About & Updates. | Informational. |
+
+## Historical version notes
+
+These are retained for older installed-version handling; they are not the
+previous release section for 1.6.8.
 
 ### Version 1.6.6
 
@@ -101,7 +118,7 @@ Recognized call-like notifications are left untouched, but call metadata is
 not reliable for every calling app. Do not promise universal call detection or
 claim that calls can be silenced or that repeat callers are handled.
 
-### Previous highlights: 1.6.2 and earlier
+### Historical highlights: 1.6.2 and earlier
 
 Use a small, curated selection instead of copying the entire Play Store
 description. Examples:
@@ -177,10 +194,15 @@ destination. Standalone Settings opens a shell at the selected destination.
 ## Content maintenance
 
 Bundle release notes with the app so the feature remains offline and requires
-no network permission or remote service. Associate content with release
-versions, keep historical items clearly labeled, and update it when preparing a
-new release. When a release has no curated notes, use an honest fallback rather
-than displaying 1.6.4 notes as if they were new for a later version.
+no network permission or remote service. When preparing a release, ask the
+user for the latest version actually published on Google Play if it is not
+confirmed. Put all user-facing changes since that version into Current release,
+and its previously shipped highlights into Previous Play Store release. GitHub
+tags and builds alone do not establish Play publication. Update this document
+and `whats_new_sheet.dart` together after publication is confirmed; do not
+advance Previous release merely because an AAB was built or uploaded.
+For unknown versions, show the unavailable-notes fallback rather than presenting
+older notes as current.
 
 ## Verification checklist
 

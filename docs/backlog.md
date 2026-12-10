@@ -141,6 +141,28 @@ Preserve existing statuses when editing other fields. Priorities marked
   behavior remains unchanged. Apply the [Reset All protocol](reset-all-protocol.md)
   if settings or stored data change.
 
+### NF-008: Sensitive-content protection toggle
+
+- **Status:** To do
+- **Priority:** High
+- **Request:** Add a toggle under **Settings → Privacy & Security** for the
+  sensitive-content protection introduced in NF-005.
+- **Confirmed behavior:** Protection is on by default: detected sensitive
+  content is redacted before recording. When the user turns it off, newly
+  recorded sensitive content is not redacted by that protection. Show a
+  warning and require confirmation before turning protection off.
+- **Context:** NF-005 retains notification events with detected sensitive
+  content redacted; detection cannot be guaranteed to catch everything.
+  Changing the toggle does not imply recovering previously redacted content.
+- **Dependencies:** NF-005 redaction and a persisted setting; follow the
+  [Reset All protocol](reset-all-protocol.md).
+- **Open questions:** Warning wording and presentation.
+- **Verification considerations:** Check the default, both toggle states,
+  cancellation and confirmation, persistence across restart and Reset All, and new notification capture
+  through rule-based and History-only paths. Check updates, Activity, Digest
+  and exports; make failures visible and avoid exposing real sensitive data
+  in tests. Existing records and notification delivery must not change.
+
 ## Apps navigation
 
 ### NF-006: Separate rule-based and History-only app lists

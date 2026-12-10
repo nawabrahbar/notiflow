@@ -52,6 +52,7 @@ class ActivityScreenState extends State<ActivityScreen>
   List<Map<String, dynamic>> _rawLogs = const [];
   List<DigestWindow> _rawDigest = const [];
   int _nativeLoadVersion = 0;
+  bool _loadFailed = false;
   // Swiped away but not yet deleted natively (Undo is still possible), or
   // deleted natively and waiting for the reload that no longer has them.
   final Set<String> _hiddenEventIds = {};
@@ -226,19 +227,22 @@ class ActivityScreenState extends State<ActivityScreen>
     final version = ++_nativeLoadVersion;
     try {
       final results = await Future.wait<Object>([
-        AndroidNotificationPlatform.fetchNativeActivityLog(),
+        AndroidNotificationPlatform.fetchNativeActivityLog(throwOnError: true),
         AndroidNotificationPlatform.fetchDigest(throwOnError: true),
       ]);
       if (!mounted || version != _nativeLoadVersion) return;
       _rawLogs = results[0] as List<Map<String, dynamic>>;
       _rawDigest = results[1] as List<DigestWindow>;
-      setState(_rebuildDisplay);
+      setState(() {
+        _loadFailed = false;
+        _rebuildDisplay();
+      });
       _loadAppDetails();
     } on Exception catch (error) {
       if (throwOnDigestError) rethrow;
-      debugPrint('Could not load Digest: $error');
+      debugPrint('Could not load Activity and Digest: $error');
       if (mounted && version == _nativeLoadVersion) {
-        AppToast.show(context, message: 'Could not load Digest. Please try again.', type: AppToastType.warning);
+        setState(() => _loadFailed = true);
       }
     }
   }
@@ -1355,7 +1359,7 @@ class ActivityScreenState extends State<ActivityScreen>
       appBar: widget.isEmbedded
           ? null
           : const StitchHeader(title: 'Activity Log'),
-      floatingActionButton: _selectedFilter != 'history'
+      floatingActionButton: _loadFailed || _selectedFilter != 'history'
           ? null
           : FloatingActionButton.extended(
               key: const ValueKey('history-manage-apps-fab'),
@@ -1377,7 +1381,27 @@ class ActivityScreenState extends State<ActivityScreen>
                 label: 'Manage apps',
               ),
             ),
-      body: NotificationListener<UserScrollNotification>(
+      body: _loadFailed
+          ? Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Text(
+                      'Could not load Activity and Digest.',
+                      textAlign: TextAlign.center,
+                    ),
+                    const SizedBox(height: 12),
+                    OutlinedButton(
+                      onPressed: _loadNativeEvents,
+                      child: const Text('Retry'),
+                    ),
+                  ],
+                ),
+              ),
+            )
+          : NotificationListener<UserScrollNotification>(
         onNotification: _onActivityScroll,
         child: SafeArea(
           child: LayoutBuilder(

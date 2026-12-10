@@ -3315,6 +3315,77 @@ void main() {
     );
   }
 
+  for (final scenario in [
+    (size: const Size(390, 844), mode: ThemeMode.light, scale: 1.0),
+    (size: const Size(390, 844), mode: ThemeMode.dark, scale: 1.5),
+    (size: const Size(1024, 1100), mode: ThemeMode.light, scale: 1.0),
+    (size: const Size(1024, 1100), mode: ThemeMode.dark, scale: 1.0),
+  ]) {
+    testWidgets("What's New retains previous Play release: $scenario", (
+      tester,
+    ) async {
+      tester.view.physicalSize = scenario.size;
+      tester.view.devicePixelRatio = 1;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+      WhatsNewDestination? destination;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme,
+          darkTheme: AppTheme.darkTheme,
+          themeMode: scenario.mode,
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context).copyWith(
+              textScaler: TextScaler.linear(scenario.scale),
+            ),
+            child: child!,
+          ),
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => TextButton(
+                onPressed: () async {
+                  destination = await showWhatsNewSheet(context, version: '1.6.8');
+                },
+                child: const Text('Open release notes'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Open release notes'));
+      await flushFontsAndSettle(tester);
+      final previous = find.byKey(const ValueKey('whats-new-previous'));
+      await tester.ensureVisible(previous);
+      expect(find.text('Previous highlights · 1.6.7'), findsOneWidget);
+      await tester.tap(previous);
+      await flushFontsAndSettle(tester);
+      expect(find.text('Quick Mute home-screen widget'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: previous,
+          matching: find.byWidgetPredicate((widget) {
+            if (widget is! Material || widget.shape is! Border) return false;
+            final border = widget.shape! as Border;
+            return border.top.style == BorderStyle.solid &&
+                border.bottom.style == BorderStyle.none;
+          }),
+        ),
+        findsOneWidget,
+      );
+      final dashboardAction = find.descendant(
+        of: previous,
+        matching: find.text('Open Dashboard'),
+      ).first;
+      await tester.ensureVisible(dashboardAction);
+      await tester.tap(dashboardAction);
+      await flushFontsAndSettle(tester);
+      expect(destination, WhatsNewDestination.dashboard);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   testWidgets(
     "What's New waits for version metadata when opened from Settings",
     (tester) async {
@@ -3488,10 +3559,55 @@ void main() {
       await flushFontsAndSettle(tester);
       expect(find.byKey(const ValueKey('whats-new-sheet')), findsNothing);
       version = '1.6.8';
+      buildNumber = '18';
       await tester.pumpWidget(const SizedBox());
       await tester.pumpWidget(shell());
       await flushFontsAndSettle(tester);
       expect(find.text('Version 1.6.8'), findsOneWidget);
+      expect(find.text('Encrypted local database'), findsOneWidget);
+      expect(find.text('Separate Rules and History apps'), findsOneWidget);
+      expect(find.text('Clearer weekly comparison'), findsOneWidget);
+      expect(find.text('Previous highlights · 1.6.7'), findsOneWidget);
+      expect(find.text('Previous highlights · 1.6.2'), findsNothing);
+      expect(prefs.getString(whatsNewSeenVersionKey), '1.6.8');
+      expect(
+        find.text('Release notes are not available for this version.'),
+        findsNothing,
+      );
+      await tester.ensureVisible(find.byKey(const ValueKey('whats-new-previous')));
+      await tester.tap(find.byKey(const ValueKey('whats-new-previous')));
+      await flushFontsAndSettle(tester);
+      for (final title in [
+        'Quick Mute home-screen widget',
+        'Weekly Insights',
+        'Digest that keeps up',
+        'Clear active Digest entries',
+        'Follow Notiflow',
+        'Customizable Daily Catch-up Summary',
+        'Sunday Insights Summary',
+        'Clearer summary controls',
+        'Categorized Settings',
+        'Tab-scoped Clear Log',
+        'Refreshed Quick Mute card',
+        'Saved Rules & Rate Notiflow',
+      ]) {
+        expect(
+          find.descendant(
+            of: find.byKey(const ValueKey('whats-new-previous')),
+            matching: find.text(title),
+          ),
+          findsOneWidget,
+          reason: '$title remains in the previous release',
+        );
+      }
+      await tester.ensureVisible(find.byKey(const ValueKey('whats-new-close')));
+      await tester.tap(find.byKey(const ValueKey('whats-new-close')));
+      await flushFontsAndSettle(tester);
+      version = '1.6.9';
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpWidget(shell());
+      await flushFontsAndSettle(tester);
+      expect(find.text('Version 1.6.9'), findsOneWidget);
       expect(
         find.text('Release notes are not available for this version.'),
         findsOneWidget,
@@ -4947,6 +5063,34 @@ void main() {
       expect(find.byKey(const ValueKey('digest_unreviewed_7')), findsNothing);
     },
   );
+
+  testWidgets('Activity shows a retry when local storage cannot be read', (tester) async {
+    const channel = MethodChannel('com.notificationhandler/bridge');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    var fail = true;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'getActivityLog' && fail) {
+        throw PlatformException(code: 'ACTIVITY_READ_ERROR');
+      }
+      if (call.method == 'getDigest' || call.method == 'getActivityLog') {
+        return '[]';
+      }
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    await tester.pumpWidget(wrapWithTheme(ActivityScreen(repository: repository)));
+    await flushFontsAndSettle(tester);
+    expect(find.text('Could not load Activity and Digest.'), findsOneWidget);
+    expect(find.text('Retry'), findsOneWidget);
+
+    fail = false;
+    await tester.tap(find.text('Retry'));
+    await flushFontsAndSettle(tester);
+    expect(find.text('Could not load Activity and Digest.'), findsNothing);
+    expect(find.text('Retry'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('Empty Digest explains active and ended rule notifications', (tester) async {
     tester.view.physicalSize = const Size(390, 1400);

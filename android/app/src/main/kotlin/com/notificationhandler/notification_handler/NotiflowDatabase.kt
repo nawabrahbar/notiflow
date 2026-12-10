@@ -2,8 +2,9 @@ package com.notificationhandler.notification_handler
 
 import android.content.ContentValues
 import android.content.Context
-import android.database.sqlite.SQLiteDatabase
-import android.database.sqlite.SQLiteOpenHelper
+import net.zetetic.database.DatabaseErrorHandler
+import net.zetetic.database.sqlcipher.SQLiteDatabase
+import net.zetetic.database.sqlcipher.SQLiteOpenHelper
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
@@ -12,8 +13,14 @@ import java.util.UUID
  * On-device SQLite store for the Activity log and Catch-Up Digest rule windows.
  * Nothing here leaves the phone; rows older than [RETENTION_MS] are pruned.
  */
-class NotiflowDatabase internal constructor(context: Context, databaseName: String = DB_NAME) :
-    SQLiteOpenHelper(context.applicationContext, databaseName, null, DB_VERSION) {
+class NotiflowDatabase private constructor(context: Context, prepared: PreparedDatabase) :
+    SQLiteOpenHelper(
+        context.applicationContext, prepared.name, prepared.password, null, DB_VERSION, 0,
+        DatabaseErrorHandler { _, error -> throw error }, null, false
+    ) {
+
+    internal constructor(context: Context, databaseName: String = DB_NAME) :
+        this(context, EncryptedDatabase.prepare(context, databaseName))
 
     private val sensitiveRepeats = SensitiveRepeatCache()
 

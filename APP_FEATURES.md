@@ -314,7 +314,7 @@ flowchart TD
     - In Apps → History, tapping an app offers **Add rules**, **Stop recording** and **Delete recorded history**. Adding rules promotes the app only when saved; cancellation leaves recording unchanged.
     - **Delete recorded history** requires confirmation, keeps recording on, and deletes only that app's History-source notifications from Activity and Digest.
     - Explanation: *"Save this app's notification history without setting up rules. Quick Mute still applies."* Details: [`docs/history-only.md`](docs/history-only.md).
-    - Newly recorded Activity is checked locally for likely sensitive content and hidden when detected. Detection is imperfect; older records and imported backups are not changed. See [`docs/privacy.md`](docs/privacy.md).
+    - Activity, Digest and Insights database records are encrypted locally; existing database records migrate automatically on first access. Settings and portable backups are not covered by this database encryption. Newly recorded Activity is checked locally for likely sensitive content and hidden when detected. Detection is imperfect; older records and imported backups are not changed. See [`docs/privacy.md`](docs/privacy.md).
 
 ---
 

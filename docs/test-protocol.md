@@ -79,6 +79,7 @@ Verified against the repository's existing test files:
 | `android/app/src/test/kotlin/com/notificationhandler/notification_handler/SensitiveContentTest.kt` | Local sensitive-content detection examples and ordinary-content controls |
 | `android/app/src/test/kotlin/com/notificationhandler/notification_handler/SensitiveRepeatCacheTest.kt` | Keyed in-memory repeat fingerprints, expiration, capacity and clearing |
 | `android/app/src/androidTest/kotlin/com/notificationhandler/notification_handler/NotiflowDatabaseTest.kt` | SQLite schema, migrations, event recording, scoped Clear Log/Digest deletion, Insights buckets, Reset All |
+| `android/app/src/androidTest/kotlin/com/notificationhandler/notification_handler/EncryptedDatabaseTest.kt` | Isolated plaintext-to-encrypted migration, encrypted reopen, corrupt data and missing-key recovery |
 
 ---
 
