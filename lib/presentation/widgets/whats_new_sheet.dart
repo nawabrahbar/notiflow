@@ -86,6 +86,7 @@ class _WhatsNewSheetState extends State<_WhatsNewSheet> {
         : AppTheme.lightOnSurfaceVariant;
     final accent = dark ? AppTheme.darkPrimary : AppTheme.lightPrimary;
     final version = widget.version;
+    final current169 = version == '1.6.9';
     final current168 = version == '1.6.8';
     final current167 = version == '1.6.7';
     final current166 = version == '1.6.6';
@@ -142,7 +143,14 @@ class _WhatsNewSheetState extends State<_WhatsNewSheet> {
                   ),
                 ),
                 const SizedBox(height: 16),
-                if (current168) ...[
+                if (current169 || current168) ...[
+                  if (current169)
+                    _item(
+                      context,
+                      Icons.privacy_tip_outlined,
+                      'Privacy information in Settings',
+                      'Read about sensitive content, Activity retention and backup privacy, and open the Privacy Policy from About & Updates.',
+                    ),
                   _item(
                     context,
                     Icons.lock_outline,
