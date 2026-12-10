@@ -59,9 +59,10 @@ bypass it. Follow the runtime's approval instructions in the requesting session.
 The app may end an unattended turn when approval is unavailable; the coordinator
 cannot guarantee a continuously paused turn or an approval popup.
 
-When asked to write a commit message or command, remind the user to consider
-whether the app version should be updated. Do not change the version unless
-the user requests it.
+When asked for a commit message, always provide it on one line, including for
+larger changes. When asked to write a commit message or command, remind the user
+to consider whether the app version should be updated. Do not change the version
+unless the user requests it.
 
 Never uninstall Notiflow from a device, including during installation or
 updates. If an install would require uninstalling, stop and inform the user.
