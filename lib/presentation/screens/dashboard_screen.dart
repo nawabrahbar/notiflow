@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show ScrollDirection;
+import 'package:flutter/services.dart' show PlatformException;
 import 'package:google_fonts/google_fonts.dart';
 
 import '../../data/repositories/schedule_repository.dart';
@@ -19,12 +20,14 @@ import '../widgets/app_dialog.dart';
 import '../widgets/bulk_apply_result_sheet.dart';
 import '../widgets/quick_mute_card.dart';
 import '../widgets/animated_fab_label.dart';
+import '../widgets/bottom_sheet_constraints.dart';
 import '../widgets/stitch_header.dart';
 import 'add_apps_screen.dart';
 import 'app_details_screen.dart';
 import 'bulk_apply_screen.dart';
 import 'permission_screen.dart';
 import 'insights_screen.dart';
+import 'schedule_editor_screen.dart';
 
 /// Which part of the home experience a [DashboardScreen] renders.
 enum DashboardView {
@@ -43,7 +46,6 @@ enum DashboardView {
 class DashboardScreen extends StatefulWidget {
   final ScheduleRepository repository;
   final DashboardView view;
-  final VoidCallback? onAddAppTap;
   final VoidCallback? onOpenDigest;
   final VoidCallback? onOpenSilenced;
   final VoidCallback? onOpenAllowed;
@@ -53,7 +55,6 @@ class DashboardScreen extends StatefulWidget {
     super.key,
     required this.repository,
     this.view = DashboardView.rules,
-    this.onAddAppTap,
     this.onOpenDigest,
     this.onOpenSilenced,
     this.onOpenAllowed,
@@ -79,8 +80,18 @@ class DashboardScreenState extends State<DashboardScreen>
   int _activityLoadGeneration = 0;
   Insights? _insights;
   bool _fabExtended = true;
+  bool _showHistoryApps = false;
+  final Set<String> _busyHistoryApps = {};
 
   bool get _isHome => widget.view == DashboardView.home;
+
+  void resetAppsTab() {
+    if (!_showHistoryApps && _selectedAppIds.isEmpty) return;
+    setState(() {
+      _showHistoryApps = false;
+      _selectedAppIds.clear();
+    });
+  }
 
   @override
   void initState() {
@@ -283,7 +294,9 @@ class DashboardScreenState extends State<DashboardScreen>
   Future<void> _loadDigestSummary() async {
     final version = ++_digestLoadVersion;
     try {
-      final windows = await AndroidNotificationPlatform.fetchDigest(throwOnError: true);
+      final windows = await AndroidNotificationPlatform.fetchDigest(
+        throwOnError: true,
+      );
       if (!mounted || version != _digestLoadVersion) return;
       final count = windows.fold<int>(0, (sum, w) => sum + w.unreadCount);
       setState(() {
@@ -382,8 +395,8 @@ class DashboardScreenState extends State<DashboardScreen>
                           _digestUnavailable
                               ? 'Open Digest to try again.'
                               : hasNew
-                                  ? 'Review now'
-                                  : 'Notifications silenced by rules are grouped here by app.',
+                              ? 'Review now'
+                              : 'Notifications silenced by rules are grouped here by app.',
                           style: GoogleFonts.plusJakartaSans(
                             fontSize: 13,
                             fontWeight: hasNew
@@ -433,12 +446,337 @@ class DashboardScreenState extends State<DashboardScreen>
   }
 
   void _openAddApps() {
-    final onTap = widget.onAddAppTap;
-    if (onTap != null) return onTap();
     Navigator.of(context).push(
       MaterialPageRoute(
-        builder: (_) => AddAppsScreen(repository: widget.repository),
+        builder: (_) => AddAppsScreen(
+          repository: widget.repository,
+          historyManagement: _showHistoryApps,
+        ),
       ),
+    );
+  }
+
+  Future<void> _manageHistory(ManagedApp app) async {
+    if (!_busyHistoryApps.add(app.id)) return;
+    try {
+      final isDark = Theme.of(context).brightness == Brightness.dark;
+      final background = isDark
+          ? AppTheme.darkSurfaceContainerLow
+          : AppTheme.lightSurfaceContainerLow;
+      final surface = isDark
+          ? AppTheme.darkSurfaceContainer
+          : AppTheme.lightSurfaceContainer;
+      final textMain = isDark
+          ? AppTheme.darkOnSurface
+          : AppTheme.lightOnSurface;
+      final textMuted = isDark
+          ? AppTheme.darkOnSurfaceVariant
+          : AppTheme.lightOnSurfaceVariant;
+      final border = isDark
+          ? AppTheme.darkOutlineVariant.withValues(alpha: 0.3)
+          : AppTheme.lightOutlineVariant.withValues(alpha: 0.35);
+      final iconBackground = isDark
+          ? AppTheme.darkSecondaryContainer
+          : AppTheme.lightSecondaryContainer;
+      final iconColor = isDark
+          ? AppTheme.darkOnSecondaryContainer
+          : AppTheme.lightOnSecondaryContainer;
+      final action = await showModalBottomSheet<String>(
+        context: context,
+        isScrollControlled: true,
+        backgroundColor: Colors.transparent,
+        constraints: bottomSheetConstraints(context, maxWidth: 560),
+        builder: (context) => ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.sizeOf(context).height * 0.85,
+          ),
+          child: Container(
+            key: const ValueKey('app-action-sheet'),
+            decoration: BoxDecoration(
+              color: background,
+              borderRadius: const BorderRadius.vertical(
+                top: Radius.circular(24),
+              ),
+              border: Border.all(color: border),
+            ),
+            child: SafeArea(
+              top: false,
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(22, 16, 22, 22),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Center(
+                      child: Container(
+                        width: 36,
+                        height: 4,
+                        decoration: BoxDecoration(
+                          color: border,
+                          borderRadius: BorderRadius.circular(2),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 18),
+                    Text(
+                      app.displayName,
+                      style: GoogleFonts.newsreader(
+                        fontSize: 22,
+                        fontWeight: FontWeight.w600,
+                        color: textMain,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      'History on. Quick Mute still applies.',
+                      style: GoogleFonts.plusJakartaSans(
+                        fontSize: 13,
+                        height: 1.45,
+                        color: textMuted,
+                      ),
+                    ),
+                    const SizedBox(height: 18),
+                    for (final item in [
+                      (
+                        id: 'add-rules',
+                        label: 'Add rules',
+                        icon: Icons.schedule_rounded,
+                      ),
+                      (
+                        id: 'stop',
+                        label: 'Stop recording',
+                        icon: Icons.pause_rounded,
+                      ),
+                      (
+                        id: 'delete',
+                        label: 'Delete recorded history',
+                        icon: Icons.delete_outline,
+                      ),
+                    ])
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: Material(
+                          color: surface,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14),
+                            side: BorderSide(color: border),
+                          ),
+                          clipBehavior: Clip.antiAlias,
+                          child: ListTile(
+                            key: ValueKey('history-action-${item.id}'),
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 4,
+                            ),
+                            leading: Container(
+                              width: 40,
+                              height: 40,
+                              decoration: BoxDecoration(
+                                color: iconBackground,
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              child: Icon(
+                                item.icon,
+                                size: 22,
+                                color: iconColor,
+                              ),
+                            ),
+                            title: Text(
+                              item.label,
+                              style: GoogleFonts.plusJakartaSans(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w600,
+                                color: textMain,
+                              ),
+                            ),
+                            trailing: Icon(
+                              Icons.chevron_right_rounded,
+                              size: 20,
+                              color: textMuted,
+                            ),
+                            onTap: () => Navigator.pop(context, item.id),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      if (!mounted || action == null) return;
+      if (action == 'add-rules') {
+        await Navigator.of(context).push(
+          MaterialPageRoute(
+            builder: (_) => ScheduleEditorScreen(
+              repository: widget.repository,
+              targetApp: app,
+            ),
+          ),
+        );
+      } else if (action == 'stop') {
+        await widget.repository.stopHistoryOnly(app.id);
+        if (mounted) {
+          AppToast.show(
+            context,
+            message: 'Recording stopped. Existing history is kept.',
+          );
+        }
+      } else if (action == 'delete') {
+        final confirmed = await showDialog<bool>(
+          context: context,
+          builder: (context) => AppConfirmationDialog(
+            title: 'Delete history for ${app.displayName}?',
+            message:
+                'Deletes notifications recorded in History-only mode, including their '
+                'digest entries. Recording stays on. Other activity is kept.',
+            destructive: true,
+            confirmLabel: 'Delete',
+            confirmKey: const ValueKey('history-delete-confirm'),
+            onCancel: () => Navigator.pop(context, false),
+            onConfirm: () => Navigator.pop(context, true),
+          ),
+        );
+        if (confirmed != true || !mounted) return;
+        await AndroidNotificationPlatform.deleteHistoryForApp(app.packageName);
+        if (mounted) {
+          AppToast.show(context, message: 'Recorded history deleted.');
+        }
+      }
+    } catch (error, stack) {
+      debugPrint('History app action failed: $error\n$stack');
+      if (mounted) {
+        AppToast.show(
+          context,
+          message: error is PlatformException
+              ? error.message ?? 'Could not update this app. Please try again.'
+              : 'Could not update this app. Please try again.',
+          type: AppToastType.error,
+        );
+      }
+    } finally {
+      _busyHistoryApps.remove(app.id);
+    }
+  }
+
+  Widget _buildManagedAppsHeader(int count, bool isDark) {
+    final textMuted = isDark
+        ? AppTheme.darkOnSurfaceVariant
+        : AppTheme.lightOnSurfaceVariant;
+    final background = isDark
+        ? AppTheme.darkSecondaryContainer
+        : AppTheme.lightSecondaryContainer;
+    final foreground = isDark
+        ? AppTheme.darkOnSecondaryContainer
+        : AppTheme.lightOnSecondaryContainer;
+    return Row(
+      children: [
+        Text(
+          'MANAGED APPS',
+          style: GoogleFonts.plusJakartaSans(
+            fontSize: 11,
+            fontWeight: FontWeight.w700,
+            letterSpacing: 1.0,
+            color: textMuted,
+          ),
+        ),
+        const SizedBox(width: 8),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+          decoration: BoxDecoration(
+            color: background,
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Text(
+            '$count',
+            key: const ValueKey('managed-apps-count'),
+            style: GoogleFonts.plusJakartaSans(
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
+              color: foreground,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildHistoryApps(List<ManagedApp> apps, bool isDark) {
+    final sorted = [...apps]
+      ..sort((a, b) {
+        final byName = a.displayName.toLowerCase().compareTo(
+          b.displayName.toLowerCase(),
+        );
+        return byName != 0 ? byName : a.packageName.compareTo(b.packageName);
+      });
+    final surface = isDark
+        ? AppTheme.darkSurfaceContainer
+        : AppTheme.lightSurfaceContainer;
+    final containerHigh = isDark
+        ? AppTheme.darkSurfaceContainerHigh
+        : AppTheme.lightSurfaceContainerHigh;
+    final border = isDark
+        ? AppTheme.darkOutlineVariant.withOpacity(0.3)
+        : AppTheme.lightOutlineVariant.withOpacity(0.35);
+    final textMain = isDark ? AppTheme.darkOnSurface : AppTheme.lightOnSurface;
+    final textMuted = isDark
+        ? AppTheme.darkOnSurfaceVariant
+        : AppTheme.lightOnSurfaceVariant;
+    final primary = isDark ? AppTheme.darkPrimary : AppTheme.lightPrimary;
+    final statusBackground = isDark
+        ? AppTheme.darkSecondaryContainer
+        : AppTheme.lightSecondaryContainer;
+    final statusForeground = isDark
+        ? AppTheme.darkOnSecondaryContainer
+        : AppTheme.lightOnSecondaryContainer;
+    if (sorted.isEmpty) {
+      return Column(
+        children: [
+          const SizedBox(height: 36),
+          Text(
+            'No apps recording history yet',
+            style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w700),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            'Choose apps to record without setting up rules.',
+            textAlign: TextAlign.center,
+            style: TextStyle(color: textMuted),
+          ),
+          const SizedBox(height: 16),
+          ElevatedButton.icon(
+            onPressed: _openAddApps,
+            icon: const Icon(Icons.add_rounded),
+            label: const Text('Add Apps'),
+          ),
+        ],
+      );
+    }
+    return Column(
+      children: [
+        for (final app in sorted)
+          _buildAppCard(
+            key: ValueKey('history-app-${app.packageName}'),
+            app: app,
+            isDark: isDark,
+            container: surface,
+            containerHigh: containerHigh,
+            borderCol: border,
+            textMain: textMain,
+            textMuted: textMuted,
+            primary: primary,
+            statusText: app.isDormantVault ? 'UNINSTALLED' : 'HISTORY ON',
+            statusBg: app.isDormantVault ? containerHigh : statusBackground,
+            statusFg: app.isDormantVault ? textMuted : statusForeground,
+            detailText: app.isDormantVault
+                ? 'Waiting for install'
+                : 'Recording notifications',
+            detailIcon: Icons.history_rounded,
+            isDimmed: app.isDormantVault,
+            onTap: () => _manageHistory(app),
+          ),
+      ],
     );
   }
 
@@ -901,13 +1239,39 @@ class DashboardScreenState extends State<DashboardScreen>
       listenable: widget.repository,
       builder: (context, _) {
         final apps = widget.repository.managedApps;
+        final historyApps = widget.repository.historyApps;
         final greeting = _getGreetingData();
 
         return Scaffold(
           backgroundColor: bg,
-          floatingActionButton: !_isHome && _selectedAppIds.isEmpty
-              ? _buildRulesFabs(isDark, showAddApp: apps.isNotEmpty)
-              : null,
+          floatingActionButton: _isHome || _selectedAppIds.isNotEmpty
+              ? null
+              : _showHistoryApps
+              ? historyApps.isEmpty
+                    ? null
+                    : FloatingActionButton.extended(
+                        key: const ValueKey('history-add-app-fab'),
+                        heroTag: 'history-add-app-fab',
+                        onPressed: _openAddApps,
+                        tooltip: 'Add apps',
+                        backgroundColor: primary,
+                        foregroundColor: isDark
+                            ? AppTheme.darkOnPrimary
+                            : AppTheme.lightOnPrimary,
+                        extendedIconLabelSpacing: 0,
+                        extendedPadding: const EdgeInsets.symmetric(
+                          horizontal: 18,
+                        ),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(16),
+                        ),
+                        icon: const Icon(Icons.add_rounded),
+                        label: AnimatedFabLabel(
+                          extended: _fabExtended,
+                          label: 'Add app',
+                        ),
+                      )
+              : _buildRulesFabs(isDark, showAddApp: apps.isNotEmpty),
           body: SafeArea(
             child: HeaderScrollTransition(
               child: LayoutBuilder(
@@ -1186,44 +1550,7 @@ class DashboardScreenState extends State<DashboardScreen>
                         const SizedBox(height: 12),
                       ],
 
-                      // Managed Apps Header
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Row(
-                            children: [
-                              Text(
-                                'MANAGED APPS',
-                                style: GoogleFonts.plusJakartaSans(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w700,
-                                  letterSpacing: 1.0,
-                                  color: textMuted,
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 8,
-                                  vertical: 2,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: secContainer,
-                                  borderRadius: BorderRadius.circular(12),
-                                ),
-                                child: Text(
-                                  '${apps.length}',
-                                  style: GoogleFonts.plusJakartaSans(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w700,
-                                    color: onSecContainer,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ],
-                      ),
+                      _buildManagedAppsHeader(apps.length, isDark),
                       const SizedBox(height: 12),
 
                       // Managed Apps Cards
@@ -1300,18 +1627,57 @@ class DashboardScreenState extends State<DashboardScreen>
                   );
 
                   if (!_isHome) {
+                    final tabs = SegmentedButton<bool>(
+                      showSelectedIcon: false,
+                      segments: const [
+                        ButtonSegment(
+                          value: false,
+                          label: Text('Rules'),
+                        ),
+                        ButtonSegment(
+                          value: true,
+                          label: Text('History'),
+                        ),
+                      ],
+                      selected: {_showHistoryApps},
+                      onSelectionChanged: (selection) => setState(() {
+                        _showHistoryApps = selection.single;
+                        _selectedAppIds.clear();
+                        _fabExtended = true;
+                      }),
+                    );
                     // Bottom space keeps the last card clear of the floating buttons.
                     final Widget list = isTablet
                         ? SingleChildScrollView(
                             padding: const EdgeInsets.fromLTRB(24, 16, 24, 160),
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [?permissionBanner, rightColumnContent],
+                              children: [
+                                tabs,
+                                const SizedBox(height: 16),
+                                ?permissionBanner,
+                                if (_showHistoryApps) ...[
+                                  _buildManagedAppsHeader(historyApps.length, isDark),
+                                  const SizedBox(height: 12),
+                                  _buildHistoryApps(historyApps, isDark)
+                                ] else
+                                  rightColumnContent,
+                              ],
                             ),
                           )
                         : ListView(
                             padding: const EdgeInsets.fromLTRB(16, 12, 16, 152),
-                            children: [?permissionBanner, rightColumnContent],
+                            children: [
+                              tabs,
+                              const SizedBox(height: 16),
+                              ?permissionBanner,
+                              if (_showHistoryApps) ...[
+                                _buildManagedAppsHeader(historyApps.length, isDark),
+                                const SizedBox(height: 12),
+                                _buildHistoryApps(historyApps, isDark)
+                              ] else
+                                rightColumnContent,
+                            ],
                           );
                     return NotificationListener<UserScrollNotification>(
                       onNotification: _onRulesScroll,
@@ -1454,7 +1820,31 @@ class DashboardScreenState extends State<DashboardScreen>
       detailText = 'No active schedule rule';
     }
 
-    return InkWell(
+    return _buildAppCard(
+      key: ValueKey('rules-app-${app.packageName}'),
+      app: app,
+      isDark: isDark,
+      container: container,
+      containerHigh: containerHigh,
+      borderCol: borderCol,
+      textMain: textMain,
+      textMuted: textMuted,
+      primary: primary,
+      statusText: statusText,
+      statusBg: statusBg,
+      statusFg: statusFg,
+      detailText: detailText,
+      isSelected: isSelected,
+      isDimmed: isUninstalled,
+      trailing: IgnorePointer(
+        ignoring: isUninstalled,
+        child: StitchSwitch(
+          value: app.enabled,
+          onChanged: (val) {
+            widget.repository.toggleApp(app.id, val);
+          },
+        ),
+      ),
       onLongPress: () {
         setState(() {
           if (_selectedAppIds.contains(app.id)) {
@@ -1482,6 +1872,34 @@ class DashboardScreenState extends State<DashboardScreen>
           );
         }
       },
+    );
+  }
+
+  Widget _buildAppCard({
+    required Key key,
+    required ManagedApp app,
+    required bool isDark,
+    required Color container,
+    required Color containerHigh,
+    required Color borderCol,
+    required Color textMain,
+    required Color textMuted,
+    required Color primary,
+    required String statusText,
+    required Color statusBg,
+    required Color statusFg,
+    required String detailText,
+    required VoidCallback onTap,
+    IconData detailIcon = Icons.schedule_rounded,
+    VoidCallback? onLongPress,
+    Widget? trailing,
+    bool isSelected = false,
+    bool isDimmed = false,
+  }) {
+    return InkWell(
+      key: key,
+      onTap: onTap,
+      onLongPress: onLongPress,
       borderRadius: BorderRadius.circular(16),
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 150),
@@ -1503,7 +1921,7 @@ class DashboardScreenState extends State<DashboardScreen>
           ],
         ),
         child: Opacity(
-          opacity: isUninstalled ? 0.55 : 1,
+          opacity: isDimmed ? 0.55 : 1,
           child: Row(
             children: [
               // Native App Icon from PackageManager
@@ -1575,11 +1993,7 @@ class DashboardScreenState extends State<DashboardScreen>
                     const SizedBox(height: 3),
                     Row(
                       children: [
-                        Icon(
-                          Icons.schedule_rounded,
-                          size: 13,
-                          color: textMuted,
-                        ),
+                        Icon(detailIcon, size: 13, color: textMuted),
                         const SizedBox(width: 4),
                         Expanded(
                           child: Text(
@@ -1599,17 +2013,7 @@ class DashboardScreenState extends State<DashboardScreen>
               ),
               const SizedBox(width: 10),
 
-              // Toggle Master Monitoring Switch
-              IgnorePointer(
-                ignoring: isUninstalled,
-                child: StitchSwitch(
-                  value: app.enabled,
-                  onChanged: (val) {
-                    widget.repository.toggleApp(app.id, val);
-                  },
-                ),
-              ),
-              const SizedBox(width: 4),
+              if (trailing != null) ...[trailing, const SizedBox(width: 4)],
 
               Icon(
                 Icons.chevron_right_rounded,

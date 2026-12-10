@@ -145,30 +145,100 @@ Preserve existing statuses when editing other fields. Priorities marked
 
 ### NF-006: Separate rule-based and History-only app lists
 
-- **Status:** To do
+- **Status:** Done
 - **Priority:** Unconfirmed
-- **Request:** Divide **Apps** into two sections: apps associated with rules
-  and apps selected only for notification history. Tabs are one suggested
-  presentation, not a confirmed layout.
-- **Context:** Apps currently lists managed rule-based apps. History-only
-  apps are managed through **Activity → History → Manage apps**. Existing
-  tracking distinguishes these modes, and adding rules can promote a
-  History-only app without losing its recorded history. See
+- **Goal:** Make both rule-managed and History-only apps discoverable and
+  manageable from **Apps**, without duplicating tracking configuration or
+  changing how notifications are handled.
+- **Previous behavior:** Apps listed rule-managed apps. History-only apps were
+  managed through **Activity → History → Manage apps**. The general Add Apps
+  flow asked whether to set up rules or record History only. The History
+  manager showed installed apps with selection controls, rule-managed status
+  and a per-app management menu. See
   [Dashboard and Activity UI](dashboard-activity-ui.md) and
   [History-only tracking](history-only.md).
-- **Suggestions, not approved:** Use **Rules** and **History only** tabs within
-  Apps, reusing current app-management behavior rather than creating duplicate
-  tracking state.
-- **Dependencies:** Existing rule/History-only classification, app lists and
-  management flows. No dependency on NF-005 is established.
-- **Open questions:** Tabs or another section layout? Keep the existing
-  Activity entry point? Which actions should History-only rows expose?
-  How should paused apps or managed apps with no remaining rules be classified?
-  What priority should this have? Priority clarification was deferred.
-- **Verification considerations:** Check both lists and empty states, adding
-  and stopping tracking, adding/removing rules and bulk-apply undo, without
-  losing history or duplicating apps. Check uninstalled apps, Back navigation,
-  phone/tablet layouts, both themes, accessibility and app display names.
+
+#### Discussion and proposed direction
+
+The user prefers **Rules** and **History** tabs within Apps, without an
+additional All filter, and context-specific Add flows that avoid the current
+rules-versus-history choice sheet. **Apply rules** belongs only on Rules.
+The existing bulk-rule flow can still select History-only apps and promote
+them when rules are applied.
+
+The user confirmed selected History apps first, alphabetically, followed by
+other apps alphabetically, and removing the per-app Manage control from the
+History picker. The Activity entry point remains an add/remove picker.
+
+#### Implementation plan
+
+1. Add **Rules** and **History** tabs inside Apps; do not add an All tab or
+   another main navigation destination. Use the existing repository's
+   rule-managed and History-only classifications, with separate counts and
+   appropriate empty states. Keep paused rule-managed apps distinct from
+   History-only apps. Handle managed apps with no rules according to their
+   existing mode rather than silently converting them.
+2. Keep the existing rule-management actions and **Apply rules** on Rules.
+   Hide rule-specific bulk controls on History. Make Add open the appropriate
+   flow directly: rule setup from Rules and History selection from History.
+   Avoid the rules-versus-history choice sheet when the entry point already
+   determines the mode; preserve any other entry points until reviewed.
+3. Keep **Activity → History → Manage apps** as a shortcut to History
+   selection. Show selected History apps first, sorted by display name A–Z,
+   followed by unselected apps sorted A–Z. Preserve search and category
+   filtering. Checkboxes start or stop recording; stopping must retain
+   previously recorded notifications. Remove the per-app Manage control
+   from this picker; selection changes immediately regroup the list.
+4. Make an Apps → History row tappable to access **Add rules**, **Stop
+   recording** and **Delete recorded history**. Keep deletion separately
+   confirmed and scoped to History-source entries.
+5. Prevent duplicate app configurations or silent mode changes. Rule-managed
+   apps should not also be selectable as History-only; show them as
+   non-selectable **Using rules** entries. When promoting a
+   History-only app, preserve its identity and recorded history and promote
+   only when a rule is actually saved or applied. Canceling rule setup must
+   leave History-only mode intact. Preserve bulk-apply undo behavior.
+6. Preserve current dormant/uninstalled-app behavior, app display names,
+   responsive phone/tablet layouts, theme support, accessibility and navigation.
+   Do not add a new data store or setting unless a separate decision requires
+   it. Update the relevant existing documentation and targeted tests.
+
+#### Confirmed decisions
+
+- Open Rules by default without saving the tab selection between visits.
+- Open the rule editor directly from Rules → Add; canceling without saving
+  leaves a newly selected app untracked.
+- Preserve existing dormant/uninstalled-app behavior and last-rule deletion:
+  deleting the last rule removes the app from the managed list rather than
+  switching it to History-only.
+- Priority remains unconfirmed.
+
+#### Verification plan
+
+- Exercise both tabs and empty states, entry-point-specific Add behavior,
+  search/category filters and selected-first A–Z ordering, including ties,
+  missing icons and uninstalled apps.
+- Verify start/stop preserves History, deleting History requires its own
+  confirmation, and rule-managed apps cannot be duplicated as History-only.
+- Check rule setup save and cancel, removal of the last rule, paused apps,
+  bulk apply and undo, navigation/Back behavior, and Activity shortcut parity.
+- Run focused repository and widget checks for the affected flows, including
+  phone/tablet sizes, both themes, larger text, keyboard and screen-reader
+  labels. Inspect device behavior without uninstalling or resetting Notiflow.
+  Full test suites require separate user approval.
+
+#### Implementation and verification
+
+The confirmed tabs and context-specific flows are implemented. The History
+picker immediately regroups selected apps and keeps rule-managed apps
+non-selectable. Adding a rule to a new app saves the app and rule together;
+History promotion retains the existing identity. No new setting or storage
+location was introduced.
+
+Focused widget checks passed for Apps, History and rules; focused repository
+checks passed for History persistence, promotion, bulk undo and Reset All.
+The debug APK was installed in place and launched. Live notification capture,
+TalkBack and manual device interaction were not exercised in this pass.
 
 ## Catch-up Digest
 

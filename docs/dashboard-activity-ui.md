@@ -32,8 +32,14 @@ notification interception policy or retention.
 ## Navigation and details
 
 Phone and tablet navigation is **Dashboard | Apps | Activity | Settings**.
-The Apps page header is **Apps**; its managed-app section retains
-**MANAGED APPS**. Add Apps opens separately from Apps.
+The Apps page header is **Apps**. Its Rules and History tabs have no counts or
+selected checkmark and default to Rules on each visit. Both sections show the
+same **MANAGED APPS** heading with their own count, including zero. Rules
+retains **Apply rules**; History rows open their recording actions. Each tab
+opens the relevant Add Apps flow. See [History-only tracking](history-only.md).
+Rules and History app cards share their surface, outline, typography, icon
+slot, spacing and chevron. History cards show recording status and omit the
+Rules-only monitoring switch; tapping a History card opens its actions.
 
 Activity details use the shared sheet height limit, app display names and
 42 dp icons, not package identifiers. Single-message content scrolls within

@@ -2992,7 +2992,7 @@ void main() {
         },
       );
 
-      testWidgets('Add app sheet follows the app theme ($mode, $size)', (
+      testWidgets('History app sheet follows the app theme ($mode, $size)', (
         tester,
       ) async {
         tester.view.physicalSize = size;
@@ -3001,19 +3001,22 @@ void main() {
           tester.view.resetPhysicalSize();
           tester.view.resetDevicePixelRatio();
         });
-        mockPlatform.installedApps = const [
-          DiscoveredAppInfo(packageName: 'com.fresh', displayName: 'Fresh App'),
-        ];
+        await repository.startHistoryOnly(
+          packageName: 'com.fresh',
+          displayName: 'Fresh App',
+        );
         await tester.pumpWidget(
           MaterialApp(
             theme: AppTheme.lightTheme,
             darkTheme: AppTheme.darkTheme,
             themeMode: mode,
-            home: AddAppsScreen(repository: repository),
+            home: DashboardScreen(repository: repository),
           ),
         );
         await flushFontsAndSettle(tester);
-        await tester.tap(find.byKey(const ValueKey('add-app-com.fresh')));
+        await tester.tap(find.text('History'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('history-app-com.fresh')));
         await flushFontsAndSettle(tester);
 
         final sheet = find.byKey(const ValueKey('app-action-sheet'));
@@ -3034,21 +3037,21 @@ void main() {
           title.style!.color,
           isDark ? AppTheme.darkOnSurface : AppTheme.lightOnSurface,
         );
-        final label = tester.widget<Text>(find.text('Set up rules'));
+        final label = tester.widget<Text>(find.text('Add rules'));
         expect(label.style!.fontFamily, contains('PlusJakartaSans'));
         expect(label.style!.color, title.style!.color);
         expect(tester.getSize(sheet).width, lessThanOrEqualTo(560));
         expect(
-          tester.getRect(find.text('Record history only')).bottom,
+          tester.getRect(find.text('Delete recorded history')).bottom,
           lessThanOrEqualTo(size.height),
         );
 
-        await tester.tap(find.byKey(const ValueKey('history-action-rules')));
+        await tester.tap(find.byKey(const ValueKey('history-action-add-rules')));
         await tester.pump();
         await flushFontsAndSettle(tester);
-        expect(find.byType(AppDetailsScreen), findsOneWidget);
-        expect(repository.managedApps.single.packageName, 'com.fresh');
-        expect(repository.historyApps, isEmpty);
+        expect(find.byType(ScheduleEditorScreen), findsOneWidget);
+        expect(repository.managedApps, isEmpty);
+        expect(repository.historyApps.single.packageName, 'com.fresh');
         expect(tester.takeException(), isNull);
       });
     }
@@ -3913,7 +3916,7 @@ void main() {
     );
 
     testWidgets(
-      'History Add choice and cancelled promotion keep recording ($size)',
+      'Rules Add cancellation and History promotion preserve recording ($size)',
       (tester) async {
         tester.view.physicalSize = size;
         tester.view.devicePixelRatio = 1;
@@ -3936,18 +3939,19 @@ void main() {
         );
         await flushFontsAndSettle(tester);
         expect(repository.allManagedApps, isEmpty);
-        expect(find.text('Set up rules'), findsOneWidget);
-        await tester.tap(find.byKey(const ValueKey('history-action-history')));
+        expect(find.byType(ScheduleEditorScreen), findsOneWidget);
+        Navigator.of(tester.element(find.byType(ScheduleEditorScreen))).pop();
         await flushFontsAndSettle(tester);
-        expect(repository.managedApps, isEmpty);
+        expect(repository.allManagedApps, isEmpty);
+        await repository.startHistoryOnly(
+          packageName: 'com.example.history',
+          displayName: 'History App',
+        );
+        await tester.pump();
         final id = repository.historyApps.single.id;
         expect(find.text('History on'), findsOneWidget);
         await tester.tap(
-          find.byKey(const ValueKey('history-manage-com.example.history')),
-        );
-        await flushFontsAndSettle(tester);
-        await tester.tap(
-          find.byKey(const ValueKey('history-action-add-rules')),
+          find.byKey(const ValueKey('add-app-com.example.history')),
         );
         await flushFontsAndSettle(tester);
         expect(find.byType(ScheduleEditorScreen), findsOneWidget);
@@ -3985,6 +3989,7 @@ void main() {
       );
       await flushFontsAndSettle(tester);
       expect(find.text('Using rules'), findsOneWidget);
+      expect(find.text('Manage'), findsNothing);
       expect(
         find.byKey(const ValueKey('history-toggle-com.rules')),
         findsNothing,
@@ -3997,6 +4002,258 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets('Apps NF-006 sorts and immediately regroups History picker', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    mockPlatform.installedApps = const [
+      DiscoveredAppInfo(packageName: 'com.zulu', displayName: 'Zulu'),
+      DiscoveredAppInfo(packageName: 'com.beta', displayName: 'Beta'),
+      DiscoveredAppInfo(packageName: 'com.alpha', displayName: 'Alpha'),
+    ];
+    await repository.startHistoryOnly(packageName: 'com.zulu', displayName: 'Zulu');
+    await tester.pumpWidget(wrapWithTheme(
+      AddAppsScreen(repository: repository, historyManagement: true),
+    ));
+    await flushFontsAndSettle(tester);
+    double y(String name) => tester.getTopLeft(find.text(name)).dy;
+    expect(y('Zulu'), lessThan(y('Alpha')));
+    expect(y('Alpha'), lessThan(y('Beta')));
+    await tester.tap(find.byKey(const ValueKey('history-toggle-com.beta')));
+    await flushFontsAndSettle(tester);
+    expect(y('Beta'), lessThan(y('Zulu')));
+    expect(y('Zulu'), lessThan(y('Alpha')));
+    expect(find.byTooltip('Manage history'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Apps NF-006 saves a new rule and promotes History on save', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    mockPlatform.installedApps = const [
+      DiscoveredAppInfo(packageName: 'com.new', displayName: 'New App'),
+      DiscoveredAppInfo(packageName: 'com.history', displayName: 'History App'),
+    ];
+    await repository.startHistoryOnly(
+      packageName: 'com.history',
+      displayName: 'History App',
+    );
+    final historyId = repository.historyApps.single.id;
+    await tester.pumpWidget(wrapWithTheme(AddAppsScreen(repository: repository)));
+    await flushFontsAndSettle(tester);
+    await tester.tap(find.byKey(const ValueKey('add-app-com.new')));
+    await flushFontsAndSettle(tester);
+    expect(repository.managedApps, isEmpty);
+    await tester.tap(find.byKey(const ValueKey('schedule-save-fab')));
+    await flushFontsAndSettle(tester);
+    expect(repository.managedApps.single.displayName, 'New App');
+    expect(repository.schedules.single.appId, repository.managedApps.single.id);
+    await tester.tap(find.byKey(const ValueKey('add-app-com.history')));
+    await flushFontsAndSettle(tester);
+    expect(repository.historyApps.single.id, historyId);
+    await tester.tap(find.byKey(const ValueKey('schedule-save-fab')));
+    await flushFontsAndSettle(tester);
+    expect(repository.historyApps, isEmpty);
+    expect(repository.managedApps.where((a) => a.id == historyId), hasLength(1));
+    expect(repository.schedules.where((rule) => rule.appId == historyId), hasLength(1));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Apps NF-006 gates Apply rules and resets tab on navigation', (
+    tester,
+  ) async {
+    await repository.startHistoryOnly(packageName: 'com.history', displayName: 'History App');
+    await tester.pumpWidget(wrapWithTheme(
+      MainNavigationShell(repository: repository, initialIndex: MainNavigationShell.rulesTab),
+    ));
+    await flushFontsAndSettle(tester);
+    expect(find.byKey(const ValueKey('rules-apply-fab')), findsOneWidget);
+    await tester.tap(find.text('History'));
+    await flushFontsAndSettle(tester);
+    expect(find.byKey(const ValueKey('rules-apply-fab')), findsNothing);
+    expect(find.byKey(const ValueKey('history-app-com.history')), findsOneWidget);
+    await tester.tap(find.text('Dashboard').last);
+    await flushFontsAndSettle(tester);
+    await tester.tap(find.text('Apps').last);
+    await flushFontsAndSettle(tester);
+    expect(find.byKey(const ValueKey('rules-apply-fab')), findsOneWidget);
+    expect(find.byKey(const ValueKey('history-app-com.history')), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Apps tabs show counts in the shared section heading', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      wrapWithTheme(DashboardScreen(repository: repository)),
+    );
+    await flushFontsAndSettle(tester);
+
+    final tabs = find.byType(SegmentedButton<bool>);
+    final count = find.byKey(const ValueKey('managed-apps-count'));
+    expect(find.text('MANAGED APPS'), findsOneWidget);
+    expect(tester.widget<Text>(count).data, '0');
+    expect(find.descendant(of: tabs, matching: find.text('0')), findsNothing);
+    expect(find.descendant(of: tabs, matching: find.byIcon(Icons.check)), findsNothing);
+
+    final now = DateTime(2026);
+    await repository.addApp(ManagedApp(
+      id: 'rule-app',
+      packageName: 'com.rule',
+      displayName: 'Rule App',
+      createdAt: now,
+      updatedAt: now,
+    ));
+    await repository.startHistoryOnly(
+      packageName: 'com.history.one',
+      displayName: 'History One',
+    );
+    await repository.startHistoryOnly(
+      packageName: 'com.history.two',
+      displayName: 'History Two',
+    );
+    await flushFontsAndSettle(tester);
+    expect(tester.widget<Text>(count).data, '1');
+    expect(find.descendant(of: tabs, matching: find.text('1')), findsNothing);
+
+    await tester.tap(find.text('History'));
+    await flushFontsAndSettle(tester);
+    expect(find.text('MANAGED APPS'), findsOneWidget);
+    expect(tester.widget<Text>(count).data, '2');
+    expect(find.descendant(of: tabs, matching: find.text('2')), findsNothing);
+    expect(find.descendant(of: tabs, matching: find.byIcon(Icons.check)), findsNothing);
+
+    await repository.stopHistoryOnly(repository.historyApps.first.id);
+    await flushFontsAndSettle(tester);
+    expect(tester.widget<Text>(count).data, '1');
+    await repository.stopHistoryOnly(repository.historyApps.single.id);
+    await flushFontsAndSettle(tester);
+    expect(tester.widget<Text>(count).data, '0');
+    expect(find.text('No apps recording history yet'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  for (final size in [
+    const Size(390, 844),
+    const Size(800, 1200),
+    const Size(1024, 1100),
+  ]) {
+    for (final mode in [ThemeMode.light, ThemeMode.dark]) {
+      testWidgets('Apps cards share their design at $size in $mode', (
+        tester,
+      ) async {
+        tester.view.physicalSize = size;
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        final now = DateTime(2026);
+        await repository.addApp(ManagedApp(
+          id: 'rules-app',
+          packageName: 'com.rules',
+          displayName: 'A very long Rules application name',
+          createdAt: now,
+          updatedAt: now,
+        ));
+        await repository.startHistoryOnly(
+          packageName: 'com.history',
+          displayName: 'A very long History application name',
+        );
+        await tester.pumpWidget(MaterialApp(
+          theme: AppTheme.lightTheme,
+          darkTheme: AppTheme.darkTheme,
+          themeMode: mode,
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context).copyWith(
+              textScaler: const TextScaler.linear(2),
+            ),
+            child: child!,
+          ),
+          home: DashboardScreen(repository: repository),
+        ));
+        await flushFontsAndSettle(tester);
+        final tabs = find.byType(SegmentedButton<bool>);
+        final count = find.byKey(const ValueKey('managed-apps-count'));
+        expect(tester.widget<Text>(count).data, '1');
+        expect(find.descendant(of: tabs, matching: find.byIcon(Icons.check)), findsNothing);
+        final rulesCard = find.byKey(const ValueKey('rules-app-com.rules'));
+        final rulesSurface = tester.widget<AnimatedContainer>(
+          find.descendant(of: rulesCard, matching: find.byType(AnimatedContainer)).first,
+        );
+        final rulesSize = tester.getSize(rulesCard);
+        final rulesName = tester.widget<Text>(
+          find.text('A very long Rules application name'),
+        );
+        expect(find.descendant(of: rulesCard, matching: find.byType(StitchSwitch)), findsOneWidget);
+        await tester.tap(find.text('History'));
+        await flushFontsAndSettle(tester);
+        expect(tester.widget<Text>(count).data, '1');
+        expect(find.descendant(of: tabs, matching: find.byIcon(Icons.check)), findsNothing);
+        final historyCard = find.byKey(const ValueKey('history-app-com.history'));
+        final historySurface = tester.widget<AnimatedContainer>(
+          find.descendant(of: historyCard, matching: find.byType(AnimatedContainer)).first,
+        );
+        final historyName = tester.widget<Text>(
+          find.text('A very long History application name'),
+        );
+        expect(tester.getSize(historyCard), rulesSize);
+        expect(historySurface.decoration, rulesSurface.decoration);
+        expect(historySurface.padding, rulesSurface.padding);
+        expect(historyName.style, rulesName.style);
+        expect(find.descendant(of: historyCard, matching: find.byType(StitchSwitch)), findsNothing);
+        expect(find.text('HISTORY ON'), findsOneWidget);
+        await tester.tap(historyCard);
+        await flushFontsAndSettle(tester);
+        expect(find.text('Stop recording'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      });
+    }
+
+    testWidgets('Apps NF-006 supports enlarged text on $size', (tester) async {
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await repository.startHistoryOnly(
+        packageName: 'com.history',
+        displayName: 'History App',
+      );
+      mockPlatform.installedApps = const [
+        DiscoveredAppInfo(packageName: 'com.history', displayName: 'History App'),
+        DiscoveredAppInfo(packageName: 'com.other', displayName: 'Other App'),
+      ];
+      await tester.pumpWidget(MaterialApp(
+        theme: AppTheme.lightTheme,
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(
+            textScaler: const TextScaler.linear(2),
+          ),
+          child: child!,
+        ),
+        home: DashboardScreen(repository: repository),
+      ));
+      await flushFontsAndSettle(tester);
+      await tester.tap(find.text('History'));
+      await flushFontsAndSettle(tester);
+      await tester.tap(find.byKey(const ValueKey('history-app-com.history')));
+      await flushFontsAndSettle(tester);
+      expect(find.text('Add rules'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      Navigator.of(tester.element(find.byKey(const ValueKey('app-action-sheet')))).pop();
+      await flushFontsAndSettle(tester);
+      await tester.tap(find.byKey(const ValueKey('history-add-app-fab')));
+      await flushFontsAndSettle(tester);
+      expect(find.byKey(const ValueKey('history-toggle-com.history')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
 
   testWidgets(
     'History manager separates stop from confirmed deletion and reports errors',
@@ -4031,13 +4288,24 @@ void main() {
       );
       await tester.pumpWidget(
         wrapWithTheme(
-          AddAppsScreen(repository: repository, historyManagement: true),
+          DashboardScreen(repository: repository),
         ),
       );
       await flushFontsAndSettle(tester);
+      await tester.tap(find.text('History'));
+      await flushFontsAndSettle(tester);
       final manage = find.byKey(
-        const ValueKey('history-manage-com.example.history'),
+        const ValueKey('history-app-com.example.history'),
       );
+      await tester.tap(manage);
+      await flushFontsAndSettle(tester);
+      await tester.tap(find.byKey(const ValueKey('history-action-delete')));
+      await flushFontsAndSettle(tester);
+      await tester.tap(find.text('Cancel'));
+      await flushFontsAndSettle(tester);
+      expect(deletes, isEmpty);
+      expect(repository.historyApps, hasLength(1));
+
       Future<void> requestDeletion() async {
         await tester.tap(manage);
         await flushFontsAndSettle(tester);
@@ -4056,9 +4324,9 @@ void main() {
       await requestDeletion();
       expect(deletes, ['com.example.history']);
       expect(repository.historyApps, hasLength(1));
-      await tester.tap(
-        find.byKey(const ValueKey('history-toggle-com.example.history')),
-      );
+      await tester.tap(manage);
+      await flushFontsAndSettle(tester);
+      await tester.tap(find.byKey(const ValueKey('history-action-stop')));
       await flushFontsAndSettle(tester);
       expect(repository.historyApps, isEmpty);
       expect(deletes, hasLength(1));
@@ -5823,8 +6091,11 @@ void main() {
     expect(find.text('UNINSTALLED'), findsOneWidget);
 
     await tester.tap(find.byType(StitchSwitch), warnIfMissed: false);
-    await tester.pump();
+    await flushFontsAndSettle(tester);
     expect(repository.managedApps.single.enabled, isTrue);
+    expect(find.byType(AppDetailsScreen), findsOneWidget);
+    Navigator.of(tester.element(find.byType(AppDetailsScreen))).pop();
+    await flushFontsAndSettle(tester);
 
     await tester.tap(find.text('Gone App'));
     await flushFontsAndSettle(tester);
