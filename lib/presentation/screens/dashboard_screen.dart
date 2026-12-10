@@ -22,6 +22,8 @@ import '../widgets/quick_mute_card.dart';
 import '../widgets/animated_fab_label.dart';
 import '../widgets/bottom_sheet_constraints.dart';
 import '../widgets/stitch_header.dart';
+import '../widgets/app_icon_fallback.dart';
+import '../widgets/metric_card_style.dart';
 import 'add_apps_screen.dart';
 import 'app_details_screen.dart';
 import 'bulk_apply_screen.dart';
@@ -881,37 +883,6 @@ class DashboardScreenState extends State<DashboardScreen>
     }
   }
 
-  IconData _getDefaultIconForApp(String name) {
-    final lower = name.toLowerCase();
-    if (lower.contains('chat') ||
-        lower.contains('whatsapp') ||
-        lower.contains('telegram') ||
-        lower.contains('message')) {
-      return Icons.chat_bubble_rounded;
-    }
-    if (lower.contains('slack') ||
-        lower.contains('team') ||
-        lower.contains('meet')) {
-      return Icons.workspaces_rounded;
-    }
-    if (lower.contains('mail') ||
-        lower.contains('gmail') ||
-        lower.contains('outlook')) {
-      return Icons.mail_rounded;
-    }
-    if (lower.contains('insta') ||
-        lower.contains('photo') ||
-        lower.contains('camera')) {
-      return Icons.photo_camera_rounded;
-    }
-    if (lower.contains('tweet') ||
-        lower.contains('twitter') ||
-        lower.contains('x')) {
-      return Icons.tag_rounded;
-    }
-    return Icons.widgets_rounded;
-  }
-
   Future<void> _deleteSelectedApps() async {
     final count = _selectedAppIds.length;
     if (count == 0) return;
@@ -963,8 +934,6 @@ class DashboardScreenState extends State<DashboardScreen>
           )
         : AppTheme.permittedSurface;
     if (!isTablet) {
-      final cardBorder = isDark ? const Color(0xFF2A362F) : Colors.transparent;
-
       Widget phoneCard({
         required String label,
         required int? count,
@@ -981,17 +950,10 @@ class DashboardScreenState extends State<DashboardScreen>
             borderRadius: BorderRadius.circular(12),
             child: Ink(
               padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: background,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: cardBorder),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withOpacity(isDark ? 0.2 : 0.05),
-                    blurRadius: 2,
-                    offset: const Offset(0, 1),
-                  ),
-                ],
+              decoration: metricCardDecoration(
+                background: background,
+                isDark: isDark,
+                shadowColor: Colors.black.withOpacity(isDark ? 0.2 : 0.05),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -1000,11 +962,9 @@ class DashboardScreenState extends State<DashboardScreen>
                     label.toUpperCase(),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: GoogleFonts.plusJakartaSans(
-                      fontSize: 11,
-                      fontWeight: isDark ? FontWeight.w600 : FontWeight.w700,
+                    style: metricCardLabelStyle(
+                      isDark: isDark,
                       color: textMuted,
-                      letterSpacing: 0.6,
                     ),
                   ),
                   const SizedBox(height: 8),
@@ -1941,7 +1901,7 @@ class DashboardScreenState extends State<DashboardScreen>
                         fit: BoxFit.cover,
                       )
                     : Icon(
-                        _getDefaultIconForApp(app.displayName),
+                        appIconFallback(app.displayName),
                         color: textMain,
                         size: 24,
                       ),

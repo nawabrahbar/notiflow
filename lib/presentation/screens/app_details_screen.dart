@@ -12,6 +12,7 @@ import '../widgets/stitch_header.dart';
 import '../widgets/stitch_switch.dart';
 import '../widgets/app_toast.dart';
 import '../widgets/app_dialog.dart';
+import '../widgets/app_icon_fallback.dart';
 import 'main_navigation_shell.dart';
 import 'schedule_editor_screen.dart';
 
@@ -31,37 +32,6 @@ class AppDetailsScreen extends StatelessWidget {
     required this.repository,
     required this.app,
   });
-
-  IconData _getDefaultIconForApp(String name) {
-    final lower = name.toLowerCase();
-    if (lower.contains('chat') ||
-        lower.contains('whatsapp') ||
-        lower.contains('telegram') ||
-        lower.contains('message')) {
-      return Icons.chat_bubble_rounded;
-    }
-    if (lower.contains('slack') ||
-        lower.contains('team') ||
-        lower.contains('meet')) {
-      return Icons.workspaces_rounded;
-    }
-    if (lower.contains('mail') ||
-        lower.contains('gmail') ||
-        lower.contains('outlook')) {
-      return Icons.mail_rounded;
-    }
-    if (lower.contains('insta') ||
-        lower.contains('photo') ||
-        lower.contains('camera')) {
-      return Icons.photo_camera_rounded;
-    }
-    if (lower.contains('tweet') ||
-        lower.contains('twitter') ||
-        lower.contains('x')) {
-      return Icons.tag_rounded;
-    }
-    return Icons.apps_rounded;
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -229,8 +199,9 @@ class AppDetailsScreen extends StatelessWidget {
                                     fit: BoxFit.cover,
                                   )
                                 : Icon(
-                                    _getDefaultIconForApp(
+                                    appIconFallback(
                                       currentApp.displayName,
+                                      context: AppIconContext.details,
                                     ),
                                     color: textMain,
                                     size: 26,

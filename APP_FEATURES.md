@@ -47,6 +47,7 @@ the current navigation and metric UI are described in
 
 - [Documentation protocol](docs/documentation-protocol.md)
 - [UI design protocol](docs/ui-design-protocol.md)
+- [UI element protocol](docs/ui-element-protocol.md)
 - [UI component and screen inventory](docs/ui-component-inventory.md)
 - [Bottom-sheet protocol](docs/bottom-sheet-protocol.md)
 - [Dialog design protocol](docs/dialog-design-protocol.md)

@@ -3,20 +3,25 @@
 ## Status and scope
 
 This protocol guides changes to Notiflow's app-owned UI. It complements the
-[dialog](dialog-design-protocol.md), [bottom-sheet](bottom-sheet-protocol.md),
-and [test](test-protocol.md) protocols. It is a standard for affected work,
+[UI element](ui-element-protocol.md), [dialog](dialog-design-protocol.md),
+[bottom-sheet](bottom-sheet-protocol.md), and [test](test-protocol.md)
+protocols. It is a standard for affected work,
 not a claim that every existing screen already conforms.
 
 ## Before changing a screen
 
-- Read the [component and screen inventory](ui-component-inventory.md),
-  relevant feature documentation and UI protocols, then inspect the existing
-  screen, related components and applicable design references.
+- Read the [UI element protocol](ui-element-protocol.md), the
+  [component and screen inventory](ui-component-inventory.md), relevant
+  feature documentation and UI protocols, then inspect the existing screen,
+  related components and applicable design references.
 - Treat the current app theme and established component patterns as the
   implementation reference. The design-reference files provide visual context;
   do not introduce a separate palette when the app already has theme tokens.
 - Identify related screens and states that should remain visually consistent.
-  Reuse or extract shared components where they represent the same UI pattern.
+  Follow the UI element protocol for every element, including one-off and
+  screen-local elements. Reuse an equivalent shared component; when creating
+  another instance of a matching local element, extract and use a shared
+  implementation for both.
 - Distinguish presentation from behavior. Matching another screen must not
   introduce misleading controls, change existing actions or alter data. Discuss
   material behavioral decisions before implementing them.

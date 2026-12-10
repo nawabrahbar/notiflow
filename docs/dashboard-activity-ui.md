@@ -24,6 +24,8 @@ notification interception policy or retention.
 - Phone counts retain the 26 dp Newsreader style. Numbers and item labels share
   an alphabetic baseline when on one line; narrow layouts can wrap without
   shrinking the typography. Both phone cards have equal height.
+- Phone Dashboard and Weekly Insights metrics share their surface and label
+  styling, while retaining their separate layouts and interactions.
 - MUTED and ALERTS badges were removed from Dashboard metrics. Intercepted uses
   a light orange tint from the primary palette; Permitted uses the green
   permitted surface. Dark mode uses restrained primary/secondary tints.
@@ -49,7 +51,8 @@ the bounded sheet rather than expanding beyond the available screen.
 
 Clear Log captures the active filter when opening its selection sheet.
 Only apps with entries in that scope appear. App rows use display names,
-icons or fallback icons, and the **APPS TO CLEAR** heading.
+icons or fallback icons, and the **APPS TO CLEAR** heading. The sheet uses the
+shared heading, section heading and panel elements also used by backup sheets.
 
 | Scope | Effect |
 | --- | --- |

@@ -97,6 +97,10 @@ Digest exports retain each included event's read state. Older backups without
 that field use the window's reviewed state. Digest export continues to include
 ended windows only; an active window is not included until its release minute.
 
+Backup sheets share their heading, section heading, panel, and action styles
+with the applicable Clear Activity and Move In sheet elements.
+The import-complete and Apply Rules result sheets share their result heading.
+
 App selections, review lists, replacement ranges, and completion sections show
 the app icon beside its display name. Icons come from the current device; when
 an icon is unavailable, an initial (or `?` for an unavailable name) is shown.

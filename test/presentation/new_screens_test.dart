@@ -44,6 +44,8 @@ import 'package:notification_handler/presentation/widgets/stitch_switch.dart';
 import 'package:notification_handler/presentation/widgets/whats_new_sheet.dart';
 import 'package:notification_handler/presentation/widgets/move_apps_sheet.dart';
 import 'package:notification_handler/presentation/widgets/frosted_search_bar.dart';
+import 'package:notification_handler/presentation/widgets/app_icon_fallback.dart';
+import 'package:notification_handler/presentation/widgets/frosted_search_list_fade.dart';
 import 'package:notification_handler/presentation/theme/app_theme.dart';
 import 'package:notification_handler/main.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -230,6 +232,31 @@ Future<void> openSettingsCategory(
 }
 
 void main() {
+  test('App icon fallback preserves context-specific matching', () {
+    expect(appIconFallback('Chat Mail'), Icons.chat_bubble_rounded);
+    expect(appIconFallback('Signal'), Icons.widgets_rounded);
+    expect(
+      appIconFallback('Signal', context: AppIconContext.activity),
+      Icons.chat_bubble_rounded,
+    );
+    expect(
+      appIconFallback('Discord', context: AppIconContext.activity),
+      Icons.workspaces_rounded,
+    );
+    expect(
+      appIconFallback('Phone', context: AppIconContext.activity),
+      Icons.call_rounded,
+    );
+    expect(appIconFallback('Twitter'), Icons.tag_rounded);
+    expect(
+      appIconFallback('Twitter', context: AppIconContext.activity),
+      Icons.notifications_paused_rounded,
+    );
+    expect(
+      appIconFallback('Unknown', context: AppIconContext.details),
+      Icons.apps_rounded,
+    );
+  });
   TestWidgetsFlutterBinding.ensureInitialized();
 
   late MockPlatformService mockPlatform;
@@ -1708,6 +1735,15 @@ void main() {
       ),
     );
     await flushFontsAndSettle(tester);
+    final dashboardMetric = find.byKey(const ValueKey('dashboard-intercepted'));
+    final dashboardLabel = tester.widget<Text>(
+      find.descendant(of: dashboardMetric, matching: find.text('INTERCEPTED')),
+    );
+    final dashboardDecoration = tester
+        .widget<Ink>(
+          find.descendant(of: dashboardMetric, matching: find.byType(Ink)).first,
+        )
+        .decoration! as BoxDecoration;
     await tester.scrollUntilVisible(
       find.byKey(const ValueKey('dashboard-insights')),
       250,
@@ -1721,6 +1757,15 @@ void main() {
     expect(find.byType(StitchHeader), findsOneWidget);
     expect(find.byType(StitchThemeSwitch), findsOneWidget);
     expect(find.byType(BackButton), findsNothing);
+    final insightsMetric = find.byKey(const ValueKey('insights-metric-silenced'));
+    final insightsLabel = tester.widget<Text>(
+      find.descendant(of: insightsMetric, matching: find.text('SILENCED')),
+    );
+    final insightsDecoration =
+        tester.widget<Container>(insightsMetric).decoration! as BoxDecoration;
+    expect(insightsLabel.style, dashboardLabel.style);
+    expect(insightsDecoration.borderRadius, dashboardDecoration.borderRadius);
+    expect(insightsDecoration.border, dashboardDecoration.border);
     await tester.binding.handlePopRoute();
     await flushFontsAndSettle(tester);
     expect(find.byType(InsightsScreen), findsNothing);
@@ -6560,6 +6605,7 @@ void main() {
         );
         await flushFontsAndSettle(tester);
 
+        expect(find.byType(FrostedSearchListFade), findsOneWidget);
         final add = find.byKey(const ValueKey('add-app-com.app0'));
         final buttonBefore = tester.widget(add);
         final rectBefore = tester.getRect(add);
@@ -7156,6 +7202,82 @@ void main() {
         expect(tester.takeException(), isNull);
       },
     );
+  }
+
+  for (final mode in [ThemeMode.light, ThemeMode.dark]) {
+    testWidgets('Backup and Move In share sheet presentation: $mode', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme,
+          darkTheme: AppTheme.darkTheme,
+          themeMode: mode,
+          home: Builder(
+            builder: (context) => Scaffold(
+              body: Column(
+                children: [
+                  TextButton(
+                    onPressed: () => showBackupExportDialog(context),
+                    child: const Text('Open backup'),
+                  ),
+                  TextButton(
+                    onPressed: () => showMoveAppsSheet(
+                      context,
+                      repository: repository,
+                      category: 'messaging',
+                      apps: const [
+                        DiscoveredAppInfo(
+                          packageName: 'example.shared',
+                          displayName: 'Example',
+                        ),
+                      ],
+                    ),
+                    child: const Text('Open move'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Open backup'));
+      await flushFontsAndSettle(tester);
+      final backupStyle = tester
+          .widget<Text>(find.text('Choose backup contents'))
+          .style;
+      final backupCancel = tester.widget<OutlinedButton>(
+        find.widgetWithText(OutlinedButton, 'Cancel'),
+      );
+      final backupConfirm = tester.widget<FilledButton>(
+        find.widgetWithText(FilledButton, 'Choose file'),
+      );
+      await tester.ensureVisible(find.widgetWithText(OutlinedButton, 'Cancel'));
+      await tester.tap(find.widgetWithText(OutlinedButton, 'Cancel'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Open move'));
+      await flushFontsAndSettle(tester);
+      final moveStyle = tester
+          .widget<Text>(find.text('Move apps to Messaging'))
+          .style;
+      final moveCancel = tester.widget<OutlinedButton>(
+        find.byKey(const ValueKey('move-apps-cancel')),
+      );
+      final moveConfirm = tester.widget<FilledButton>(
+        find.byKey(const ValueKey('move-apps-confirm')),
+      );
+      expect(moveStyle, backupStyle);
+      expect(
+        moveCancel.style!.shape!.resolve({}),
+        backupCancel.style!.shape!.resolve({}),
+      );
+      expect(
+        moveConfirm.style!.shape!.resolve({}),
+        backupConfirm.style!.shape!.resolve({}),
+      );
+      expect(tester.takeException(), isNull);
+    });
   }
 
   testWidgets('Backup export selection and privacy use bottom sheets', (
@@ -10617,6 +10739,7 @@ void main() {
           await tester.pumpAndSettle();
         }
         final search = find.byKey(const ValueKey('bulk-search'));
+        expect(find.byType(FrostedSearchListFade), findsOneWidget);
         final bottomAction = find.byKey(ValueKey(
           scenario.size.width < 600 ? 'bulk-next' : 'bulk-apply',
         ));

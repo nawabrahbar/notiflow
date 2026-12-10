@@ -16,6 +16,8 @@ import '../widgets/app_toast.dart';
 import '../widgets/app_category_chips.dart';
 import '../widgets/move_apps_sheet.dart';
 import '../widgets/frosted_search_bar.dart';
+import '../widgets/app_icon_fallback.dart';
+import '../widgets/frosted_search_list_fade.dart';
 import 'app_details_screen.dart';
 import 'schedule_editor_screen.dart';
 
@@ -190,37 +192,6 @@ class _AddAppsScreenState extends State<AddAppsScreen> {
     _searchController.dispose();
     _scrollController.dispose();
     super.dispose();
-  }
-
-  IconData _getDefaultIconForApp(String name) {
-    final lower = name.toLowerCase();
-    if (lower.contains('chat') ||
-        lower.contains('whatsapp') ||
-        lower.contains('telegram') ||
-        lower.contains('message')) {
-      return Icons.chat_bubble_rounded;
-    }
-    if (lower.contains('slack') ||
-        lower.contains('team') ||
-        lower.contains('meet')) {
-      return Icons.workspaces_rounded;
-    }
-    if (lower.contains('mail') ||
-        lower.contains('gmail') ||
-        lower.contains('outlook')) {
-      return Icons.mail_rounded;
-    }
-    if (lower.contains('insta') ||
-        lower.contains('photo') ||
-        lower.contains('camera')) {
-      return Icons.photo_camera_rounded;
-    }
-    if (lower.contains('tweet') ||
-        lower.contains('twitter') ||
-        lower.contains('x')) {
-      return Icons.tag_rounded;
-    }
-    return Icons.widgets_rounded;
   }
 
   Future<void> _runAppAction(
@@ -451,30 +422,9 @@ class _AddAppsScreenState extends State<AddAppsScreen> {
                                     children: [
                                       Positioned.fill(
                                         child: HeaderScrollTransition(
-                                          child: ShaderMask(
-                                            blendMode: BlendMode.dstIn,
-                                            shaderCallback: (bounds) {
-                                              final h = bounds.height <= 0
-                                                  ? 1.0
-                                                  : bounds.height;
-                                              double at(double px) => (px / h)
-                                                  .clamp(0.0, 1.0)
-                                                  .toDouble();
-                                              return LinearGradient(
-                                                begin: Alignment.topCenter,
-                                                end: Alignment.bottomCenter,
-                                                colors: const [
-                                                  Colors.black,
-                                                  Colors.black,
-                                                  Colors.transparent,
-                                                ],
-                                                stops: [
-                                                  0,
-                                                  at(h - _searchBarReserve - 8),
-                                                  at(h - 12),
-                                                ],
-                                              ).createShader(bounds);
-                                            },
+                                          child: FrostedSearchListFade(
+                                            startFromBottom:
+                                                _searchBarReserve + 8,
                                             child: !_cache.isLoaded
                                                 ? Center(
                                                     child:
@@ -744,7 +694,7 @@ class _AddAppsScreenState extends State<AddAppsScreen> {
               key: ValueKey('app-icon-${app.packageName}'),
               app: app,
               placeholder: Icon(
-                _getDefaultIconForApp(app.displayName),
+                appIconFallback(app.displayName),
                 color: textMain,
                 size: 22,
               ),

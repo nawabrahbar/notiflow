@@ -9,6 +9,9 @@ import '../theme/app_theme.dart';
 import 'app_toast.dart';
 import 'app_dialog.dart';
 import 'bottom_sheet_constraints.dart';
+import 'app_icon_avatar.dart';
+import 'sheet_elements.dart';
+import 'compact_app_identity.dart';
 
 /// Shows what an Apply Rules batch added, with per-rule ×, per-app × and
 /// Undo all. Every removal touches only schedules this batch created.
@@ -211,11 +214,9 @@ class _BulkApplyResultSheetState extends State<BulkApplyResultSheet> {
         return ConstrainedBox(
           constraints: BoxConstraints(maxHeight: maxHeight),
           child: Container(
-            decoration: BoxDecoration(
-              color: bg,
-              borderRadius:
-                  const BorderRadius.vertical(top: Radius.circular(24)),
-              border: Border.all(color: borderCol),
+            decoration: sheetResultFrameDecoration(
+              background: bg,
+              border: borderCol,
             ),
             child: SafeArea(
               top: false,
@@ -228,54 +229,16 @@ class _BulkApplyResultSheetState extends State<BulkApplyResultSheet> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Center(
-                          child: Container(
-                            width: 36,
-                            height: 4,
-                            decoration: BoxDecoration(
-                              color: high,
-                              borderRadius: BorderRadius.circular(2),
-                            ),
-                          ),
-                        ),
+                        sheetResultDragHandle(high),
                         const SizedBox(height: 18),
-                        Row(
-                          children: [
-                            Container(
-                              width: 40,
-                              height: 40,
-                              decoration: BoxDecoration(
-                                color: secContainer,
-                                borderRadius: BorderRadius.circular(12),
-                              ),
-                              child: Icon(Icons.check_rounded,
-                                  color: onSecContainer, size: 24),
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    'Rules applied',
-                                    style: GoogleFonts.newsreader(
-                                      fontSize: 22,
-                                      fontWeight: FontWeight.w600,
-                                      color: textMain,
-                                    ),
-                                  ),
-                                  Text(
-                                    summary,
-                                    key: const ValueKey('bulk-result-line'),
-                                    style: GoogleFonts.plusJakartaSans(
-                                      fontSize: 12.5,
-                                      color: textMuted,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ],
+                        sheetResultHeading(
+                          title: 'Rules applied',
+                          summary: summary,
+                          summaryKey: const ValueKey('bulk-result-line'),
+                          iconBackground: secContainer,
+                          iconColor: onSecContainer,
+                          textColor: textMain,
+                          mutedColor: textMuted,
                         ),
                         const SizedBox(height: 10),
                         Text(
@@ -338,61 +301,33 @@ class _BulkApplyResultSheetState extends State<BulkApplyResultSheet> {
                                   children: [
                                     Row(
                                       children: [
-                                        ClipRRect(
-                                          borderRadius:
-                                              BorderRadius.circular(9),
-                                          child: SizedBox(
-                                            width: 32,
-                                            height: 32,
-                                            child: icon != null
-                                                ? Image.memory(icon,
-                                                    fit: BoxFit.cover,
-                                                    gaplessPlayback: true)
-                                                : Container(
-                                                    color: high,
-                                                    alignment: Alignment.center,
-                                                    child: Text(
-                                                      a.app.displayName.isEmpty
-                                                          ? '?'
-                                                          : a.app.displayName[0]
-                                                              .toUpperCase(),
-                                                      style: GoogleFonts
-                                                          .plusJakartaSans(
-                                                        fontSize: 14,
-                                                        fontWeight:
-                                                            FontWeight.w700,
-                                                        color: textMuted,
-                                                      ),
-                                                    ),
-                                                  ),
-                                          ),
-                                        ),
-                                        const SizedBox(width: 12),
                                         Expanded(
-                                          child: Column(
-                                            crossAxisAlignment:
-                                                CrossAxisAlignment.start,
-                                            children: [
-                                              Text(
-                                                a.app.displayName,
-                                                maxLines: 1,
-                                                overflow: TextOverflow.ellipsis,
-                                                style:
-                                                    GoogleFonts.plusJakartaSans(
-                                                  fontSize: 13.5,
-                                                  fontWeight: FontWeight.w700,
-                                                  color: textMain,
+                                          child: CompactAppIdentity(
+                                            icon: AppIconAvatar(
+                                              iconBytes: icon,
+                                              fallback: Container(
+                                                color: high,
+                                                alignment: Alignment.center,
+                                                child: Text(
+                                                  a.app.displayName.isEmpty
+                                                      ? '?'
+                                                      : a.app.displayName[0]
+                                                          .toUpperCase(),
+                                                  style: GoogleFonts
+                                                      .plusJakartaSans(
+                                                    fontSize: 14,
+                                                    fontWeight: FontWeight.w700,
+                                                    color: textMuted,
+                                                  ),
                                                 ),
                                               ),
-                                              Text(
-                                                subtitle,
-                                                style:
-                                                    GoogleFonts.plusJakartaSans(
-                                                  fontSize: 11.5,
-                                                  color: textMuted,
-                                                ),
-                                              ),
-                                            ],
+                                            ),
+                                            name: a.app.displayName,
+                                            subtitle: subtitle,
+                                            nameColor: textMain,
+                                            subtitleColor: textMuted,
+                                            nameWeight: FontWeight.w700,
+                                            maxNameLines: 1,
                                           ),
                                         ),
                                         if (row.live.isNotEmpty)

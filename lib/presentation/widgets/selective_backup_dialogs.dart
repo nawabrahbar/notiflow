@@ -6,6 +6,7 @@ import '../../domain/models/import_report.dart';
 import '../theme/app_theme.dart';
 import 'bottom_sheet_constraints.dart';
 import 'import_app_row.dart';
+import 'sheet_elements.dart';
 
 const _categoryLabels = {
   'history': 'History',
@@ -14,94 +15,14 @@ const _categoryLabels = {
   'allowed': 'Allowed',
 };
 
-Widget _backupHeading(BuildContext context, String title, IconData icon) {
-  final colors = Theme.of(context).colorScheme;
-  return Row(
-    crossAxisAlignment: CrossAxisAlignment.center,
-    children: [
-      Container(
-        width: 40,
-        height: 40,
-        decoration: BoxDecoration(
-          color: colors.secondaryContainer,
-          borderRadius: BorderRadius.circular(12),
-        ),
-        child: Icon(icon, size: 22, color: colors.onSecondaryContainer),
-      ),
-      const SizedBox(width: 12),
-      Expanded(
-        child: Text(title, style: Theme.of(context).textTheme.headlineSmall),
-      ),
-    ],
-  );
-}
-
-Widget _backupSectionHeading(
-  BuildContext context,
-  String title,
-  IconData icon,
-) => Row(
-  children: [
-    Icon(icon, size: 20, color: Theme.of(context).colorScheme.primary),
-    const SizedBox(width: 8),
-    Expanded(
-      child: Text(
-        title,
-        style: Theme.of(context).textTheme.bodyMedium
-            ?.copyWith(fontWeight: FontWeight.w700, letterSpacing: 0.4),
-      ),
-    ),
-  ],
-);
-
-Widget _backupPanel(BuildContext context, List<Widget> children) {
-  final isDark = Theme.of(context).brightness == Brightness.dark;
-  final border = isDark
-      ? AppTheme.darkOutlineVariant
-      : AppTheme.lightOutlineVariant;
-  return Container(
-    padding: const EdgeInsets.all(14),
-    decoration: BoxDecoration(
-      color: isDark
-          ? AppTheme.darkSurfaceContainer
-          : AppTheme.lightSurfaceContainer,
-      borderRadius: BorderRadius.circular(14),
-      border: Border.all(color: border.withValues(alpha: isDark ? 0.3 : 0.35)),
-    ),
-    child: Material(
-      color: Colors.transparent,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: children,
-      ),
-    ),
-  );
-}
-
-ButtonStyle _backupPrimaryStyle(BuildContext context) => FilledButton.styleFrom(
-  padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
-  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-  textStyle: Theme.of(context).textTheme.labelLarge
-      ?.copyWith(fontWeight: FontWeight.w700),
-);
-
 Widget _backupCancelButton(
   BuildContext context,
   VoidCallback onPressed, {
   String label = 'Cancel',
 }) {
-  final colors = Theme.of(context).colorScheme;
   return OutlinedButton(
     onPressed: onPressed,
-    style: OutlinedButton.styleFrom(
-      foregroundColor: colors.onSurface,
-      side: BorderSide(color: colors.outlineVariant.withValues(alpha: 0.4)),
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-      textStyle: Theme.of(context).textTheme.labelLarge
-          ?.copyWith(fontWeight: FontWeight.w700),
-    ),
+    style: sheetSecondaryStyle(context),
     child: Text(label),
   );
 }
@@ -210,7 +131,7 @@ Future<bool?> showBackupConfirmationSheet(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
       if (isImportReview || isExportPrivacy)
-        _backupHeading(
+        sheetHeading(
           context,
           title,
           isImportReview
@@ -222,7 +143,7 @@ Future<bool?> showBackupConfirmationSheet(
       const SizedBox(height: 16),
       if (reviewSections != null) ...[
         for (final section in reviewSections) ...[
-          _backupPanel(context, [
+          sheetPanel(context, [
             ExpansionTile(
               key: ValueKey('import-review-${section.title}'),
               initiallyExpanded: true,
@@ -276,10 +197,10 @@ Future<bool?> showBackupConfirmationSheet(
           style: Theme.of(context).textTheme.bodyMedium?.copyWith(height: 1.5),
         ),
       ] else if (isImportReview)
-        _backupPanel(context, [Text.rich(content)])
+        sheetPanel(context, [Text.rich(content)])
       else if (isExportPrivacy)
-        _backupPanel(context, [
-          _backupSectionHeading(
+        sheetPanel(context, [
+          sheetSectionHeading(
             context,
             'Privacy warning',
             Icons.warning_amber_rounded,
@@ -320,7 +241,7 @@ Future<bool?> showBackupConfirmationSheet(
               ),
             FilledButton(
               style: isImportReview || isExportPrivacy
-                  ? _backupPrimaryStyle(context)
+                  ? sheetPrimaryStyle(context)
                   : null,
               onPressed: () => Navigator.pop(context, true),
               child: Text(confirmLabel),
@@ -377,10 +298,10 @@ class _ExportSelectionSheetState extends State<_ExportSelectionSheet> {
     mainAxisSize: MainAxisSize.min,
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
-      _backupHeading(context, 'Choose backup contents', Icons.backup_outlined),
+      sheetHeading(context, 'Choose backup contents', Icons.backup_outlined),
       const SizedBox(height: 16),
-      _backupPanel(context, [
-        _backupSectionHeading(context, 'Always included', Icons.lock_outline),
+      sheetPanel(context, [
+        sheetSectionHeading(context, 'Always included', Icons.lock_outline),
         const SizedBox(height: 8),
         Text(
           'Rules, apps and saved rules',
@@ -388,8 +309,8 @@ class _ExportSelectionSheetState extends State<_ExportSelectionSheet> {
         ),
       ]),
       const SizedBox(height: 12),
-      _backupPanel(context, [
-        _backupSectionHeading(context, 'Optional contents', Icons.tune_rounded),
+      sheetPanel(context, [
+        sheetSectionHeading(context, 'Optional contents', Icons.tune_rounded),
         const SizedBox(height: 4),
         CheckboxListTile(
           contentPadding: EdgeInsets.zero,
@@ -419,8 +340,8 @@ class _ExportSelectionSheetState extends State<_ExportSelectionSheet> {
         ),
       ]),
       const SizedBox(height: 12),
-      _backupPanel(context, [
-        _backupSectionHeading(context, 'Activity log', Icons.history_rounded),
+      sheetPanel(context, [
+        sheetSectionHeading(context, 'Activity log', Icons.history_rounded),
         const SizedBox(height: 4),
         Text(
           'Categories overlap. A notification selected in more than one '
@@ -454,7 +375,7 @@ class _ExportSelectionSheetState extends State<_ExportSelectionSheet> {
         children: [
           _backupCancelButton(context, () => Navigator.pop(context)),
           FilledButton(
-            style: _backupPrimaryStyle(context),
+            style: sheetPrimaryStyle(context),
             onPressed: () => Navigator.pop(
               context,
               BackupExportSelection(
@@ -618,7 +539,7 @@ class _ImportSelectionSheetState extends State<_ImportSelectionSheet> {
       Row(
         children: [
           Expanded(
-            child: _backupSectionHeading(context, title.toUpperCase(), icon),
+            child: sheetSectionHeading(context, title.toUpperCase(), icon),
           ),
           TextButton(
             onPressed: () => setState(() {
@@ -673,7 +594,7 @@ class _ImportSelectionSheetState extends State<_ImportSelectionSheet> {
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
       const SizedBox(height: 12),
-      _backupSectionHeading(context, '${label.toUpperCase()} BEHAVIOR', icon),
+      sheetSectionHeading(context, '${label.toUpperCase()} BEHAVIOR', icon),
       const SizedBox(height: 4),
       RadioGroup<BackupDataMode>(
         groupValue: value,
@@ -722,11 +643,7 @@ class _ImportSelectionSheetState extends State<_ImportSelectionSheet> {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _backupHeading(
-          context,
-          'Choose what to restore',
-          Icons.restore_rounded,
-        ),
+        sheetHeading(context, 'Choose what to restore', Icons.restore_rounded),
         const SizedBox(height: 12),
         Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -738,8 +655,8 @@ class _ImportSelectionSheetState extends State<_ImportSelectionSheet> {
                   : 'Choose which apps to include. This backup does not include saved rules.',
             ),
             const SizedBox(height: 12),
-            _backupPanel(context, [
-              _backupSectionHeading(
+            sheetPanel(context, [
+              sheetSectionHeading(
                 context,
                 'SAVED RULES',
                 Icons.bookmark_outline_rounded,
@@ -767,7 +684,7 @@ class _ImportSelectionSheetState extends State<_ImportSelectionSheet> {
               ],
             ]),
             const SizedBox(height: 12),
-            _backupPanel(context, [
+            sheetPanel(context, [
               _appPicker(
                 'Rules apps',
                 {
@@ -785,7 +702,7 @@ class _ImportSelectionSheetState extends State<_ImportSelectionSheet> {
             ]),
             if (hasSettings || _rulePackages.isNotEmpty) ...[
               const SizedBox(height: 12),
-              _backupPanel(context, [
+              sheetPanel(context, [
                 if (hasSettings)
                   CheckboxListTile(
                     contentPadding: EdgeInsets.zero,
@@ -826,8 +743,8 @@ class _ImportSelectionSheetState extends State<_ImportSelectionSheet> {
               ]),
             ],
             const SizedBox(height: 12),
-            _backupPanel(context, [
-              _backupSectionHeading(
+            sheetPanel(context, [
+              sheetSectionHeading(
                 context,
                 'ACTIVITY LOG',
                 Icons.history_rounded,
@@ -881,8 +798,8 @@ class _ImportSelectionSheetState extends State<_ImportSelectionSheet> {
               ],
             ]),
             const SizedBox(height: 12),
-            _backupPanel(context, [
-              _backupSectionHeading(
+            sheetPanel(context, [
+              sheetSectionHeading(
                 context,
                 'INSIGHTS APPS',
                 Icons.insights_rounded,

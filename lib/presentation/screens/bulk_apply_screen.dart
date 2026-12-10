@@ -16,6 +16,7 @@ import 'schedule_editor_screen.dart';
 import '../widgets/stitch_header.dart';
 import '../widgets/app_category_chips.dart';
 import '../widgets/frosted_search_bar.dart';
+import '../widgets/frosted_search_list_fade.dart';
 
 /// Short "Block · 9:00 AM - 5:00 PM · Mon-Fri" line for a saved rule.
 String savedRuleSummary(ScheduleRepository repo, RuleTemplate t) {
@@ -531,23 +532,8 @@ class _BulkApplyScreenState extends State<BulkApplyScreen> {
                   backgroundColor: MediaQuery.sizeOf(context).width >= 600
                       ? p.containerLow
                       : p.bg,
-                  child: ShaderMask(
-                    blendMode: BlendMode.dstIn,
-                    shaderCallback: (bounds) {
-                      final height = bounds.height <= 0 ? 1.0 : bounds.height;
-                      double at(double px) =>
-                          (px / height).clamp(0.0, 1.0).toDouble();
-                      return LinearGradient(
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
-                        colors: const [
-                          Colors.black,
-                          Colors.black,
-                          Colors.transparent,
-                        ],
-                        stops: [0, at(height - 104), at(height - 12)],
-                      ).createShader(bounds);
-                    },
+                  child: FrostedSearchListFade(
+                    startFromBottom: 104,
                     child: !_cache.isLoaded && all.isEmpty
                         ? Center(
                             child: CircularProgressIndicator(color: p.primary),

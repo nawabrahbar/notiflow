@@ -8,7 +8,9 @@ import '../theme/app_theme.dart';
 import 'app_toast.dart';
 import 'app_dialog.dart';
 import 'bottom_sheet_constraints.dart';
+import 'sheet_elements.dart';
 import 'import_app_row.dart';
+import 'compact_app_identity.dart';
 
 /// Shows the results of a backup import. Resolves to true on View Rules.
 /// Apps waiting for install can be removed from the vault via [repository].
@@ -320,10 +322,9 @@ class _ImportSummarySheetState extends State<ImportSummarySheet> {
     return ConstrainedBox(
       constraints: BoxConstraints(maxHeight: maxHeight),
       child: Container(
-        decoration: BoxDecoration(
-          color: bg,
-          borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-          border: Border.all(color: borderCol),
+        decoration: sheetResultFrameDecoration(
+          background: bg,
+          border: borderCol,
         ),
         child: SafeArea(
           top: false,
@@ -336,59 +337,20 @@ class _ImportSummarySheetState extends State<ImportSummarySheet> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Center(
-                      child: Container(
-                        width: 36,
-                        height: 4,
-                        decoration: BoxDecoration(
-                          color: isDark
-                              ? AppTheme.darkSurfaceContainerHigh
-                              : AppTheme.lightSurfaceContainerHigh,
-                          borderRadius: BorderRadius.circular(2),
-                        ),
-                      ),
+                    sheetResultDragHandle(
+                      isDark
+                          ? AppTheme.darkSurfaceContainerHigh
+                          : AppTheme.lightSurfaceContainerHigh,
                     ),
                     const SizedBox(height: 18),
-                    Row(
-                      children: [
-                        Container(
-                          width: 40,
-                          height: 40,
-                          decoration: BoxDecoration(
-                            color: secContainer,
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: Icon(
-                            Icons.check_rounded,
-                            color: onSecContainer,
-                            size: 24,
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'Import complete',
-                                style: GoogleFonts.newsreader(
-                                  fontSize: 22,
-                                  fontWeight: FontWeight.w600,
-                                  color: textMain,
-                                ),
-                              ),
-                              Text(
-                                summary,
-                                key: const ValueKey('import-summary-line'),
-                                style: GoogleFonts.plusJakartaSans(
-                                  fontSize: 12.5,
-                                  color: textMuted,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
+                    sheetResultHeading(
+                      title: 'Import complete',
+                      summary: summary,
+                      summaryKey: const ValueKey('import-summary-line'),
+                      iconBackground: secContainer,
+                      iconColor: onSecContainer,
+                      textColor: textMain,
+                      mutedColor: textMuted,
                     ),
                     const SizedBox(height: 14),
                   ],
@@ -901,42 +863,20 @@ class _AppRow extends StatelessWidget {
           Expanded(
             child: Opacity(
               opacity: dimmed ? 0.65 : 1,
-              child: Row(
-                children: [
-                  ImportAppIcon(
-                    app: ImportAppInfo(
-                      packageName: app.packageName,
-                      displayName: app.displayName,
-                    ),
-                    iconBytes: app.iconBytes,
-                    useCache: !dimmed,
+              child: CompactAppIdentity(
+                icon: ImportAppIcon(
+                  app: ImportAppInfo(
+                    packageName: app.packageName,
+                    displayName: app.displayName,
                   ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          app.displayName,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: GoogleFonts.plusJakartaSans(
-                            fontSize: 13.5,
-                            fontWeight: FontWeight.w600,
-                            color: p.textMain,
-                          ),
-                        ),
-                        Text(
-                          subtitle,
-                          style: GoogleFonts.plusJakartaSans(
-                            fontSize: 11.5,
-                            color: p.textMuted,
-                          ),
-                        ),
-                      ],
+                  iconBytes: app.iconBytes,
+                  useCache: !dimmed,
                     ),
-                  ),
-                ],
+                name: app.displayName,
+                subtitle: subtitle,
+                nameColor: p.textMain,
+                subtitleColor: p.textMuted,
+                maxNameLines: 1,
               ),
             ),
           ),

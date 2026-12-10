@@ -13,6 +13,7 @@ import 'app_category_chips.dart';
 import 'bottom_sheet_constraints.dart';
 import 'frosted_search_bar.dart';
 import 'import_app_row.dart';
+import 'sheet_elements.dart';
 
 Future<bool?> showMoveAppsSheet(
   BuildContext context, {
@@ -139,29 +140,10 @@ class _MoveAppsSheetState extends State<_MoveAppsSheet> {
                     Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Row(
-                          children: [
-                            Container(
-                              width: 40,
-                              height: 40,
-                              decoration: BoxDecoration(
-                                color: colors.secondaryContainer,
-                                borderRadius: BorderRadius.circular(12),
-                              ),
-                              child: Icon(
-                                appCategoryIcon(widget.category),
-                                size: 22,
-                                color: colors.onSecondaryContainer,
-                              ),
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: Text(
-                                'Move apps to ${appCategoryLabel(widget.category)}',
-                                style: theme.textTheme.headlineSmall,
-                              ),
-                            ),
-                          ],
+                        sheetHeading(
+                          context,
+                          'Move apps to ${appCategoryLabel(widget.category)}',
+                          appCategoryIcon(widget.category),
                         ),
                         const SizedBox(height: 8),
                         Text(
@@ -177,16 +159,10 @@ class _MoveAppsSheetState extends State<_MoveAppsSheet> {
                       height: math.max(160, constraints.maxHeight - 230),
                       child: Container(
                         clipBehavior: Clip.antiAlias,
-                        decoration: BoxDecoration(
-                          color: colors.surfaceContainer,
-                          borderRadius: BorderRadius.circular(14),
-                          border: Border.all(
-                            color: colors.outlineVariant.withValues(
-                              alpha: theme.brightness == Brightness.dark
-                                  ? 0.3
-                                  : 0.35,
-                            ),
-                          ),
+                        decoration: sheetPanelDecoration(
+                          context,
+                          backgroundColor: colors.surfaceContainer,
+                          borderColor: colors.outlineVariant,
                         ),
                         child: Material(
                           color: Colors.transparent,
@@ -302,25 +278,13 @@ class _MoveAppsSheetState extends State<_MoveAppsSheet> {
 
   Widget _buildActions(BuildContext context, double availableWidth) {
     final theme = Theme.of(context);
-    final colors = theme.colorScheme;
     final textStyle = theme.textTheme.labelLarge?.copyWith(
       fontWeight: FontWeight.w700,
     );
-    final shape = RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(14),
-    );
-    const padding = EdgeInsets.symmetric(horizontal: 20, vertical: 14);
     final cancel = OutlinedButton(
       key: const ValueKey('move-apps-cancel'),
       onPressed: _saving ? null : () => Navigator.pop(context),
-      style: OutlinedButton.styleFrom(
-        foregroundColor: colors.onSurface,
-        side: BorderSide(color: colors.outlineVariant.withValues(alpha: 0.4)),
-        padding: padding,
-        minimumSize: const Size(0, 48),
-        shape: shape,
-        textStyle: textStyle,
-      ),
+      style: sheetSecondaryStyle(context, minimumSize: const Size(0, 48)),
       child: const Text('Cancel'),
     );
     final confirm = FilledButton(
@@ -344,12 +308,7 @@ class _MoveAppsSheetState extends State<_MoveAppsSheet> {
                 _handleSaveFailure(error);
               }
             },
-      style: FilledButton.styleFrom(
-        padding: padding,
-        minimumSize: const Size(0, 48),
-        shape: shape,
-        textStyle: textStyle,
-      ),
+      style: sheetPrimaryStyle(context, minimumSize: const Size(0, 48)),
       child: Text(_saving ? 'Moving...' : 'Move In'),
     );
     final painter = TextPainter(

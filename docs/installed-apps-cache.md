@@ -92,6 +92,7 @@ name, and current assigned or automatic category; missing icons use the
 standard app-name placeholder. Icons are requested as rows appear and reused
 from the shared cache. The taller sheet remains within the 85% height limit
 and scrolls when the keyboard or enlarged text reduces available space.
+Its heading, panel decoration and button styles reuse the shared sheet elements.
 Confirming moves selected apps from their prior categories to the
 selected category; All apps still includes them. Cancel, Back and dismissal
 do not change assignments. Saving failure leaves the sheet open for retry.

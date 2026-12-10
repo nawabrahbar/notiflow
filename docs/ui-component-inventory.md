@@ -12,7 +12,8 @@ user-facing purpose rather than catalogued one widget at a time.
 
 Before implementing a UI change, use this inventory to locate the existing
 component and its related screens, inspect the current source, and follow the
-[UI design protocol](ui-design-protocol.md). The more detailed feature
+[UI design protocol](ui-design-protocol.md) and
+[UI element protocol](ui-element-protocol.md). The more detailed feature
 documents linked below describe behavior and decisions; when documents and
 code disagree, verify the current behavior and record the discrepancy rather
 than guessing. Design-reference HTML and images are reference material, not
@@ -67,12 +68,18 @@ component can be shared only when both presentation **and** behavior fit.
 | `animated_fab_label.dart` | `AnimatedFabLabel` animates label width and opacity for 250 ms, or immediately with reduced motion. Apps and Activity use it on right-anchored floating actions. Preserve tooltips when the label is collapsed. |
 | `app_dialog.dart` | `AppConfirmationDialog` is a scrollable 20 dp-corner alert, using theme typography, outlined Cancel and filled confirmation; destructive confirmation uses error colors. Dialog scope, cancel and Back behavior are defined by the caller. See [dialog protocol](dialog-design-protocol.md). |
 | `bottom_sheet_constraints.dart` | `bottomSheetConstraints` caps the whole sheet at 85% of screen height and defaults to 640 dp maximum width; some callers specify 560 dp. See [bottom-sheet protocol](bottom-sheet-protocol.md). |
+| `sheet_elements.dart` | Shared sheet and result headings, result frame and handle, section heading, panel decoration and action styles. Backup selection and review, Clear Activity, Move In, import summary and Apply Rules result reuse applicable elements; each retains its own flow and panel surface. Other sheets are not yet migrated. |
 | `app_toast.dart` | `AppToast`, `AppToastHost` and `AppToastBottomBar` provide one replaceable overlay toast, with success/info/warning/error variants, countdown, close and optional action. Default duration is 3 seconds, or 4 seconds with an action; tablet width is limited to 420 dp. Only the action result indicates an Undo tap. |
 | `quick_mute_card.dart` | Dashboard's `QuickMuteAllCard` has 15m/30m/1h presets, active status, remaining time, progress, +15m and End now. Busy, missing-access and refresh-error states are distinct. Buttons stack on narrow content or enlarged text. The Android launcher widget is a separate native rendering of the same state. |
 | `frosted_search_bar.dart` | Rounded, blurred search field shared by Add Apps, Apply Rules and the Move In sheet; its parent positions it above the bottom of the app list. |
+| `frosted_search_list_fade.dart` | Shared bottom fade for lists behind the Add Apps and Apply Rules search fields; each screen retains its own fade length and search placement. |
 | `move_apps_sheet.dart` | Category assignment sheet with a shared search, compact app icon/name/current-category rows and matched Cancel/Move In actions. |
 | `app_update_notice.dart` | Conditional secondary-container update banner, progress or error text, update action, Later, and a close action during progress. |
 | `import_app_row.dart` | `ImportDetailRow`, `ImportAppIcon` and `ImportAppNameRow` are backup/review rows. The icon is 32 dp with a name-initial/unknown fallback and optional installed-app cache. Their size is not the same as an Apps or Activity card icon. |
+| `app_icon_avatar.dart` | Shared clipped image and fallback slot for compact backup/review and Apply Rules result app icons. Each caller retains its own source, cache and fallback content. |
+| `compact_app_identity.dart` | Shared compact icon, app name and subtitle layout for backup/review rows, import summaries and Apply Rules results; the caller retains icon loading, name weight and trailing actions. |
+| `app_icon_fallback.dart` | Shared name-based fallback icon selection for Add Apps, Rules/History, App Details and Activity, retaining their context-specific matches and default icons. Backup/review rows continue to use their initial-based fallback. |
+| `metric_card_style.dart` | Shared phone Dashboard and Weekly Insights metric-card surface and label styles; their layouts, counts and tap behavior remain separate. Tablet Dashboard and Activity metrics have different presentations. |
 | `selective_backup_dialogs.dart` | Export/import selection and review sheets, themed checkboxes/radio controls, section panels, app rows, scope summaries and Cancel/Back/confirm actions. Their data semantics belong to [selective backup](selective-backup.md). |
 | `import_summary_sheet.dart` | Import summary with expandable sections and the Dormant Vault sheet with removable app rows. App removal requires its existing confirmation. |
 | `bulk_apply_result_sheet.dart` | Rules-applied summary, app rows, removable rule chips, per-app undo, Undo all and Done; each undo is separately confirmed. |
@@ -178,6 +185,9 @@ while loading. Do not expose package identifiers as fallback names.
   screen-reader names, selected state, focus order and touch targets require
   real accessibility review. No blanket accessibility or contrast compliance
   claim is made here.
+- The shared import and Apply Rules result heading retains its existing 24 dp
+  icon and result typography, which differ from the bottom-sheet protocol's
+  22 dp icon and title style. No visual harmonization has been made.
 - This inventory is derived from source and existing documentation. It does not
   include a new screenshot survey of every runtime state, launcher, system
   picker, orientation, OEM or text scale. Consult [test protocol](test-protocol.md)
