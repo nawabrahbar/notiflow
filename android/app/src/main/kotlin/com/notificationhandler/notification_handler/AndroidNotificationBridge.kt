@@ -815,6 +815,19 @@ class AndroidNotificationBridge(
                     result.error("SOCIAL_PROFILE_UNAVAILABLE", "This profile could not be opened.", null)
                 }
             }
+            "openPrivacyPolicy" -> {
+                try {
+                    context.startActivity(
+                        Intent(Intent.ACTION_VIEW, Uri.parse("https://nawabrahbar.github.io/notiflow/"))
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    )
+                    result.success(null)
+                } catch (error: ActivityNotFoundException) {
+                    result.error("PRIVACY_POLICY_UNAVAILABLE", "No app can open the privacy policy.", null)
+                } catch (error: SecurityException) {
+                    result.error("PRIVACY_POLICY_UNAVAILABLE", "The privacy policy could not be opened.", null)
+                }
+            }
             "openApp" -> {
                 val pkg = call.argument<String>("packageName")
                 if (pkg.isNullOrBlank()) {

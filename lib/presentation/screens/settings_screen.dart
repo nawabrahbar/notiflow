@@ -43,7 +43,7 @@ enum SettingsCategory {
 /// - Notifications & Behavior (Triage preferences, 12h/24h toggle, Catch-up Digest, Weekly Insights)
 /// - Backup & Data (.notiflow export/import, Dormant Vault, Danger Zone reset)
 /// - Privacy & Security (On-device storage, zero telemetry, security audit)
-/// - About & Updates (What's new, Rate Notiflow, in-app updates, licenses)
+/// - About & Updates (What's new, Rate Notiflow, privacy policy, updates, licenses)
 class SettingsScreen extends StatefulWidget {
   final ScheduleRepository repository;
   final bool showBackButton;
@@ -781,6 +781,8 @@ class _SettingsScreenState extends State<SettingsScreen>
           _buildWhatsNewEntry(p, ctx, popSubPage: popSubPage),
           SizedBox(height: p.isTablet ? 16 : 12),
           _buildRateAppEntry(p, ctx),
+          SizedBox(height: p.isTablet ? 16 : 12),
+          _buildPrivacyPolicyEntry(p, ctx),
           if (p.isTablet) ...[
             const SizedBox(height: 24),
             _buildDiagnosticsSection(p),
@@ -1161,6 +1163,21 @@ class _SettingsScreenState extends State<SettingsScreen>
     }
   }
 
+  Future<void> _openPrivacyPolicy(BuildContext ctx) async {
+    try {
+      await AndroidNotificationPlatform.openPrivacyPolicy();
+    } on Exception catch (error) {
+      debugPrint('Could not open privacy policy: $error');
+      if (ctx.mounted) {
+        AppToast.show(
+          ctx,
+          message: 'Could not open Privacy Policy.',
+          type: AppToastType.warning,
+        );
+      }
+    }
+  }
+
   Widget _buildWhatsNewEntry(
     _SettingsPalette p,
     BuildContext ctx, {
@@ -1232,6 +1249,43 @@ class _SettingsScreenState extends State<SettingsScreen>
                 ),
               ),
               Icon(Icons.chevron_right_rounded, color: p.textMuted),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildPrivacyPolicyEntry(_SettingsPalette p, BuildContext ctx) {
+    return Material(
+      color: p.card,
+      borderRadius: BorderRadius.circular(16),
+      child: InkWell(
+        key: const ValueKey('settings-privacy-policy'),
+        borderRadius: BorderRadius.circular(16),
+        onTap: () => _openPrivacyPolicy(ctx),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+          child: Row(
+            children: [
+              _iconBox(
+                Icons.privacy_tip_outlined,
+                bg: p.secContainer,
+                fg: p.onSecContainer,
+                circle: p.isTablet,
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('Privacy Policy', style: _titleStyle(p)),
+                    const SizedBox(height: 2),
+                    Text('Read our privacy policy online', style: _bodyStyle(p)),
+                  ],
+                ),
+              ),
+              Icon(Icons.open_in_new_rounded, color: p.textMuted),
             ],
           ),
         ),

@@ -26,6 +26,9 @@ class AndroidNotificationPlatform
   static Future<void> openSocialProfile(String profile) =>
       _channel.invokeMethod<void>('openSocialProfile', {'profile': profile});
 
+  static Future<void> openPrivacyPolicy() =>
+      _channel.invokeMethod<void>('openPrivacyPolicy');
+
   @override
   Future<Map<String, dynamic>> readBackupSnapshot({
     required Set<String> categories,

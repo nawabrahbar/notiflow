@@ -78,9 +78,9 @@ not inspected for this document.
    After publication, verify the live page and its links, and review the policy
    against current behavior and applicable requirements before relying on it.
 2. **Check the in-app policy and permission disclosure.** Google Play requires
-   a privacy policy link in the listing and within the app. A search of `lib/`
-   did not find an explicit link to the policy; verify the installed app and
-   Play Console before concluding one is missing. Onboarding explains that
+   a privacy policy link in the listing and within the app. The workspace app
+   includes a policy link under About & Updates; verify it in the installed
+   release and check the Play Console listing. Onboarding explains that
    notification access filters notifications, but its permission text should
    also be reviewed against Play's prominent-disclosure rules for background
    access and recording. Confirm whether additional disclosure and affirmative

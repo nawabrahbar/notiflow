@@ -9670,6 +9670,77 @@ void main() {
       ),
     ];
 
+    for (final scenario in [
+      (size: const Size(360, 800), mode: ThemeMode.light),
+      (size: const Size(360, 800), mode: ThemeMode.dark),
+      (size: const Size(800, 1200), mode: ThemeMode.light),
+      (size: const Size(800, 1200), mode: ThemeMode.dark),
+      (size: const Size(1024, 1100), mode: ThemeMode.light),
+      (size: const Size(1024, 1100), mode: ThemeMode.dark),
+    ]) {
+      testWidgets('Privacy Policy opens externally at $scenario', (
+        tester,
+      ) async {
+        const channel = MethodChannel('com.notificationhandler/bridge');
+        final messenger =
+            TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+        var launchCount = 0;
+        var failLaunch = false;
+        messenger.setMockMethodCallHandler(channel, (call) async {
+          if (call.method == 'openPrivacyPolicy') {
+            launchCount++;
+            if (failLaunch) {
+              throw PlatformException(code: 'PRIVACY_POLICY_UNAVAILABLE');
+            }
+          }
+          return null;
+        });
+        tester.view.physicalSize = scenario.size;
+        tester.view.devicePixelRatio = 1;
+        addTearDown(() {
+          messenger.setMockMethodCallHandler(channel, null);
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AppTheme.lightTheme,
+            darkTheme: AppTheme.darkTheme,
+            themeMode: scenario.mode,
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(context).copyWith(
+                textScaler: const TextScaler.linear(2),
+              ),
+              child: child!,
+            ),
+            home: SettingsScreen(repository: repository),
+          ),
+        );
+        await flushFontsAndSettle(tester);
+        final about = find.byKey(const ValueKey('settings-category-about'));
+        await tester.ensureVisible(about);
+        await tester.pumpAndSettle();
+        await tester.tap(about);
+        await flushFontsAndSettle(tester);
+        final policy = find.byKey(const ValueKey('settings-privacy-policy'));
+        await tester.ensureVisible(policy);
+        await tester.pumpAndSettle();
+        expect(find.text('Privacy Policy'), findsOneWidget);
+        await tester.tap(policy);
+        await tester.pump();
+        expect(launchCount, 1);
+        expect(tester.takeException(), isNull);
+
+        failLaunch = true;
+        await tester.tap(policy);
+        await tester.pump();
+        await tester.pump();
+        expect(launchCount, 2);
+        expect(find.text('Could not open Privacy Policy.'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      });
+    }
+
     testWidgets(
       'Root Hub lists social profiles after categories and opens their links',
       (tester) async {

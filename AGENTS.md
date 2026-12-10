@@ -69,6 +69,7 @@ When asked for a commit message, provide a complete commit command on one line,
 including for larger changes. When asked to write a commit message or command,
 remind the user to consider whether the app version should be updated. Do not
 change the version unless the user requests it.
+Do not include a Copilot Co-authored-by trailer in commit messages or commands.
 
 Never uninstall Notiflow from a device, including during installation or
 updates. If an install would require uninstalling, stop and inform the user.
