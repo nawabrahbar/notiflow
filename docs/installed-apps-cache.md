@@ -72,6 +72,41 @@ Things that make it worse:
 - When the user searches or changes the category chip, icons for the visible matching apps are fetched first.
 - The same rule adapts automatically to phone, the tablet 2-column grid (see `docs/design-reference/tablet/*/apps.png`), rotation and split-screen.
 
+#### App categories and Move In
+
+Add Apps and History management show icon-led filters for All apps, Messaging,
+Social, Work & Productivity, Food & Shopping, Travel & Transport, Finance,
+Entertainment, Games and System. Apply Rules uses the same filters and
+assignments. Android's app category and app-name or identifier heuristics
+provide an initial suggestion; they can be inaccurate. Apps without a match
+remain visible in All apps, with an Uncategorized label; there is no Other
+filter.
+
+The heading shows the number of apps matching the active filter and search.
+Its vertical position and the list position stay consistent when changing
+between All apps and a category with Move In.
+On a category other than All apps, **Move In** opens a searchable, multi-select
+sheet. It uses the shared frosted search at the bottom of the app list, with
+matching Cancel and Move In actions below it. Each row shows the app icon,
+name, and current assigned or automatic category; missing icons use the
+standard app-name placeholder. Icons are requested as rows appear and reused
+from the shared cache. The taller sheet remains within the 85% height limit
+and scrolls when the keyboard or enlarged text reduces available space.
+Its heading, panel decoration and button styles reuse the shared sheet elements.
+Confirming moves selected apps from their prior categories to the
+selected category; All apps still includes them. Cancel, Back and dismissal
+do not change assignments. Saving failure leaves the sheet open for retry.
+This only changes categorization, not rules or History recording. The picker
+uses the apps available in the current Add Apps or History management flow,
+including dormant History entries in the latter.
+
+Manual overrides are stored locally by app identifier in preferences, outside
+the encrypted activity database. They persist across restarts and are shared
+with Apply Rules and App Details. Reset All removes them; `.notiflow` exports
+do not include them. Uninstalling and reinstalling a selected app with the same
+identifier retains its override until Reset All. Custom categories are not
+implemented.
+
 ### Rules page and Schedule Rule Editor — **Decided**
 
 - No change needed for loading: these already use the icon and name saved with each managed app when it was added, and do not load the installed-apps list.

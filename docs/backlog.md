@@ -503,3 +503,17 @@ TalkBack and manual device interaction were not exercised in this pass.
   preserve any required live schedule state, and test that cleared metadata
   is absent after reopening the database without disturbing notification
   delivery or Insights.
+
+## App categories
+
+### NF-018: User-created app categories
+
+- **Status:** Deferred
+- **Priority:** Unconfirmed
+- **Request:** Let users create their own app categories and choose an icon.
+- **Context:** The current category work uses a fixed set of categories and
+  lets users move apps between them. Custom categories are intended for later.
+- **Suggested next steps:** Agree on creation, naming and icon selection, and
+  decide how editing and deletion should work before implementation. Assess
+  persistence, Reset All, backup behavior, accessibility and category filters
+  across Add Apps and Apply Rules.

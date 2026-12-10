@@ -16,6 +16,8 @@ import '../widgets/app_dialog.dart';
 import '../widgets/app_toast.dart';
 import '../widgets/animated_fab_label.dart';
 import '../widgets/bottom_sheet_constraints.dart';
+import '../widgets/sheet_elements.dart';
+import '../widgets/app_icon_fallback.dart';
 import 'add_apps_screen.dart';
 
 /// Activity Screen (Audit Trail) adhering strictly to Botanical Sanctuary / Nocturne design:
@@ -133,39 +135,6 @@ class ActivityScreenState extends State<ActivityScreen>
         );
       }
     });
-  }
-
-  IconData _getDefaultIconForApp(String name) {
-    final lower = name.toLowerCase();
-    if (lower.contains('chat') ||
-        lower.contains('whatsapp') ||
-        lower.contains('telegram') ||
-        lower.contains('signal') ||
-        lower.contains('message')) {
-      return Icons.chat_bubble_rounded;
-    }
-    if (lower.contains('slack') ||
-        lower.contains('team') ||
-        lower.contains('meet') ||
-        lower.contains('discord')) {
-      return Icons.workspaces_rounded;
-    }
-    if (lower.contains('mail') ||
-        lower.contains('gmail') ||
-        lower.contains('outlook')) {
-      return Icons.mail_rounded;
-    }
-    if (lower.contains('insta') ||
-        lower.contains('photo') ||
-        lower.contains('camera')) {
-      return Icons.photo_camera_rounded;
-    }
-    if (lower.contains('phone') ||
-        lower.contains('call') ||
-        lower.contains('dialer')) {
-      return Icons.call_rounded;
-    }
-    return Icons.notifications_paused_rounded;
   }
 
   /// Formats as "12 Sept, 11:40 PM" (or "12 Sept, 23:40" in 24-hour mode).
@@ -305,7 +274,7 @@ class ActivityScreenState extends State<ActivityScreen>
       return <String, dynamic>{
         'id': raw['id']?.toString() ?? '',
         'packageName': pkg,
-        'icon': _getDefaultIconForApp(displayName),
+        'icon': appIconFallback(displayName, context: AppIconContext.activity),
         'iconBytes': iconBytes,
         'appName': displayName,
         'isUninstalled': _appsCache.isUninstalled(pkg),
@@ -503,7 +472,8 @@ class ActivityScreenState extends State<ActivityScreen>
           : 'App name unavailable';
       final iconBytes = event['iconBytes'] as Uint8List?;
       final fallbackIcon =
-          event['icon'] as IconData? ?? _getDefaultIconForApp(displayName);
+          event['icon'] as IconData? ??
+          appIconFallback(displayName, context: AppIconContext.activity);
       final existing = appsByPackage[package];
       if (existing == null) {
         appsByPackage[package] = (
@@ -545,41 +515,11 @@ class ActivityScreenState extends State<ActivityScreen>
       builder: (sheetContext) => StatefulBuilder(
         builder: (context, update) {
           final colors = Theme.of(context).colorScheme;
-          final panelBorder = colors.outlineVariant.withValues(
-            alpha: isDark ? 0.3 : 0.35,
-          );
-
-          Widget panel(List<Widget> children) => Container(
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              color: colors.surfaceContainer,
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: panelBorder),
-            ),
-            child: Material(
-              color: Colors.transparent,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: children,
-              ),
-            ),
-          );
-
-          Widget sectionHeading(String title, IconData icon) => Row(
-            children: [
-              Icon(icon, size: 20, color: colors.primary),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  title,
-                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: 0.4,
-                  ),
-                ),
-              ),
-            ],
+          Widget panel(List<Widget> children) => sheetPanel(
+            context,
+            children,
+            backgroundColor: colors.surfaceContainer,
+            borderColor: colors.outlineVariant,
           );
 
           return SafeArea(
@@ -599,31 +539,10 @@ class ActivityScreenState extends State<ActivityScreen>
                       mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Row(
-                          children: [
-                            Container(
-                              width: 40,
-                              height: 40,
-                              decoration: BoxDecoration(
-                                color: colors.secondaryContainer,
-                                borderRadius: BorderRadius.circular(12),
-                              ),
-                              child: Icon(
-                                Icons.delete_sweep_outlined,
-                                size: 22,
-                                color: colors.onSecondaryContainer,
-                              ),
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: Text(
-                                copy.sheetTitle,
-                                style: Theme.of(context)
-                                    .textTheme
-                                    .headlineSmall,
-                              ),
-                            ),
-                          ],
+                        sheetHeading(
+                          context,
+                          copy.sheetTitle,
+                          Icons.delete_sweep_outlined,
                         ),
                         const SizedBox(height: 16),
                         panel([
@@ -753,7 +672,11 @@ class ActivityScreenState extends State<ActivityScreen>
                           ),
                         ]),
                         const SizedBox(height: 16),
-                        sectionHeading('APPS TO CLEAR', Icons.apps_rounded),
+                        sheetSectionHeading(
+                          context,
+                          'APPS TO CLEAR',
+                          Icons.apps_rounded,
+                        ),
                         const SizedBox(height: 8),
                         panel([
                           for (final app in apps)
@@ -2160,7 +2083,10 @@ class ActivityScreenState extends State<ActivityScreen>
                             fit: BoxFit.cover,
                           )
                         : Icon(
-                            _getDefaultIconForApp(appName),
+                            appIconFallback(
+                              appName,
+                              context: AppIconContext.activity,
+                            ),
                             size: 18,
                             color: textMain,
                           ),

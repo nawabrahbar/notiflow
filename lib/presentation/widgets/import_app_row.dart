@@ -6,8 +6,10 @@ import 'package:google_fonts/google_fonts.dart';
 import '../../data/services/installed_apps_cache.dart';
 import '../../domain/models/import_report.dart';
 import '../theme/app_theme.dart';
+import 'app_icon_avatar.dart';
+import 'compact_app_identity.dart';
 
-const importAppNameFontSize = 13.5;
+export 'compact_app_identity.dart' show importAppNameFontSize;
 
 class ImportDetailRow extends StatelessWidget {
   const ImportDetailRow({
@@ -80,31 +82,25 @@ class ImportAppIcon extends StatelessWidget {
             (useCache
                 ? InstalledAppsCache.instance.iconFor(app.packageName)
                 : null);
-        return ClipRRect(
-          borderRadius: BorderRadius.circular(9),
-          child: SizedBox(
-            width: 32,
-            height: 32,
-            child: icon != null
-                ? Image.memory(icon, fit: BoxFit.cover, gaplessPlayback: true)
-                : Container(
-                    color: isDark
-                        ? AppTheme.darkSurfaceContainerHigh
-                        : AppTheme.lightSurfaceContainerHigh,
-                    alignment: Alignment.center,
-                    child: Text(
-                      name.isEmpty || name == 'App name unavailable'
-                          ? '?'
-                          : name[0].toUpperCase(),
-                      style: GoogleFonts.plusJakartaSans(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w700,
-                        color: isDark
-                            ? AppTheme.darkOnSurfaceVariant
-                            : AppTheme.lightOnSurfaceVariant,
-                      ),
-                    ),
-                  ),
+        return AppIconAvatar(
+          iconBytes: icon,
+          fallback: Container(
+            color: isDark
+                ? AppTheme.darkSurfaceContainerHigh
+                : AppTheme.lightSurfaceContainerHigh,
+            alignment: Alignment.center,
+            child: Text(
+              name.isEmpty || name == 'App name unavailable'
+                  ? '?'
+                  : name[0].toUpperCase(),
+              style: GoogleFonts.plusJakartaSans(
+                fontSize: 14,
+                fontWeight: FontWeight.w700,
+                color: isDark
+                    ? AppTheme.darkOnSurfaceVariant
+                    : AppTheme.lightOnSurfaceVariant,
+              ),
+            ),
           ),
         );
       },
@@ -121,34 +117,10 @@ class ImportAppNameRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.symmetric(vertical: 5),
-    child: Row(
-      crossAxisAlignment: CrossAxisAlignment.center,
-      children: [
-        ImportAppIcon(app: app),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                app.displayName,
-                style: GoogleFonts.plusJakartaSans(
-                  fontSize: importAppNameFontSize,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-              if (subtitle != null)
-                Text(
-                  subtitle!,
-                  style: GoogleFonts.plusJakartaSans(
-                    fontSize: 11.5,
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
-                  ),
-                ),
-            ],
-          ),
-        ),
-      ],
+    child: CompactAppIdentity(
+      icon: ImportAppIcon(app: app),
+      name: app.displayName,
+      subtitle: subtitle,
     ),
   );
 }

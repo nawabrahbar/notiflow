@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../domain/engine/schedule_evaluator.dart';
+import '../../domain/engine/app_category.dart';
 import '../../domain/engine/backup_rule_planner.dart';
 import '../services/backup_codec.dart';
 import '../services/backup_inspection.dart';
@@ -32,6 +33,7 @@ class ScheduleRepository extends ChangeNotifier {
   static const String _keyVipBypass = 'pref_vip_bypass';
   static const String _keyDefaultScheduleMode = 'pref_default_schedule_mode';
   static const String _keyUse24HourFormat = 'pref_use_24_hour_format';
+  static const String _keyAppCategories = 'pref_app_categories';
 
   final NotificationPlatformInterface _platformService;
   final ScheduleEvaluator _evaluator;
@@ -40,6 +42,7 @@ class ScheduleRepository extends ChangeNotifier {
   List<ScheduleRule> _schedules = [];
   List<RuleTemplate> _ruleTemplates = [];
   Map<String, TemporaryOverride> _overrides = {}; // appId -> override
+  Map<String, String> _appCategories = {};
 
   bool _unmanagedAppsUntouched = true;
   bool _vipEmergencyBypass = true;
@@ -157,6 +160,26 @@ class ScheduleRepository extends ChangeNotifier {
   List<RuleTemplate> get ruleTemplates => List.unmodifiable(_ruleTemplates);
   List<RuleTemplate> get savedTemplates => ruleTemplates;
 
+  String categoryForApp(DiscoveredAppInfo app) =>
+      _appCategories[app.packageName] ?? appCategoryFor(app);
+
+  String? assignedCategoryForPackage(String packageName) =>
+      _appCategories[packageName];
+
+  Future<void> moveAppsToCategory(Set<String> packages, String category) async {
+    if (!isAssignableAppCategory(category) || packages.any((p) => p.isEmpty)) {
+      throw ArgumentError('Invalid app category or app identifier');
+    }
+    if (packages.isEmpty) return;
+    final updated = {..._appCategories, for (final p in packages) p: category};
+    final prefs = await SharedPreferences.getInstance();
+    if (!await prefs.setString(_keyAppCategories, jsonEncode(updated))) {
+      throw StateError('Could not save app categories');
+    }
+    _appCategories = updated;
+    notifyListeners();
+  }
+
   /// Formats a [TimeOfDayValue] adhering to the user's 12h or 24h preference.
   String formatTime(TimeOfDayValue time) {
     return _use24HourFormat ? time.format24Hour() : time.format12Hour();
@@ -180,6 +203,21 @@ class ScheduleRepository extends ChangeNotifier {
   /// original fully-awaited initialization behavior by default.
   Future<void> initialize({bool deferStartupMaintenance = false}) async {
     final prefs = await SharedPreferences.getInstance();
+
+    final categoriesJson = prefs.getString(_keyAppCategories);
+    if (categoriesJson != null) {
+      final decoded = jsonDecode(categoriesJson);
+      if (decoded is! Map ||
+          decoded.entries.any(
+            (entry) =>
+                entry.key is! String ||
+                entry.value is! String ||
+                !isAssignableAppCategory(entry.value as String),
+          )) {
+        throw const FormatException('Invalid saved app categories');
+      }
+      _appCategories = Map<String, String>.from(decoded);
+    }
 
     final appsJson = prefs.getString(_keyManagedApps);
     if (appsJson != null) {
@@ -331,6 +369,7 @@ class ScheduleRepository extends ChangeNotifier {
     _vipEmergencyBypass = true;
     _defaultScheduleMode = 'allow';
     _use24HourFormat = false;
+    _appCategories.clear();
     notifyListeners();
 
     final prefs = await SharedPreferences.getInstance();

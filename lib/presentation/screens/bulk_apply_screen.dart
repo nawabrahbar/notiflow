@@ -14,6 +14,9 @@ import '../../platform/notification_platform_interface.dart';
 import '../theme/app_theme.dart';
 import 'schedule_editor_screen.dart';
 import '../widgets/stitch_header.dart';
+import '../widgets/app_category_chips.dart';
+import '../widgets/frosted_search_bar.dart';
+import '../widgets/frosted_search_list_fade.dart';
 
 /// Short "Block · 9:00 AM - 5:00 PM · Mon-Fri" line for a saved rule.
 String savedRuleSummary(ScheduleRepository repo, RuleTemplate t) {
@@ -63,15 +66,6 @@ class _Candidate {
 }
 
 class _BulkApplyScreenState extends State<BulkApplyScreen> {
-  static const _categories = [
-    ('all', 'ALL APPS'),
-    ('messaging', 'MESSAGING'),
-    ('social', 'SOCIAL'),
-    ('productivity', 'PRODUCTIVITY'),
-    ('other', 'OTHER'),
-    ('system', 'SYSTEM'),
-  ];
-
   final InstalledAppsCache _cache = InstalledAppsCache.instance;
   final TextEditingController _search = TextEditingController();
   final Set<String> _ruleIds = {};
@@ -103,22 +97,26 @@ class _BulkApplyScreenState extends State<BulkApplyScreen> {
   }
 
   List<RuleTemplate> get _selectedTemplates => [
-        for (final t in widget.repository.ruleTemplates)
-          if (_ruleIds.contains(t.id)) t,
-      ];
+    for (final t in widget.repository.ruleTemplates)
+      if (_ruleIds.contains(t.id)) t,
+  ];
 
   /// Managed apps first, then every other installed app.
   List<_Candidate> _candidates() {
-    final managed = [
-      ...widget.repository.managedApps,
-      ...widget.repository.historyApps.where((a) => !a.isDormantVault),
-    ]
-      ..sort((a, b) =>
-          a.displayName.toLowerCase().compareTo(b.displayName.toLowerCase()));
+    final managed =
+        [
+          ...widget.repository.managedApps,
+          ...widget.repository.historyApps.where((a) => !a.isDormantVault),
+        ]..sort(
+          (a, b) => a.displayName.toLowerCase().compareTo(
+            b.displayName.toLowerCase(),
+          ),
+        );
     final managedPkgs = {for (final a in managed) a.packageName};
     String categoryOf(String pkg) {
       final info = _cache.appFor(pkg);
-      return info == null ? 'other' : appCategoryFor(info);
+      return widget.repository.assignedCategoryForPackage(pkg) ??
+          (info == null ? 'other' : appCategoryFor(info));
     }
 
     return [
@@ -135,7 +133,7 @@ class _BulkApplyScreenState extends State<BulkApplyScreen> {
             packageName: a.packageName,
             displayName: a.displayName,
             managed: null,
-            category: appCategoryFor(a),
+            category: widget.repository.categoryForApp(a),
           ),
     ];
   }
@@ -191,8 +189,10 @@ class _BulkApplyScreenState extends State<BulkApplyScreen> {
     final p = _Palette.of(context);
     final all = _candidates();
     final shown = _filtered(all);
-    final preview = widget.repository
-        .previewBulkApply(_selectedTemplates, _packages);
+    final preview = widget.repository.previewBulkApply(
+      _selectedTemplates,
+      _packages,
+    );
 
     return Scaffold(
       backgroundColor: p.bg,
@@ -217,7 +217,10 @@ class _BulkApplyScreenState extends State<BulkApplyScreen> {
                           const SizedBox(width: 16),
                           Expanded(
                             flex: 3,
-                            child: _panel(p, _buildAppsStep(p, all, shown, step: 2)),
+                            child: _panel(
+                              p,
+                              _buildAppsStep(p, all, shown, step: 2),
+                            ),
                           ),
                         ],
                       ),
@@ -236,13 +239,13 @@ class _BulkApplyScreenState extends State<BulkApplyScreen> {
                 Expanded(
                   child: switch (_step) {
                     0 => Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 16),
-                        child: _buildRulesStep(p, step: 1),
-                      ),
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      child: _buildRulesStep(p, step: 1),
+                    ),
                     1 => Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 16),
-                        child: _buildAppsStep(p, all, shown, step: 2),
-                      ),
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      child: _buildAppsStep(p, all, shown, step: 2),
+                    ),
                     _ => _buildReview(p, all, preview),
                   },
                 ),
@@ -267,8 +270,13 @@ class _BulkApplyScreenState extends State<BulkApplyScreen> {
     );
   }
 
-  Widget _stepHeading(_Palette p, int step, String title, String subtitle,
-      {Widget? trailing}) {
+  Widget _stepHeading(
+    _Palette p,
+    int step,
+    String title,
+    String subtitle, {
+    Widget? trailing,
+  }) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: Row(
@@ -401,55 +409,56 @@ class _BulkApplyScreenState extends State<BulkApplyScreen> {
                 ? p.containerLow
                 : p.bg,
             child: ListView.separated(
-            padding: const EdgeInsets.only(bottom: 16),
-            itemCount: templates.length + 2,
-            separatorBuilder: (_, _) => const SizedBox(height: 10),
-            itemBuilder: (context, i) {
-              if (i == 0) return _newRuleTile(p);
-              i--;
-              if (i == templates.length) {
-                return Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 4),
-                  child: Text(
-                    'New rules are also saved to Settings → Saved Rules.',
-                    style: GoogleFonts.plusJakartaSans(
-                      fontSize: 11.5,
-                      color: p.textMuted,
+              padding: const EdgeInsets.only(bottom: 16),
+              itemCount: templates.length + 2,
+              separatorBuilder: (_, _) => const SizedBox(height: 10),
+              itemBuilder: (context, i) {
+                if (i == 0) return _newRuleTile(p);
+                i--;
+                if (i == templates.length) {
+                  return Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 4),
+                    child: Text(
+                      'New rules are also saved to Settings → Saved Rules.',
+                      style: GoogleFonts.plusJakartaSans(
+                        fontSize: 11.5,
+                        color: p.textMuted,
+                      ),
+                    ),
+                  );
+                }
+                final t = templates[i];
+                final selected = _ruleIds.contains(t.id);
+                final isBlock =
+                    t.mode == ScheduleMode.blockDuring ||
+                    t.mode == ScheduleMode.allDayBlock;
+                return _SelectableTile(
+                  key: ValueKey('bulk-rule-${t.id}'),
+                  palette: p,
+                  selected: selected,
+                  onTap: () => setState(() {
+                    if (!_ruleIds.remove(t.id)) _ruleIds.add(t.id);
+                  }),
+                  leading: Container(
+                    width: 40,
+                    height: 40,
+                    decoration: BoxDecoration(
+                      color: p.primary.withValues(alpha: p.isDark ? 0.18 : 0.1),
+                      shape: BoxShape.circle,
+                    ),
+                    child: Icon(
+                      isBlock
+                          ? Icons.do_not_disturb_on_outlined
+                          : Icons.notifications_active_outlined,
+                      size: 20,
+                      color: p.primary,
                     ),
                   ),
+                  title: t.name,
+                  subtitle: savedRuleSummary(widget.repository, t),
                 );
-              }
-              final t = templates[i];
-              final selected = _ruleIds.contains(t.id);
-              final isBlock = t.mode == ScheduleMode.blockDuring ||
-                  t.mode == ScheduleMode.allDayBlock;
-              return _SelectableTile(
-                key: ValueKey('bulk-rule-${t.id}'),
-                palette: p,
-                selected: selected,
-                onTap: () => setState(() {
-                  if (!_ruleIds.remove(t.id)) _ruleIds.add(t.id);
-                }),
-                leading: Container(
-                  width: 40,
-                  height: 40,
-                  decoration: BoxDecoration(
-                    color: p.primary.withValues(alpha: p.isDark ? 0.18 : 0.1),
-                    shape: BoxShape.circle,
-                  ),
-                  child: Icon(
-                    isBlock
-                        ? Icons.do_not_disturb_on_outlined
-                        : Icons.notifications_active_outlined,
-                    size: 20,
-                    color: p.primary,
-                  ),
-                ),
-                title: t.name,
-                subtitle: savedRuleSummary(widget.repository, t),
-              );
-            },
-          ),
+              },
+            ),
           ),
         ),
       ],
@@ -466,150 +475,142 @@ class _BulkApplyScreenState extends State<BulkApplyScreen> {
     required int step,
   }) {
     final allShownSelected =
-        shown.isNotEmpty && shown.every((c) => _packages.contains(c.packageName));
+        shown.isNotEmpty &&
+        shown.every((c) => _packages.contains(c.packageName));
+    final compactKeyboard =
+        MediaQuery.sizeOf(context).width < 600 &&
+        MediaQuery.viewInsetsOf(context).bottom > 0;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _stepHeading(
-          p,
-          step,
-          'Choose apps',
-          _packages.isEmpty
-              ? 'Apps you don\'t manage yet are added.'
-              : '${_plural(_packages.length, 'app')} selected',
-          trailing: shown.isEmpty
-              ? null
-              : TextButton(
-                  key: const ValueKey('bulk-select-all'),
-                  onPressed: () => setState(() {
-                    if (allShownSelected) {
-                      _packages.removeAll(shown.map((c) => c.packageName));
-                    } else {
-                      _packages.addAll(shown.map((c) => c.packageName));
-                    }
-                  }),
-                  style: TextButton.styleFrom(
-                    foregroundColor: p.primary,
-                    padding: const EdgeInsets.symmetric(horizontal: 10),
-                    minimumSize: Size.zero,
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  ),
-                  child: Text(
-                    allShownSelected ? 'Clear' : 'Select all',
-                    style: GoogleFonts.plusJakartaSans(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w700,
+        if (!compactKeyboard) ...[
+          _stepHeading(
+            p,
+            step,
+            'Choose apps',
+            _packages.isEmpty
+                ? 'Apps you don\'t manage yet are added.'
+                : '${_plural(_packages.length, 'app')} selected',
+            trailing: shown.isEmpty
+                ? null
+                : TextButton(
+                    key: const ValueKey('bulk-select-all'),
+                    onPressed: () => setState(() {
+                      if (allShownSelected) {
+                        _packages.removeAll(shown.map((c) => c.packageName));
+                      } else {
+                        _packages.addAll(shown.map((c) => c.packageName));
+                      }
+                    }),
+                    style: TextButton.styleFrom(
+                      foregroundColor: p.primary,
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                      minimumSize: Size.zero,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                     ),
-                  ),
-                ),
-        ),
-        Container(
-          decoration: BoxDecoration(
-            color: p.container,
-            borderRadius: BorderRadius.circular(999),
-            border: Border.all(color: p.border),
-          ),
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          child: TextField(
-            key: const ValueKey('bulk-search'),
-            controller: _search,
-            style: GoogleFonts.plusJakartaSans(fontSize: 14, color: p.textMain),
-            decoration: InputDecoration(
-              hintText: 'Search apps',
-              hintStyle:
-                  GoogleFonts.plusJakartaSans(fontSize: 14, color: p.textMuted),
-              prefixIcon:
-                  Icon(Icons.search_rounded, size: 20, color: p.textMuted),
-              prefixIconConstraints:
-                  const BoxConstraints(minWidth: 32, minHeight: 32),
-              suffixIcon: _search.text.isEmpty
-                  ? null
-                  : IconButton(
-                      icon: Icon(Icons.close_rounded,
-                          size: 18, color: p.textMuted),
-                      onPressed: _search.clear,
-                    ),
-              border: InputBorder.none,
-              contentPadding: const EdgeInsets.symmetric(vertical: 12),
-            ),
-          ),
-        ),
-        const SizedBox(height: 10),
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          clipBehavior: Clip.none,
-          child: Row(
-            children: [
-              for (final (key, label) in _categories) ...[
-                _CategoryChip(
-                  palette: p,
-                  label: label,
-                  selected: _category == key,
-                  onTap: () => setState(() => _category = key),
-                ),
-                const SizedBox(width: 8),
-              ],
-            ],
-          ),
-        ),
-        const SizedBox(height: 10),
-        Expanded(
-          child: HeaderScrollTransition(
-            backgroundColor: MediaQuery.sizeOf(context).width >= 600
-                ? p.containerLow
-                : p.bg,
-            child: !_cache.isLoaded && all.isEmpty
-              ? Center(child: CircularProgressIndicator(color: p.primary))
-              : shown.isEmpty
-                  ? Center(
-                      child: Text(
-                        'No matching apps',
-                        style: GoogleFonts.plusJakartaSans(
-                          fontWeight: FontWeight.w600,
-                          color: p.textMuted,
-                        ),
+                    child: Text(
+                      allShownSelected ? 'Clear' : 'Select all',
+                      style: GoogleFonts.plusJakartaSans(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
                       ),
-                    )
-                  : ListView.separated(
-                      padding: const EdgeInsets.only(bottom: 16),
-                      itemCount: shown.length,
-                      separatorBuilder: (_, _) => const SizedBox(height: 8),
-                      itemBuilder: (context, i) {
-                        final c = shown[i];
-                        final selected = _packages.contains(c.packageName);
-                        final icon =
-                            c.managed?.iconBytes ?? _cache.iconFor(c.packageName);
-                        if (icon == null) _requestIcon(c.packageName);
-                        final ruleCount = c.managed == null
-                            ? 0
-                            : widget.repository
-                                .getRulesForApp(c.managed!.id)
-                                .length;
-                        return _SelectableTile(
-                          key: ValueKey('bulk-app-${c.packageName}'),
-                          palette: p,
-                          selected: selected,
-                          dense: true,
-                          onTap: () => setState(() {
-                            if (!_packages.remove(c.packageName)) {
-                              _packages.add(c.packageName);
-                            }
-                          }),
-                          leading: _AppIcon(
-                            palette: p,
-                            icon: icon,
-                            name: c.displayName,
-                            size: 38,
-                          ),
-                          title: c.displayName,
-                          subtitle: c.managed == null
-                              ? 'Not managed yet'
-                              : ruleCount == 0
-                                  ? 'Managed · no rules'
-                                  : 'Managed · ${_plural(ruleCount, 'rule')}',
-                        );
-                      },
                     ),
+                  ),
+          ),
+          AppCategoryChips(
+            selected: _category,
+            onSelected: (key) => setState(() => _category = key),
+          ),
+          const SizedBox(height: 10),
+        ],
+        Expanded(
+          key: const ValueKey('bulk-apps-content'),
+          child: Stack(
+            children: [
+              Positioned.fill(
+                child: HeaderScrollTransition(
+                  backgroundColor: MediaQuery.sizeOf(context).width >= 600
+                      ? p.containerLow
+                      : p.bg,
+                  child: FrostedSearchListFade(
+                    startFromBottom: 104,
+                    child: !_cache.isLoaded && all.isEmpty
+                        ? Center(
+                            child: CircularProgressIndicator(color: p.primary),
+                          )
+                        : shown.isEmpty
+                        ? Center(
+                            child: Text(
+                              'No matching apps',
+                              style: GoogleFonts.plusJakartaSans(
+                                fontWeight: FontWeight.w600,
+                                color: p.textMuted,
+                              ),
+                            ),
+                          )
+                        : ListView.separated(
+                            key: const ValueKey('bulk-apps-list'),
+                            padding: const EdgeInsets.only(bottom: 96),
+                            itemCount: shown.length,
+                            separatorBuilder: (_, _) =>
+                                const SizedBox(height: 8),
+                            itemBuilder: (context, i) {
+                              final c = shown[i];
+                              final selected = _packages.contains(
+                                c.packageName,
+                              );
+                              final icon =
+                                  c.managed?.iconBytes ??
+                                  _cache.iconFor(c.packageName);
+                              if (icon == null) _requestIcon(c.packageName);
+                              final ruleCount = c.managed == null
+                                  ? 0
+                                  : widget.repository
+                                        .getRulesForApp(c.managed!.id)
+                                        .length;
+                              return _SelectableTile(
+                                key: ValueKey('bulk-app-${c.packageName}'),
+                                palette: p,
+                                selected: selected,
+                                dense: true,
+                                onTap: () => setState(() {
+                                  if (!_packages.remove(c.packageName)) {
+                                    _packages.add(c.packageName);
+                                  }
+                                }),
+                                leading: _AppIcon(
+                                  palette: p,
+                                  icon: icon,
+                                  name: c.displayName,
+                                  size: 38,
+                                ),
+                                title: c.displayName,
+                                subtitle: c.managed == null
+                                    ? 'Not managed yet'
+                                    : ruleCount == 0
+                                    ? 'Managed · no rules'
+                                    : 'Managed · ${_plural(ruleCount, 'rule')}',
+                              );
+                            },
+                          ),
+                  ),
+                ),
+              ),
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 0,
+                child: FrostedSearchBar(
+                  fieldKey: const ValueKey('bulk-search'),
+                  controller: _search,
+                  hint: 'Search apps',
+                  textColor: p.textMain,
+                  hintColor: p.textMuted,
+                  backgroundColor: p.containerLow,
+                  borderColor: p.border,
+                ),
+              ),
+            ],
           ),
         ),
       ],
@@ -669,136 +670,143 @@ class _BulkApplyScreenState extends State<BulkApplyScreen> {
 
     return HeaderScrollTransition(
       child: ListView(
-      padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-      children: [
-        _stepHeading(p, 3, 'Review', 'Check everything before applying.'),
-        Container(
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: p.primary.withValues(alpha: p.isDark ? 0.14 : 0.08),
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: p.primary.withValues(alpha: 0.4)),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                _reviewHeadline(),
-                style: GoogleFonts.newsreader(
-                  fontSize: 22,
-                  fontWeight: FontWeight.w600,
-                  color: p.textMain,
-                ),
-              ),
-              const SizedBox(height: 2),
-              Text(
-                _reviewDetail(preview),
-                key: const ValueKey('bulk-review-line'),
-                style: GoogleFonts.plusJakartaSans(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  color: p.primary,
-                ),
-              ),
-              if (preview.skipped > 0 || newApps > 0) ...[
-                const SizedBox(height: 6),
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+        children: [
+          _stepHeading(p, 3, 'Review', 'Check everything before applying.'),
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: p.primary.withValues(alpha: p.isDark ? 0.14 : 0.08),
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: p.primary.withValues(alpha: 0.4)),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
                 Text(
-                  [
-                    if (preview.skipped > 0)
-                      'Apps that already have a rule are skipped for it.',
-                    if (newApps > 0)
-                      '${_plural(newApps, 'app')} will be added to Notiflow.',
-                  ].join(' '),
-                  style: GoogleFonts.plusJakartaSans(
-                    fontSize: 12,
-                    height: 1.4,
-                    color: p.textMuted,
+                  _reviewHeadline(),
+                  style: GoogleFonts.newsreader(
+                    fontSize: 22,
+                    fontWeight: FontWeight.w600,
+                    color: p.textMain,
                   ),
                 ),
-              ],
-            ],
-          ),
-        ),
-        const SizedBox(height: 12),
-        section('RULES', [
-          for (final t in templates)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 4),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    t.name,
-                    style: GoogleFonts.plusJakartaSans(
-                      fontSize: 13.5,
-                      fontWeight: FontWeight.w700,
-                      color: p.textMain,
-                    ),
+                const SizedBox(height: 2),
+                Text(
+                  _reviewDetail(preview),
+                  key: const ValueKey('bulk-review-line'),
+                  style: GoogleFonts.plusJakartaSans(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: p.primary,
                   ),
+                ),
+                if (preview.skipped > 0 || newApps > 0) ...[
+                  const SizedBox(height: 6),
                   Text(
-                    savedRuleSummary(widget.repository, t),
+                    [
+                      if (preview.skipped > 0)
+                        'Apps that already have a rule are skipped for it.',
+                      if (newApps > 0)
+                        '${_plural(newApps, 'app')} will be added to Notiflow.',
+                    ].join(' '),
                     style: GoogleFonts.plusJakartaSans(
                       fontSize: 12,
+                      height: 1.4,
                       color: p.textMuted,
                     ),
                   ),
                 ],
-              ),
+              ],
             ),
-        ]),
-        const SizedBox(height: 12),
-        section('APPS', [
-          for (final c in apps)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 4),
-              child: Row(
-                children: [
-                  _AppIcon(
-                    palette: p,
-                    icon: c.managed?.iconBytes ?? _cache.iconFor(c.packageName),
-                    name: c.displayName,
-                    size: 30,
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      c.displayName,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+          ),
+          const SizedBox(height: 12),
+          section('RULES', [
+            for (final t in templates)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      t.name,
                       style: GoogleFonts.plusJakartaSans(
                         fontSize: 13.5,
-                        fontWeight: FontWeight.w600,
+                        fontWeight: FontWeight.w700,
                         color: p.textMain,
                       ),
                     ),
-                  ),
-                  if (c.managed == null)
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 8, vertical: 2),
-                      decoration: BoxDecoration(
-                        color: p.secContainer,
-                        borderRadius: BorderRadius.circular(8),
+                    Text(
+                      savedRuleSummary(widget.repository, t),
+                      style: GoogleFonts.plusJakartaSans(
+                        fontSize: 12,
+                        color: p.textMuted,
                       ),
+                    ),
+                  ],
+                ),
+              ),
+          ]),
+          const SizedBox(height: 12),
+          section('APPS', [
+            for (final c in apps)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: Row(
+                  children: [
+                    _AppIcon(
+                      palette: p,
+                      icon:
+                          c.managed?.iconBytes ?? _cache.iconFor(c.packageName),
+                      name: c.displayName,
+                      size: 30,
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
                       child: Text(
-                        'NEW',
+                        c.displayName,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: GoogleFonts.plusJakartaSans(
-                          fontSize: 10,
-                          fontWeight: FontWeight.w800,
-                          color: p.onSecContainer,
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w600,
+                          color: p.textMain,
                         ),
                       ),
                     ),
-                ],
+                    if (c.managed == null)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: p.secContainer,
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Text(
+                          'NEW',
+                          style: GoogleFonts.plusJakartaSans(
+                            fontSize: 10,
+                            fontWeight: FontWeight.w800,
+                            color: p.onSecContainer,
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
               ),
-            ),
-        ]),
-      ],
-    ));
+          ]),
+        ],
+      ),
+    );
   }
 
-  Widget _applyButton(_Palette p, List<_Candidate> all,
-      ({int toAdd, int skipped}) preview) {
+  Widget _applyButton(
+    _Palette p,
+    List<_Candidate> all,
+    ({int toAdd, int skipped}) preview,
+  ) {
     final ready = _ruleIds.isNotEmpty && _packages.isNotEmpty;
     final enabled = ready && preview.toAdd > 0 && !_applying;
     return FilledButton(
@@ -810,7 +818,9 @@ class _BulkApplyScreenState extends State<BulkApplyScreen> {
               width: 18,
               height: 18,
               child: CircularProgressIndicator(
-                  strokeWidth: 2, color: p.onPrimary),
+                strokeWidth: 2,
+                color: p.onPrimary,
+              ),
             )
           : Text(
               ready && preview.toAdd == 0 ? 'Already applied' : 'Apply',
@@ -820,14 +830,17 @@ class _BulkApplyScreenState extends State<BulkApplyScreen> {
   }
 
   ButtonStyle _filledStyle(_Palette p) => FilledButton.styleFrom(
-        backgroundColor: p.primary,
-        foregroundColor: p.onPrimary,
-        padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 24),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-      );
+    backgroundColor: p.primary,
+    foregroundColor: p.onPrimary,
+    padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 24),
+    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+  );
 
-  Widget _buildPhoneBottomBar(_Palette p, List<_Candidate> all,
-      ({int toAdd, int skipped}) preview) {
+  Widget _buildPhoneBottomBar(
+    _Palette p,
+    List<_Candidate> all,
+    ({int toAdd, int skipped}) preview,
+  ) {
     final canNext = switch (_step) {
       0 => _ruleIds.isNotEmpty,
       1 => _packages.isNotEmpty,
@@ -851,12 +864,14 @@ class _BulkApplyScreenState extends State<BulkApplyScreen> {
                   side: BorderSide(color: p.border),
                   padding: const EdgeInsets.symmetric(vertical: 14),
                   shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(14)),
+                    borderRadius: BorderRadius.circular(14),
+                  ),
                 ),
                 child: Text(
                   'Back',
-                  style:
-                      GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w700),
+                  style: GoogleFonts.plusJakartaSans(
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
               ),
             ),
@@ -872,7 +887,8 @@ class _BulkApplyScreenState extends State<BulkApplyScreen> {
                     child: Text(
                       'Next',
                       style: GoogleFonts.plusJakartaSans(
-                          fontWeight: FontWeight.w700),
+                        fontWeight: FontWeight.w700,
+                      ),
                     ),
                   ),
           ),
@@ -881,8 +897,11 @@ class _BulkApplyScreenState extends State<BulkApplyScreen> {
     );
   }
 
-  Widget _buildTabletReviewBar(_Palette p, List<_Candidate> all,
-      ({int toAdd, int skipped}) preview) {
+  Widget _buildTabletReviewBar(
+    _Palette p,
+    List<_Candidate> all,
+    ({int toAdd, int skipped}) preview,
+  ) {
     final ready = _ruleIds.isNotEmpty && _packages.isNotEmpty;
     return Container(
       padding: const EdgeInsets.fromLTRB(24, 14, 24, 16),
@@ -961,8 +980,9 @@ class _Palette {
     return _Palette(
       isDark: d,
       bg: d ? AppTheme.darkBackground : AppTheme.lightBackground,
-      container:
-          d ? AppTheme.darkSurfaceContainer : AppTheme.lightSurfaceContainer,
+      container: d
+          ? AppTheme.darkSurfaceContainer
+          : AppTheme.lightSurfaceContainer,
       containerLow: d
           ? AppTheme.darkSurfaceContainerLow
           : AppTheme.lightSurfaceContainerLow,
@@ -973,8 +993,9 @@ class _Palette {
           ? AppTheme.darkOutlineVariant.withValues(alpha: 0.3)
           : AppTheme.lightOutlineVariant.withValues(alpha: 0.35),
       textMain: d ? AppTheme.darkOnSurface : AppTheme.lightOnSurface,
-      textMuted:
-          d ? AppTheme.darkOnSurfaceVariant : AppTheme.lightOnSurfaceVariant,
+      textMuted: d
+          ? AppTheme.darkOnSurfaceVariant
+          : AppTheme.lightOnSurfaceVariant,
       primary: d ? AppTheme.darkPrimary : AppTheme.lightPrimary,
       onPrimary: d ? AppTheme.darkOnPrimary : AppTheme.lightOnPrimary,
       secContainer: d
@@ -1031,46 +1052,6 @@ class _StepIndicator extends StatelessWidget {
   }
 }
 
-class _CategoryChip extends StatelessWidget {
-  final _Palette palette;
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-
-  const _CategoryChip({
-    required this.palette,
-    required this.label,
-    required this.selected,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final p = palette;
-    return GestureDetector(
-      onTap: onTap,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 150),
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
-        decoration: BoxDecoration(
-          color: selected ? p.primary : p.containerLow,
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: selected ? p.primary : p.border),
-        ),
-        child: Text(
-          label,
-          style: GoogleFonts.plusJakartaSans(
-            fontSize: 11,
-            fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
-            letterSpacing: 0.5,
-            color: selected ? p.onPrimary : p.textMuted,
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 class _SelectableTile extends StatelessWidget {
   final _Palette palette;
   final bool selected;
@@ -1101,7 +1082,10 @@ class _SelectableTile extends StatelessWidget {
         borderRadius: BorderRadius.circular(14),
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 150),
-          padding: EdgeInsets.symmetric(horizontal: 12, vertical: dense ? 10 : 12),
+          padding: EdgeInsets.symmetric(
+            horizontal: 12,
+            vertical: dense ? 10 : 12,
+          ),
           decoration: BoxDecoration(
             color: selected
                 ? p.primary.withValues(alpha: p.isDark ? 0.14 : 0.08)

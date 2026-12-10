@@ -32,7 +32,8 @@ A step indicator at the top reads **1. Rules → 2. Apps → 3. Review**. The bo
 1. **Choose rules**: *"Pick saved rules or create a new one."* Every saved rule (including the default *Focus Hours*) is shown with a summary such as *"Block · 9:00 AM - 5:00 PM · Mon-Fri"* or *"Allow all day · Everyday"*. Tap a rule to select it; you can select several.
    * **New rule** (first tile, `bulk-new-rule`): opens the Schedule Rule Editor as **New Rule** (empty name, always-visible floating **Save** button, `schedule-save-fab`). The button stays expanded on phone and tablet and moves above the keyboard; the saved-rule explanation remains in the scrollable form. Saving adds it to Settings → Saved Rules and returns to the wizard with the new rule already selected. If the same behaviour, times and days are already saved, a dialog offers **Use <rule>** to select that rule instead, since saved rules can't share the same schedule.
 2. **Choose apps**: shows Notiflow apps first, then other installed apps.
-   * Search field, category chips (*All apps, Messaging, Social, Productivity, Other, System*), and **Select all / Clear**, which act on the filtered list.
+   * A frosted search field floats at the bottom of the app list, above the navigation buttons, matching Add Apps. Both screens use the shared list-fade component with their existing fade lengths. Icon-led category chips and **Select all / Clear** act on the filtered list. User-assigned categories from **Move In** take precedence over automatic classification; unmatched apps remain in All apps. See [Installed apps cache](installed-apps-cache.md#app-categories-and-move-in).
+   * On a phone, the apps heading and category chips are temporarily hidden while the keyboard is open to keep search and results accessible; the selected filter is retained.
    * Each app shows its status: *"Managed · N rules"*, *"Managed · no rules"* or *"Not managed yet"*.
 3. **Review**: a headline *"N rules → M apps"* and a line *"X new schedules · Y already applied"* (the second part only when something is skipped).
    * Notes, when relevant: *"Apps that already have a rule are skipped for it."* and *"N apps will be added to Notiflow."*
@@ -44,6 +45,7 @@ A step indicator at the top reads **1. Rules → 2. Apps → 3. Review**. The bo
 ### Tablet (≥ 600dp): side by side
 
 * The rules panel (left, narrower, with the same **New rule** tile) and the apps panel (right) are shown side by side, with no steps.
+* The apps panel keeps its frosted search field at the bottom of its list, above the review bar.
 * A review bar at the bottom shows the live summary (*"N rules → M apps"* over *"X new schedules · Y already applied"*) and the **Apply** button.
 * Until a rule and an app are picked, the bar reads *"Choose rules and apps"* with *"Pick at least one rule and one app to continue."*
 
@@ -61,6 +63,9 @@ After **Apply**, the wizard closes and a **Rules applied** bottom sheet opens on
 
 * Summary line: *"N new schedules · M apps · K already applied"* (the last part only when something was skipped), with the hint *"Tap × to remove a rule from one app, or undo a whole app. Only schedules added just now are removed."*
 * One row per app: icon, name, and a subtitle (*"Added to Notiflow · N new · K already applied"*).
+  * The app identity uses the shared compact icon, name and subtitle layout;
+    its existing cached/stored icon priority and name-initial fallback are
+    unchanged.
   * A chip for each new rule with a **×** that removes **just that rule from that app**.
   * A **×** on the app row that **undoes everything this batch did to that app**.
   * *"Already had: …"* lists the rules that were skipped for that app.

@@ -34,6 +34,10 @@ restored Activity. Older records and backups may contain sensitive text;
 imports retain that text, and future exports include the stored content.
 See [Privacy](privacy.md) for detection limits.
 
+Manual app-category assignments are stored locally and are not included in
+`.notiflow` exports, including when Settings is selected. Import leaves the
+current device's assignments unchanged.
+
 ## Entry points and interaction
 
 These are functional requirements; exact visual styling and wording are
@@ -92,6 +96,10 @@ underlying event and relationship are required for an accurate restore.
 Digest exports retain each included event's read state. Older backups without
 that field use the window's reviewed state. Digest export continues to include
 ended windows only; an active window is not included until its release minute.
+
+Backup sheets share their heading, section heading, panel, and action styles
+with the applicable Clear Activity and Move In sheet elements.
+The import-complete and Apply Rules result sheets share their result heading.
 
 App selections, review lists, replacement ranges, and completion sections show
 the app icon beside its display name. Icons come from the current device; when

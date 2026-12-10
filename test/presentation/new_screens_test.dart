@@ -42,6 +42,10 @@ import 'package:notification_handler/presentation/widgets/selective_backup_dialo
 import 'package:notification_handler/presentation/widgets/stitch_header.dart';
 import 'package:notification_handler/presentation/widgets/stitch_switch.dart';
 import 'package:notification_handler/presentation/widgets/whats_new_sheet.dart';
+import 'package:notification_handler/presentation/widgets/move_apps_sheet.dart';
+import 'package:notification_handler/presentation/widgets/frosted_search_bar.dart';
+import 'package:notification_handler/presentation/widgets/app_icon_fallback.dart';
+import 'package:notification_handler/presentation/widgets/frosted_search_list_fade.dart';
 import 'package:notification_handler/presentation/theme/app_theme.dart';
 import 'package:notification_handler/main.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -177,6 +181,15 @@ class MockPlatformService implements NotificationPlatformInterface {
   }
 }
 
+class FailingCategoryRepository extends ScheduleRepository {
+  FailingCategoryRepository({required super.platformService});
+
+  @override
+  Future<void> moveAppsToCategory(Set<String> packages, String category) async {
+    throw StateError('Storage unavailable');
+  }
+}
+
 Future<void> flushFontsAndSettle(WidgetTester tester) async {
   await tester.pump();
   await tester.runAsync(() async {
@@ -219,6 +232,31 @@ Future<void> openSettingsCategory(
 }
 
 void main() {
+  test('App icon fallback preserves context-specific matching', () {
+    expect(appIconFallback('Chat Mail'), Icons.chat_bubble_rounded);
+    expect(appIconFallback('Signal'), Icons.widgets_rounded);
+    expect(
+      appIconFallback('Signal', context: AppIconContext.activity),
+      Icons.chat_bubble_rounded,
+    );
+    expect(
+      appIconFallback('Discord', context: AppIconContext.activity),
+      Icons.workspaces_rounded,
+    );
+    expect(
+      appIconFallback('Phone', context: AppIconContext.activity),
+      Icons.call_rounded,
+    );
+    expect(appIconFallback('Twitter'), Icons.tag_rounded);
+    expect(
+      appIconFallback('Twitter', context: AppIconContext.activity),
+      Icons.notifications_paused_rounded,
+    );
+    expect(
+      appIconFallback('Unknown', context: AppIconContext.details),
+      Icons.apps_rounded,
+    );
+  });
   TestWidgetsFlutterBinding.ensureInitialized();
 
   late MockPlatformService mockPlatform;
@@ -335,6 +373,58 @@ void main() {
         await tester.pumpWidget(const SizedBox());
       },
     );
+  }
+
+  for (final scenario in [
+    (size: const Size(360, 800), mode: ThemeMode.light, scale: 1.0),
+    (size: const Size(360, 800), mode: ThemeMode.dark, scale: 2.0),
+    (size: const Size(800, 1200), mode: ThemeMode.light, scale: 2.0),
+    (size: const Size(800, 1200), mode: ThemeMode.dark, scale: 1.0),
+    (size: const Size(1024, 1100), mode: ThemeMode.light, scale: 1.0),
+    (size: const Size(1024, 1100), mode: ThemeMode.dark, scale: 2.0),
+  ]) {
+    testWidgets('Category heading and list alignment: $scenario', (tester) async {
+      tester.view.physicalSize = scenario.size;
+      tester.view.devicePixelRatio = 1;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+      mockPlatform.installedApps = const [
+        DiscoveredAppInfo(packageName: 'example.chat', displayName: 'Chat'),
+      ];
+      await tester.pumpWidget(MaterialApp(
+        theme: AppTheme.lightTheme,
+        darkTheme: AppTheme.darkTheme,
+        themeMode: scenario.mode,
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(
+            textScaler: TextScaler.linear(scenario.scale),
+          ),
+          child: child!,
+        ),
+        home: AddAppsScreen(repository: repository),
+      ));
+      await flushFontsAndSettle(tester);
+      final heading = find.byKey(const ValueKey('discovered-apps-heading'));
+      final list = find.byKey(const ValueKey('discovered-apps-list'));
+      final headingTop = tester.getTopLeft(heading).dy;
+      final listTop = tester.getTopLeft(list).dy;
+      final appTop = tester.getTopLeft(find.text('Chat')).dy;
+      expect(find.byKey(const ValueKey('move-apps-open')), findsNothing);
+
+      await tester.tap(find.byKey(const ValueKey('app-category-messaging')));
+      await tester.pumpAndSettle();
+      expect(tester.getTopLeft(heading).dy, headingTop);
+      expect(tester.getTopLeft(list).dy, listTop);
+      expect(tester.getTopLeft(find.text('Chat')).dy, appTop);
+      final action = find.byKey(const ValueKey('move-apps-open'));
+      expect(tester.getSize(action).height, greaterThanOrEqualTo(48));
+      await tester.tapAt(tester.getBottomLeft(action) + const Offset(10, -2));
+      await tester.pumpAndSettle();
+      expect(find.text('Move apps to Messaging'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
   }
 
   for (final scenario in [
@@ -1645,6 +1735,15 @@ void main() {
       ),
     );
     await flushFontsAndSettle(tester);
+    final dashboardMetric = find.byKey(const ValueKey('dashboard-intercepted'));
+    final dashboardLabel = tester.widget<Text>(
+      find.descendant(of: dashboardMetric, matching: find.text('INTERCEPTED')),
+    );
+    final dashboardDecoration = tester
+        .widget<Ink>(
+          find.descendant(of: dashboardMetric, matching: find.byType(Ink)).first,
+        )
+        .decoration! as BoxDecoration;
     await tester.scrollUntilVisible(
       find.byKey(const ValueKey('dashboard-insights')),
       250,
@@ -1658,6 +1757,15 @@ void main() {
     expect(find.byType(StitchHeader), findsOneWidget);
     expect(find.byType(StitchThemeSwitch), findsOneWidget);
     expect(find.byType(BackButton), findsNothing);
+    final insightsMetric = find.byKey(const ValueKey('insights-metric-silenced'));
+    final insightsLabel = tester.widget<Text>(
+      find.descendant(of: insightsMetric, matching: find.text('SILENCED')),
+    );
+    final insightsDecoration =
+        tester.widget<Container>(insightsMetric).decoration! as BoxDecoration;
+    expect(insightsLabel.style, dashboardLabel.style);
+    expect(insightsDecoration.borderRadius, dashboardDecoration.borderRadius);
+    expect(insightsDecoration.border, dashboardDecoration.border);
     await tester.binding.handlePopRoute();
     await flushFontsAndSettle(tester);
     expect(find.byType(InsightsScreen), findsNothing);
@@ -5993,6 +6101,355 @@ void main() {
     expect(repository.getActiveOverride(app.id), isNull);
   });
 
+  for (final scenario in [
+    (size: const Size(360, 800), mode: ThemeMode.light),
+    (size: const Size(360, 800), mode: ThemeMode.dark),
+    (size: const Size(800, 1200), mode: ThemeMode.light),
+    (size: const Size(800, 1200), mode: ThemeMode.dark),
+    (size: const Size(1024, 1100), mode: ThemeMode.light),
+    (size: const Size(1024, 1100), mode: ThemeMode.dark),
+  ]) {
+    testWidgets('Move In categories adapt and move apps: $scenario', (tester) async {
+      tester.view.physicalSize = scenario.size;
+      tester.view.devicePixelRatio = 1;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+      mockPlatform.installedApps = const [
+        DiscoveredAppInfo(packageName: 'example.chat', displayName: 'Chat'),
+        DiscoveredAppInfo(packageName: 'example.shop', displayName: 'AJIO'),
+        DiscoveredAppInfo(packageName: 'example.unknown', displayName: 'Other app'),
+      ];
+      await tester.pumpWidget(MaterialApp(
+        theme: AppTheme.lightTheme,
+        darkTheme: AppTheme.darkTheme,
+        themeMode: scenario.mode,
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(textScaler: const TextScaler.linear(2)),
+          child: child!,
+        ),
+        home: AddAppsScreen(repository: repository),
+      ));
+      await flushFontsAndSettle(tester);
+      expect(find.byKey(const ValueKey('move-apps-open')), findsNothing);
+      expect(find.text('Discovered Applications (3)'), findsOneWidget);
+      final travel = find.byKey(const ValueKey('app-category-travel'));
+      await tester.ensureVisible(travel);
+      await tester.tap(travel);
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<Text>(find.text('Move In')).style?.fontSize,
+        tester.widget<Text>(find.text('Discovered Applications (0)')).style?.fontSize,
+      );
+      await tester.tap(find.byKey(const ValueKey('move-apps-open')));
+      await tester.pumpAndSettle();
+      expect(find.text('Move apps to Travel & Transport'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      final sheet = find.byType(BottomSheet);
+      expect(tester.getSize(sheet).height, lessThanOrEqualTo(scenario.size.height * .85));
+      if (scenario.size.width == 360) {
+        tester.view.viewInsets = const FakeViewPadding(bottom: 250);
+        addTearDown(tester.view.resetViewInsets);
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        tester.view.resetViewInsets();
+        await tester.pumpAndSettle();
+      }
+      Future<void> showApp(String packageName) async {
+        await tester.scrollUntilVisible(
+          find.byKey(ValueKey('move-app-$packageName')),
+          60,
+          scrollable: find.descendant(
+            of: find.byKey(const ValueKey('move-apps-list')),
+            matching: find.byType(Scrollable),
+          ),
+        );
+        await tester.ensureVisible(find.byKey(ValueKey('move-app-$packageName')));
+        await tester.pumpAndSettle();
+      }
+      await showApp('example.chat');
+      await tester.tap(find.byKey(const ValueKey('move-app-example.chat')));
+      await tester.ensureVisible(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(repository.assignedCategoryForPackage('example.chat'), isNull);
+      await tester.tap(find.byKey(const ValueKey('move-apps-open')));
+      await tester.pumpAndSettle();
+      await showApp('example.shop');
+      await tester.tap(find.byKey(const ValueKey('move-app-example.shop')));
+      await tester.pump();
+      await showApp('example.chat');
+      await tester.tap(find.byKey(const ValueKey('move-app-example.chat')));
+      await tester.pump();
+      await tester.ensureVisible(find.byKey(const ValueKey('move-apps-confirm')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('move-apps-confirm')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+      expect(repository.assignedCategoryForPackage('example.chat'), 'travel');
+      expect(repository.assignedCategoryForPackage('example.shop'), 'travel');
+      expect(find.text('Discovered Applications (2)'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  testWidgets('App category assignments follow apps across category filters', (tester) async {
+    tester.view.physicalSize = const Size(1024, 1100);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+    mockPlatform.installedApps = const [
+      DiscoveredAppInfo(packageName: 'example.chat', displayName: 'Chat'),
+      DiscoveredAppInfo(packageName: 'example.shop', displayName: 'AJIO'),
+    ];
+    await repository.moveAppsToCategory({'example.chat'}, 'travel');
+    await tester.pumpWidget(MaterialApp(
+      theme: AppTheme.lightTheme,
+      home: AddAppsScreen(repository: repository),
+    ));
+    await flushFontsAndSettle(tester);
+    final travel = find.byKey(const ValueKey('app-category-travel'));
+    await tester.ensureVisible(travel);
+    await tester.tap(travel);
+    await tester.pumpAndSettle();
+    expect(find.text('Chat'), findsOneWidget);
+    expect(find.text('AJIO'), findsNothing);
+    final messaging = find.byKey(const ValueKey('app-category-messaging'));
+    await tester.ensureVisible(messaging);
+    await tester.tap(messaging);
+    await tester.pumpAndSettle();
+    expect(find.text('Chat'), findsNothing);
+    final all = find.byKey(const ValueKey('app-category-all'));
+    await tester.ensureVisible(all);
+    await tester.tap(all);
+    await tester.pumpAndSettle();
+    expect(find.text('Chat'), findsOneWidget);
+    expect(find.text('AJIO'), findsOneWidget);
+    await tester.pumpWidget(MaterialApp(
+      theme: AppTheme.lightTheme,
+      home: BulkApplyScreen(repository: repository),
+    ));
+    await flushFontsAndSettle(tester);
+    final bulkTravel = find.byKey(const ValueKey('app-category-travel'));
+    await tester.ensureVisible(bulkTravel);
+    await tester.tap(bulkTravel);
+    await tester.pumpAndSettle();
+    expect(find.text('Chat'), findsOneWidget);
+    expect(find.text('AJIO'), findsNothing);
+    final now = DateTime(2026);
+    final managed = ManagedApp(
+      id: 'example.chat',
+      packageName: 'example.chat',
+      displayName: 'Chat',
+      createdAt: now,
+      updatedAt: now,
+    );
+    await repository.addApp(managed);
+    await tester.pumpWidget(MaterialApp(
+      theme: AppTheme.lightTheme,
+      home: AppDetailsScreen(repository: repository, app: managed),
+    ));
+    await flushFontsAndSettle(tester);
+    expect(find.text('Travel & Transport'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Move In keeps search selections and shows save failures', (tester) async {
+    final failing = FailingCategoryRepository(platformService: mockPlatform);
+    addTearDown(failing.dispose);
+    const apps = [
+      DiscoveredAppInfo(packageName: 'example.one', displayName: 'Alpha'),
+      DiscoveredAppInfo(packageName: 'example.two', displayName: 'Beta'),
+    ];
+    await tester.pumpWidget(MaterialApp(
+      theme: AppTheme.lightTheme,
+      home: Builder(builder: (context) => Scaffold(
+        body: TextButton(
+          onPressed: () => showMoveAppsSheet(
+            context,
+            repository: failing,
+            category: 'travel',
+            apps: apps,
+          ),
+          child: const Text('Open picker'),
+        ),
+      )),
+    ));
+    await tester.tap(find.text('Open picker'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('move-app-example.one')));
+    await tester.pump();
+    await tester.enterText(find.byKey(const ValueKey('move-apps-search')), 'Beta');
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('move-app-example.two')));
+    await tester.pump();
+    await tester.enterText(find.byKey(const ValueKey('move-apps-search')), '');
+    await tester.pump();
+    expect(tester.widget<CheckboxListTile>(find.byKey(const ValueKey('move-app-example.one'))).value, true);
+    expect(tester.widget<CheckboxListTile>(find.byKey(const ValueKey('move-app-example.two'))).value, true);
+    await tester.ensureVisible(find.byKey(const ValueKey('move-apps-confirm')));
+    await tester.tap(find.byKey(const ValueKey('move-apps-confirm')));
+    await tester.pump();
+    expect(find.text('Could not move apps. Please try again.'), findsOneWidget);
+    expect(failing.assignedCategoryForPackage('example.one'), isNull);
+    expect(tester.takeException(), isNull);
+  });
+
+  for (final scenario in [
+    (size: const Size(360, 800), mode: ThemeMode.light, scale: 1.0),
+    (size: const Size(360, 800), mode: ThemeMode.dark, scale: 2.0),
+    (size: const Size(800, 1200), mode: ThemeMode.light, scale: 2.0),
+    (size: const Size(800, 1200), mode: ThemeMode.dark, scale: 1.0),
+    (size: const Size(1024, 1100), mode: ThemeMode.light, scale: 1.0),
+    (size: const Size(1024, 1100), mode: ThemeMode.dark, scale: 2.0),
+  ]) {
+    testWidgets('Move In sheet presentation: $scenario', (tester) async {
+      tester.view.physicalSize = scenario.size;
+      tester.view.devicePixelRatio = 1;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+        tester.view.resetViewInsets();
+      });
+      final icon = base64Decode(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGMAAQAABQABDQottAAAAABJRU5ErkJggg==',
+      );
+      final apps = [
+        DiscoveredAppInfo(
+          packageName: 'example.alpha',
+          displayName: 'Alpha app with a longer name',
+          iconBytes: icon,
+        ),
+        const DiscoveredAppInfo(packageName: 'example.beta', displayName: 'Beta Chat'),
+      ];
+      mockPlatform.installedApps = apps;
+      await repository.moveAppsToCategory({'example.alpha'}, 'social');
+      await tester.pumpWidget(MaterialApp(
+        theme: AppTheme.lightTheme,
+        darkTheme: AppTheme.darkTheme,
+        themeMode: scenario.mode,
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(scenario.scale)),
+          child: child!,
+        ),
+        home: Builder(builder: (context) => Scaffold(
+          body: TextButton(
+            onPressed: () => showMoveAppsSheet(
+              context,
+              repository: repository,
+              category: 'travel',
+              apps: [
+                for (final app in apps)
+                  DiscoveredAppInfo(packageName: app.packageName, displayName: app.displayName),
+              ],
+            ),
+            child: const Text('Open picker'),
+          ),
+        )),
+      ));
+      await tester.tap(find.text('Open picker'));
+      await flushFontsAndSettle(tester);
+      final sheet = find.byType(BottomSheet);
+      final sheetSize = tester.getSize(sheet);
+      expect(sheetSize.height, lessThanOrEqualTo(scenario.size.height * .85));
+      expect(sheetSize.height, greaterThan(scenario.size.height * .70));
+      final sheetSurface = find.descendant(of: sheet, matching: find.byType(Material)).first;
+      expect(tester.getSize(sheetSurface).width, lessThanOrEqualTo(640));
+      final alpha = find.byKey(const ValueKey('move-app-example.alpha'));
+      expect(find.descendant(of: alpha, matching: find.text('Social')), findsOneWidget);
+      expect(find.descendant(of: alpha, matching: find.byType(ImportAppIcon)), findsOneWidget);
+      expect(find.descendant(of: alpha, matching: find.byType(Image)), findsOneWidget);
+      expect(mockPlatform.iconBatches.any((batch) => batch.contains('example.alpha')), isTrue);
+      expect(find.text('example.alpha'), findsNothing);
+      final beta = find.byKey(const ValueKey('move-app-example.beta'));
+      await tester.scrollUntilVisible(
+        beta,
+        60,
+        scrollable: find.descendant(
+          of: find.byKey(const ValueKey('move-apps-list')),
+          matching: find.byType(Scrollable),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.descendant(of: beta, matching: find.text('Messaging')), findsOneWidget);
+      expect(find.descendant(of: beta, matching: find.text('B')), findsOneWidget);
+      final search = find.byKey(const ValueKey('move-apps-search'));
+      expect(find.ancestor(of: search, matching: find.byType(FrostedSearchBar)), findsOneWidget);
+      final cancel = find.byKey(const ValueKey('move-apps-cancel'));
+      final confirm = find.byKey(const ValueKey('move-apps-confirm'));
+      await tester.ensureVisible(cancel);
+      await tester.pumpAndSettle();
+      expect(tester.getBottomLeft(search).dy, lessThan(tester.getTopLeft(cancel).dy));
+      expect(tester.getSize(cancel), tester.getSize(confirm));
+      final cancelShape = tester.widget<OutlinedButton>(cancel).style!.shape!.resolve({});
+      final confirmShape = tester.widget<FilledButton>(confirm).style!.shape!.resolve({});
+      expect(cancelShape, confirmShape);
+      if (scenario.size.width == 360) {
+        await tester.tap(search);
+        tester.view.viewInsets = const FakeViewPadding(bottom: 250);
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(search);
+        await tester.pumpAndSettle();
+        expect(tester.getBottomLeft(search).dy, lessThanOrEqualTo(scenario.size.height - 250));
+        await tester.enterText(search, 'no match');
+        await tester.pumpAndSettle();
+        expect(find.text('No matching apps.'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+        tester.view.resetViewInsets();
+        await tester.pumpAndSettle();
+      }
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  testWidgets('Move In cancellation never changes assignments', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+    const app = DiscoveredAppInfo(packageName: 'example.chat', displayName: 'Chat');
+    await tester.pumpWidget(MaterialApp(
+      theme: AppTheme.lightTheme,
+      home: Builder(builder: (context) => Scaffold(
+        body: TextButton(
+          onPressed: () => showMoveAppsSheet(
+            context,
+            repository: repository,
+            category: 'travel',
+            apps: const [app],
+          ),
+          child: const Text('Open picker'),
+        ),
+      )),
+    ));
+    for (final dismissal in ['cancel', 'back', 'barrier']) {
+      await tester.tap(find.text('Open picker'));
+      await tester.pumpAndSettle();
+      final confirm = find.byKey(const ValueKey('move-apps-confirm'));
+      expect(tester.widget<FilledButton>(confirm).onPressed, isNull);
+      await tester.tap(find.byKey(const ValueKey('move-app-example.chat')));
+      await tester.pumpAndSettle();
+      expect(tester.widget<FilledButton>(confirm).onPressed, isNotNull);
+      if (dismissal == 'cancel') {
+        await tester.tap(find.byKey(const ValueKey('move-apps-cancel')));
+      } else if (dismissal == 'back') {
+        await tester.binding.handlePopRoute();
+      } else {
+        await tester.tapAt(const Offset(10, 10));
+      }
+      await tester.pumpAndSettle();
+      expect(confirm, findsNothing);
+      expect(repository.assignedCategoryForPackage(app.packageName), isNull);
+    }
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets(
     'AddAppsScreen shows Manage for managed apps and opens app details',
     (WidgetTester tester) async {
@@ -6039,10 +6496,7 @@ void main() {
         findsOneWidget,
       );
       expect(find.text('Add'), findsOneWidget);
-      expect(
-        tester.getTopRight(find.textContaining('AVAILABLE')).dx,
-        greaterThan(390 - 40),
-      );
+      expect(find.text('Discovered Applications (2)'), findsOneWidget);
 
       await repository.removeApp('com.example.managed');
       await tester.pump();
@@ -6151,6 +6605,7 @@ void main() {
         );
         await flushFontsAndSettle(tester);
 
+        expect(find.byType(FrostedSearchListFade), findsOneWidget);
         final add = find.byKey(const ValueKey('add-app-com.app0'));
         final buttonBefore = tester.widget(add);
         final rectBefore = tester.getRect(add);
@@ -6747,6 +7202,82 @@ void main() {
         expect(tester.takeException(), isNull);
       },
     );
+  }
+
+  for (final mode in [ThemeMode.light, ThemeMode.dark]) {
+    testWidgets('Backup and Move In share sheet presentation: $mode', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme,
+          darkTheme: AppTheme.darkTheme,
+          themeMode: mode,
+          home: Builder(
+            builder: (context) => Scaffold(
+              body: Column(
+                children: [
+                  TextButton(
+                    onPressed: () => showBackupExportDialog(context),
+                    child: const Text('Open backup'),
+                  ),
+                  TextButton(
+                    onPressed: () => showMoveAppsSheet(
+                      context,
+                      repository: repository,
+                      category: 'messaging',
+                      apps: const [
+                        DiscoveredAppInfo(
+                          packageName: 'example.shared',
+                          displayName: 'Example',
+                        ),
+                      ],
+                    ),
+                    child: const Text('Open move'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Open backup'));
+      await flushFontsAndSettle(tester);
+      final backupStyle = tester
+          .widget<Text>(find.text('Choose backup contents'))
+          .style;
+      final backupCancel = tester.widget<OutlinedButton>(
+        find.widgetWithText(OutlinedButton, 'Cancel'),
+      );
+      final backupConfirm = tester.widget<FilledButton>(
+        find.widgetWithText(FilledButton, 'Choose file'),
+      );
+      await tester.ensureVisible(find.widgetWithText(OutlinedButton, 'Cancel'));
+      await tester.tap(find.widgetWithText(OutlinedButton, 'Cancel'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Open move'));
+      await flushFontsAndSettle(tester);
+      final moveStyle = tester
+          .widget<Text>(find.text('Move apps to Messaging'))
+          .style;
+      final moveCancel = tester.widget<OutlinedButton>(
+        find.byKey(const ValueKey('move-apps-cancel')),
+      );
+      final moveConfirm = tester.widget<FilledButton>(
+        find.byKey(const ValueKey('move-apps-confirm')),
+      );
+      expect(moveStyle, backupStyle);
+      expect(
+        moveCancel.style!.shape!.resolve({}),
+        backupCancel.style!.shape!.resolve({}),
+      );
+      expect(
+        moveConfirm.style!.shape!.resolve({}),
+        backupConfirm.style!.shape!.resolve({}),
+      );
+      expect(tester.takeException(), isNull);
+    });
   }
 
   testWidgets('Backup export selection and privacy use bottom sheets', (
@@ -10164,6 +10695,103 @@ void main() {
           updatedAt: DateTime(2026),
         ),
       );
+    }
+
+    for (final scenario in [
+      (size: const Size(360, 800), mode: ThemeMode.light, scale: 1.0),
+      (size: const Size(360, 800), mode: ThemeMode.dark, scale: 2.0),
+      (size: const Size(800, 1200), mode: ThemeMode.light, scale: 2.0),
+      (size: const Size(800, 1200), mode: ThemeMode.dark, scale: 1.0),
+      (size: const Size(1024, 1100), mode: ThemeMode.light, scale: 1.0),
+      (size: const Size(1024, 1100), mode: ThemeMode.dark, scale: 2.0),
+    ]) {
+      testWidgets('floating app search: $scenario', (tester) async {
+        tester.view.physicalSize = scenario.size;
+        tester.view.devicePixelRatio = 1;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+        mockPlatform.installedApps = [
+          for (var i = 0; i < 15; i++)
+            DiscoveredAppInfo(
+              packageName: 'example.app$i',
+              displayName: 'Example ${i.toString().padLeft(2, '0')}',
+            ),
+        ];
+        await tester.pumpWidget(MaterialApp(
+          theme: AppTheme.lightTheme,
+          darkTheme: AppTheme.darkTheme,
+          themeMode: scenario.mode,
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context).copyWith(
+              textScaler: TextScaler.linear(scenario.scale),
+            ),
+            child: child!,
+          ),
+          home: BulkApplyScreen(repository: repository),
+        ));
+        await flushFontsAndSettle(tester);
+        if (scenario.size.width < 600) {
+          await tester.tap(find.byKey(const ValueKey('bulk-rule-template_work_focus')));
+          await tester.pumpAndSettle();
+          await tester.tap(find.byKey(const ValueKey('bulk-next')));
+          await tester.pumpAndSettle();
+        }
+        final search = find.byKey(const ValueKey('bulk-search'));
+        expect(find.byType(FrostedSearchListFade), findsOneWidget);
+        final bottomAction = find.byKey(ValueKey(
+          scenario.size.width < 600 ? 'bulk-next' : 'bulk-apply',
+        ));
+        expect(tester.getBottomLeft(search).dy, lessThan(tester.getTopLeft(bottomAction).dy));
+        expect(find.byType(BackdropFilter), findsWidgets);
+
+        await tester.enterText(search, 'Example 14');
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('bulk-app-example.app14')), findsOneWidget);
+        expect(find.text('Example 00'), findsNothing);
+        await tester.tap(find.descendant(
+          of: search,
+          matching: find.byIcon(Icons.close_rounded),
+        ));
+        await tester.pumpAndSettle();
+        expect(find.text('Example 00'), findsOneWidget);
+        if (scenario.size.width < 600) {
+          tester.view.viewInsets = const FakeViewPadding(bottom: 250);
+          addTearDown(tester.view.resetViewInsets);
+          await tester.pumpAndSettle();
+          expect(tester.getBottomLeft(search).dy, lessThan(tester.getTopLeft(bottomAction).dy));
+          expect(find.text('Choose apps'), findsNothing);
+          await tester.enterText(search, 'Example 03');
+          await tester.pumpAndSettle();
+          expect(find.byKey(const ValueKey('bulk-app-example.app3')), findsOneWidget);
+          expect(tester.takeException(), isNull);
+          tester.view.resetViewInsets();
+          await tester.pumpAndSettle();
+          expect(find.text('Choose apps'), findsOneWidget);
+          await tester.tap(find.descendant(
+            of: search,
+            matching: find.byIcon(Icons.close_rounded),
+          ));
+          await tester.pumpAndSettle();
+        }
+        await tester.scrollUntilVisible(
+          find.byKey(const ValueKey('bulk-app-example.app14')),
+          200,
+          scrollable: find.descendant(
+            of: find.byKey(const ValueKey('bulk-apps-list')),
+            matching: find.byType(Scrollable),
+          ),
+        );
+        await tester.drag(find.byKey(const ValueKey('bulk-apps-list')), const Offset(0, -500));
+        await tester.pumpAndSettle();
+        final lastApp = find.byKey(const ValueKey('bulk-app-example.app14'));
+        expect(tester.getBottomLeft(lastApp).dy, lessThan(tester.getTopLeft(search).dy));
+        await tester.tap(lastApp);
+        await tester.pumpAndSettle();
+        expect(find.text('1 app selected'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      });
     }
 
     testWidgets(

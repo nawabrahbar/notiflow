@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import '../../data/repositories/schedule_repository.dart';
+import '../../data/services/installed_apps_cache.dart';
+import '../../domain/engine/app_category.dart';
 import '../../domain/models/managed_app.dart';
 import '../../domain/models/schedule_rule.dart';
 import '../../domain/models/temporary_override.dart';
@@ -10,6 +12,7 @@ import '../widgets/stitch_header.dart';
 import '../widgets/stitch_switch.dart';
 import '../widgets/app_toast.dart';
 import '../widgets/app_dialog.dart';
+import '../widgets/app_icon_fallback.dart';
 import 'main_navigation_shell.dart';
 import 'schedule_editor_screen.dart';
 
@@ -29,37 +32,6 @@ class AppDetailsScreen extends StatelessWidget {
     required this.repository,
     required this.app,
   });
-
-  IconData _getDefaultIconForApp(String name) {
-    final lower = name.toLowerCase();
-    if (lower.contains('chat') ||
-        lower.contains('whatsapp') ||
-        lower.contains('telegram') ||
-        lower.contains('message')) {
-      return Icons.chat_bubble_rounded;
-    }
-    if (lower.contains('slack') ||
-        lower.contains('team') ||
-        lower.contains('meet')) {
-      return Icons.workspaces_rounded;
-    }
-    if (lower.contains('mail') ||
-        lower.contains('gmail') ||
-        lower.contains('outlook')) {
-      return Icons.mail_rounded;
-    }
-    if (lower.contains('insta') ||
-        lower.contains('photo') ||
-        lower.contains('camera')) {
-      return Icons.photo_camera_rounded;
-    }
-    if (lower.contains('tweet') ||
-        lower.contains('twitter') ||
-        lower.contains('x')) {
-      return Icons.tag_rounded;
-    }
-    return Icons.apps_rounded;
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -93,6 +65,17 @@ class AppDetailsScreen extends StatelessWidget {
           (a) => a.id == app.id,
           orElse: () => app,
         );
+        final categoryOverride = repository.assignedCategoryForPackage(
+          currentApp.packageName,
+        );
+        final discovered = InstalledAppsCache.instance.appFor(
+          currentApp.packageName,
+        );
+        final category = categoryOverride != null
+            ? appCategoryLabel(categoryOverride)
+            : discovered != null
+            ? appCategoryLabel(repository.categoryForApp(discovered))
+            : currentApp.category ?? 'Applications';
 
         final rules = repository.getRulesForApp(currentApp.id);
         final override = repository.getOverrideForApp(currentApp.id);
@@ -216,8 +199,9 @@ class AppDetailsScreen extends StatelessWidget {
                                     fit: BoxFit.cover,
                                   )
                                 : Icon(
-                                    _getDefaultIconForApp(
+                                    appIconFallback(
                                       currentApp.displayName,
+                                      context: AppIconContext.details,
                                     ),
                                     color: textMain,
                                     size: 26,
@@ -241,7 +225,7 @@ class AppDetailsScreen extends StatelessWidget {
                                 ),
                                 const SizedBox(height: 2),
                                 Text(
-                                  currentApp.category ?? 'Applications',
+                                  category,
                                   style: GoogleFonts.plusJakartaSans(
                                     fontSize: 12,
                                     fontWeight: FontWeight.w500,

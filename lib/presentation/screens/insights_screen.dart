@@ -7,6 +7,7 @@ import '../../domain/models/insights.dart';
 import '../../platform/android_notification_platform.dart';
 import '../theme/app_theme.dart';
 import '../widgets/stitch_header.dart';
+import '../widgets/metric_card_style.dart';
 
 class InsightsScreen extends StatefulWidget {
   const InsightsScreen({super.key});
@@ -442,31 +443,17 @@ class _InsightsScreenState extends State<InsightsScreen>
     return Container(
       key: ValueKey('insights-metric-${label.toLowerCase()}'),
       padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: background,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(
-          color: isDark ? const Color(0xFF2A362F) : Colors.transparent,
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: isDark ? 0.2 : 0.05),
-            blurRadius: 2,
-            offset: const Offset(0, 1),
-          ),
-        ],
+      decoration: metricCardDecoration(
+        background: background,
+        isDark: isDark,
+        shadowColor: Colors.black.withValues(alpha: isDark ? 0.2 : 0.05),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
             label.toUpperCase(),
-            style: GoogleFonts.plusJakartaSans(
-              fontSize: 11,
-              fontWeight: isDark ? FontWeight.w600 : FontWeight.w700,
-              color: muted,
-              letterSpacing: 0.6,
-            ),
+            style: metricCardLabelStyle(isDark: isDark, color: muted),
           ),
           const SizedBox(height: 8),
           FittedBox(
