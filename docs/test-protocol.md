@@ -79,6 +79,7 @@ Verified against the repository's existing test files:
 | `android/app/src/test/kotlin/com/notificationhandler/notification_handler/SensitiveContentTest.kt` | Local sensitive-content detection examples and ordinary-content controls |
 | `android/app/src/test/kotlin/com/notificationhandler/notification_handler/SensitiveRepeatCacheTest.kt` | Keyed in-memory repeat fingerprints, expiration, capacity and clearing |
 | `android/app/src/androidTest/kotlin/com/notificationhandler/notification_handler/NotiflowDatabaseTest.kt` | SQLite schema, migrations, event recording, scoped Clear Log/Digest deletion, Insights buckets, Reset All |
+| `android/app/src/androidTest/kotlin/com/notificationhandler/notification_handler/EncryptedDatabaseTest.kt` | Isolated plaintext-to-encrypted migration, encrypted reopen, corrupt data and missing-key recovery |
 
 ---
 
@@ -114,6 +115,7 @@ When modifying an area below, add or update tests covering these paths:
 4. **Isolated (`--name`) vs. full-suite independence:** Design tests to pass both standalone with `--name "..."` and in a suite. Never rely on fonts, singletons (such as `InstalledAppsCache`), or preferences warmed by an earlier test. This isolation requirement does not authorize an unapproved local full-suite run.
 5. **Stable selectors and multi-pane uniqueness:** Prefer explicit `ValueKey(...)` finders on interactive rows/buttons. On wide-tablet master–detail layouts (such as `SettingsScreen` at `>= 900 dp`), verify that status pills, version strings, and action keys are not duplicated across both panes simultaneously.
 6. **Android JUnit discovery:** Keep every `@Test` method at class scope, not nested inside another test. Kotlin compilation can succeed for a nested annotated function while AndroidJUnitRunner rejects the entire test class. Execute instrumentation to verify discovery and SQLite behavior; compiling Android test sources alone does not run them.
+7. **Activity empty states:** Widget tests expecting an empty Activity or Digest must mock both native reads as successful empty lists. A missing bridge is a read error, not an empty database; test failure and retry separately.
 
 ---
 

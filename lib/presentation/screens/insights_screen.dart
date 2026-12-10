@@ -140,6 +140,7 @@ class _InsightsScreenState extends State<InsightsScreen>
     );
     final busiestHour = hours.indexOf(hours.reduce(math.max));
     final complete = data.covers(previous, now);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final primary = Theme.of(context).colorScheme.primary;
     final secondary = Theme.of(context).colorScheme.secondary;
     final muted = Theme.of(context).colorScheme.onSurfaceVariant;
@@ -152,15 +153,6 @@ class _InsightsScreenState extends State<InsightsScreen>
     return ListView(
       padding: const EdgeInsets.all(20),
       children: [
-        Text(
-          'Last one week',
-          style: GoogleFonts.newsreader(
-            fontSize: 26,
-            fontWeight: FontWeight.w600,
-            color: Theme.of(context).colorScheme.onSurface,
-          ),
-        ),
-        const SizedBox(height: 8),
         Text(
           'Today is partial. Counts cover only apps recorded by Notiflow, not individual messages.',
           style: bodyStyle,
@@ -177,10 +169,24 @@ class _InsightsScreenState extends State<InsightsScreen>
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Expanded(
-              child: _metricCard(context, 'Recorded', allowed + silenced),
+              child: _metricCard(
+                context,
+                'Recorded',
+                allowed + silenced,
+                background: isDark
+                    ? AppTheme.darkSurfaceContainerHigh
+                    : AppTheme.lightSurfaceContainerHighest,
+              ),
             ),
             const SizedBox(width: 8),
-            Expanded(child: _metricCard(context, 'Silenced', silenced)),
+            Expanded(
+              child: _metricCard(
+                context,
+                'Silenced',
+                silenced,
+                background: AppTheme.interceptedCardBackground(isDark: isDark),
+              ),
+            ),
           ],
         ),
         const SizedBox(height: 8),
@@ -317,22 +323,118 @@ class _InsightsScreenState extends State<InsightsScreen>
                 : 'Most silenced around ${MaterialLocalizations.of(context).formatTimeOfDay(TimeOfDay(hour: busiestHour, minute: 0))} (${hours[busiestHour]} recorded).',
           ),
         ], icon: Icons.bedtime_rounded),
-        _card(context, 'Previous week', [
-          Text(
-            complete
-                ? '${allowed + silenced} this week · $prior in the previous 7 days\n${difference == 0 ? 'No change' : '${difference.abs()} ${difference > 0 ? 'more' : 'fewer'} recorded'}'
-                : 'Not enough continuous collection history for a comparison yet.',
-          ),
-          const SizedBox(height: 4),
-          const Text(
-            'Today is still in progress. This week’s total can change.',
-          ),
-        ], icon: Icons.history_rounded),
+        KeyedSubtree(
+          key: const ValueKey('insights-week-comparison'),
+          child: _card(context, 'Previous week', [
+            if (complete) ...[
+              _comparisonRow(
+                context,
+                'This week',
+                allowed + silenced,
+                math.max(allowed + silenced, prior),
+                primary,
+              ),
+              const SizedBox(height: 14),
+              _comparisonRow(
+                context,
+                'Previous 7 days',
+                prior,
+                math.max(allowed + silenced, prior),
+                secondary,
+              ),
+              const SizedBox(height: 16),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 8,
+                ),
+                decoration: BoxDecoration(
+                  color: Theme.of(context).colorScheme.surfaceContainerHighest,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    ExcludeSemantics(
+                      child: Icon(
+                        difference == 0
+                            ? Icons.remove_rounded
+                            : difference > 0
+                            ? Icons.north_east_rounded
+                            : Icons.south_east_rounded,
+                        size: 18,
+                        color: primary,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Flexible(
+                      child: Text(
+                        difference == 0
+                            ? 'Same as last week'
+                            : '${difference.abs()} ${difference > 0 ? 'more' : 'fewer'} recorded notifications than last week',
+                        style: GoogleFonts.plusJakartaSans(
+                          fontWeight: FontWeight.w600,
+                          color: Theme.of(context).colorScheme.onSurface,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ] else
+              const Text(
+                'Not enough continuous collection history for a comparison yet.',
+              ),
+          ], icon: Icons.history_rounded),
+        ),
       ],
     );
   }
 
-  Widget _metricCard(BuildContext context, String label, int count) {
+  Widget _comparisonRow(
+    BuildContext context,
+    String label,
+    int count,
+    int maximum,
+    Color color,
+  ) {
+    final colors = Theme.of(context).colorScheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Expanded(child: Text(label)),
+            const SizedBox(width: 8),
+            Text(
+              '$count',
+              style: GoogleFonts.plusJakartaSans(
+                fontWeight: FontWeight.w700,
+                color: colors.onSurface,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 6),
+        ExcludeSemantics(
+          child: LinearProgressIndicator(
+            value: maximum == 0 ? 0 : count / maximum,
+            minHeight: 8,
+            borderRadius: BorderRadius.circular(4),
+            backgroundColor: colors.surfaceContainerHighest,
+            color: color,
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _metricCard(
+    BuildContext context,
+    String label,
+    int count, {
+    required Color background,
+  }) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final muted = isDark
         ? const Color(0xFF9AA79B)
@@ -341,9 +443,7 @@ class _InsightsScreenState extends State<InsightsScreen>
       key: ValueKey('insights-metric-${label.toLowerCase()}'),
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: isDark
-            ? const Color(0xFF1A211D)
-            : AppTheme.lightSurfaceContainer,
+        color: background,
         borderRadius: BorderRadius.circular(12),
         border: Border.all(
           color: isDark ? const Color(0xFF2A362F) : Colors.transparent,

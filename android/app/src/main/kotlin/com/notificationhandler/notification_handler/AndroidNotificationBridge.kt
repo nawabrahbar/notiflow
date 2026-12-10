@@ -615,8 +615,12 @@ class AndroidNotificationBridge(
             }
             "getActivityLog" -> {
                 dbExecutor.execute {
-                    val json = scheduleStore.getActivityLogJson()
-                    mainHandler.post { result.success(json) }
+                    try {
+                        val json = scheduleStore.getActivityLogJson()
+                        mainHandler.post { result.success(json) }
+                    } catch (e: Exception) {
+                        mainHandler.post { result.error("ACTIVITY_READ_ERROR", "Could not load Activity", e.message) }
+                    }
                 }
             }
             "getBackupSnapshot" -> {

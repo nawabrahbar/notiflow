@@ -578,7 +578,7 @@ class NativeScheduleStore(context: Context) {
     private val prefs: SharedPreferences =
         context.applicationContext.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
 
-    private val database = NotiflowDatabase.getInstance(context)
+    private val database by lazy { NotiflowDatabase.getInstance(appContext) }
 
     private val evaluator = NativeScheduleEvaluator()
 
@@ -715,7 +715,8 @@ class NativeScheduleStore(context: Context) {
             if (!force && now - last < PRUNE_INTERVAL_MS) return
             database.pruneOlderThan(now - NotiflowDatabase.RETENTION_MS)
             prefs.edit().putLong(KEY_LAST_PRUNE_MS, now).apply()
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            android.util.Log.e("NativeScheduleStore", "Could not prune local activity data", e)
         }
     }
 
@@ -1003,13 +1004,8 @@ class NativeScheduleStore(context: Context) {
         }
     }
 
-    fun getActivityLogJson(): String {
-        return try {
-            database.getEventsJson(System.currentTimeMillis() - NotiflowDatabase.RETENTION_MS)
-        } catch (_: Exception) {
-            "[]"
-        }
-    }
+    fun getActivityLogJson(): String =
+        database.getEventsJson(System.currentTimeMillis() - NotiflowDatabase.RETENTION_MS)
 
     fun getDigestJson(): String {
         return database.getDigestJson(System.currentTimeMillis())

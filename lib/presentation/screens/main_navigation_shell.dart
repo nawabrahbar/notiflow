@@ -14,7 +14,6 @@ import '../widgets/stitch_header.dart';
 import '../widgets/whats_new_sheet.dart';
 import '../widgets/app_update_notice.dart';
 import 'activity_screen.dart';
-import 'add_apps_screen.dart';
 import 'dashboard_screen.dart';
 import 'insights_screen.dart';
 import 'settings_screen.dart';
@@ -67,6 +66,8 @@ class MainNavigationShellState extends State<MainNavigationShell>
   final GlobalKey<ActivityScreenState> _activityKey =
       GlobalKey<ActivityScreenState>();
   final GlobalKey<DashboardScreenState> _dashboardKey =
+      GlobalKey<DashboardScreenState>();
+  final GlobalKey<DashboardScreenState> _appsKey =
       GlobalKey<DashboardScreenState>();
 
   @override
@@ -286,6 +287,10 @@ class MainNavigationShellState extends State<MainNavigationShell>
 
   void switchTab(int index) {
     if (index >= 0 && index <= MainNavigationShell.settingsTab) {
+      if (_currentIndex == MainNavigationShell.rulesTab &&
+          index != MainNavigationShell.rulesTab) {
+        _appsKey.currentState?.resetAppsTab();
+      }
       setState(() => _currentIndex = index);
       if (index == MainNavigationShell.activityTab) {
         _activityKey.currentState?.refreshLogs();
@@ -298,14 +303,6 @@ class MainNavigationShellState extends State<MainNavigationShell>
         }
       }
     }
-  }
-
-  void _openAddApps() {
-    Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (_) => AddAppsScreen(repository: widget.repository),
-      ),
-    );
   }
 
   /// Opens the Activity tab with the Digest filter selected.
@@ -379,9 +376,9 @@ class MainNavigationShellState extends State<MainNavigationShell>
             initialShowRestorationBanner: widget.showRestorationBanner,
           ),
           DashboardScreen(
+            key: _appsKey,
             repository: widget.repository,
             view: DashboardView.rules,
-            onAddAppTap: _openAddApps,
           ),
           ActivityScreen(
             key: _activityKey,

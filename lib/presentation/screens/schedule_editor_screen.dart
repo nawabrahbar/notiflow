@@ -22,6 +22,7 @@ class ScheduleEditorScreen extends StatefulWidget {
   final ScheduleRepository repository;
   final ManagedApp? app;
   final ManagedApp? targetApp;
+  final ManagedApp? newApp;
   final ScheduleRule? existingRule;
 
   /// When set, the screen edits this saved rule instead of an app's schedule.
@@ -35,6 +36,7 @@ class ScheduleEditorScreen extends StatefulWidget {
     required this.repository,
     this.app,
     this.targetApp,
+    this.newApp,
     this.existingRule,
     this.editingTemplate,
     this.createTemplate = false,
@@ -60,7 +62,7 @@ class _ScheduleEditorScreenState extends State<ScheduleEditorScreen> {
       widget.editingTemplate != null || widget.createTemplate;
 
   ManagedApp get _effectiveApp {
-    final explicit = widget.app ?? widget.targetApp;
+    final explicit = widget.app ?? widget.targetApp ?? widget.newApp;
     if (explicit != null) return explicit;
     final apps = widget.repository.managedApps;
     if (apps.isNotEmpty) return apps.first;
@@ -223,10 +225,26 @@ class _ScheduleEditorScreenState extends State<ScheduleEditorScreen> {
       updatedAt: now,
     );
 
-    await widget.repository.saveRule(rule, autoSaveTemplate: true);
-    setState(() => _isSaving = false);
-
+    try {
+      await widget.repository.saveRule(
+        rule,
+        autoSaveTemplate: true,
+        newApp: widget.newApp,
+      );
+    } catch (error, stack) {
+      debugPrint('Could not save schedule: $error\n$stack');
+      if (mounted) {
+        setState(() => _isSaving = false);
+        AppToast.show(
+          context,
+          message: 'Could not save the schedule. Please try again.',
+          type: AppToastType.error,
+        );
+      }
+      return;
+    }
     if (mounted) {
+      setState(() => _isSaving = false);
       AppToast.show(context, message: 'Schedule rule saved successfully!');
       Navigator.pop(context);
     }

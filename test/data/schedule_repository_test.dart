@@ -1233,6 +1233,35 @@ void main() {
       },
     );
 
+    test('new app and its rule are saved together and reset normally', () async {
+      final app = ManagedApp(
+        id: 'new-app',
+        packageName: 'com.new',
+        displayName: 'New App',
+        createdAt: DateTime(2026),
+        updatedAt: DateTime(2026),
+      );
+      await repository.saveRule(ruleFor(app.id), newApp: app);
+      final restarted = ScheduleRepository(platformService: mockPlatform);
+      await restarted.initialize();
+      expect(restarted.managedApps.single.id, app.id);
+      expect(restarted.schedules.single.appId, app.id);
+      await restarted.resetAllData();
+      expect(restarted.allManagedApps, isEmpty);
+      expect(restarted.schedules, isEmpty);
+    });
+
+    test('new app rule rejects a conflicting existing package', () async {
+      final existing = await start();
+      final duplicate = existing.copyWith(id: 'another-id', isHistoryOnly: false);
+      await expectLater(
+        repository.saveRule(ruleFor(duplicate.id), newApp: duplicate),
+        throwsStateError,
+      );
+      expect(repository.historyApps.single.id, existing.id);
+      expect(repository.schedules, isEmpty);
+    });
+
     test(
       'bulk apply and undo preserve the previous capture mode and identity',
       () async {

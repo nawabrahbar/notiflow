@@ -483,7 +483,20 @@ class ScheduleRepository extends ChangeNotifier {
   Future<void> saveRule(
     ScheduleRule rule, {
     bool autoSaveTemplate = true,
+    ManagedApp? newApp,
   }) async {
+    if (newApp != null) {
+      final existing = _managedAppForPackage(newApp.packageName);
+      if (newApp.id != rule.appId ||
+          (existing != null && existing.id != newApp.id) ||
+          _managedApps.any(
+            (app) =>
+                app.id == newApp.id && app.packageName != newApp.packageName,
+          )) {
+        throw StateError('The selected app configuration has changed.');
+      }
+      if (existing == null) _managedApps.add(newApp);
+    }
     _promoteHistoryApp(rule.appId);
     final index = _schedules.indexWhere((r) => r.id == rule.id);
     if (index != -1) {

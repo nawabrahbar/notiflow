@@ -24,14 +24,22 @@ User-facing explanation:
 - A floating **Manage apps** button appears only while History is selected.
   Match the Rules floating-button styling and smooth scroll-driven collapse and
   expansion on phone and tablet.
-- Manage apps allows selecting apps to record, stopping recording, and adding
-  more apps. Keep history-only apps out of the Rules list unless rules are added.
-- In Add Apps, tapping Add offers **Set up rules** or **Record history only**.
-  History-only apps show **History on** and a Manage action.
+- Apps has **Rules** and **History** tabs without counts or a selected
+  checkmark; Rules is selected on each visit. Each section shows its own count
+  beside **MANAGED APPS**, including when empty. Apply rules appears only on Rules.
+- Apps → History → **Add app** and Activity → History → **Manage apps** open
+  the same recording picker. Selected apps are first A–Z, followed by
+  unselected apps A–Z; changes regroup immediately. Rule-managed apps show
+  **Using rules** and cannot be selected.
+- Apps → Rules → Add opens the rule editor directly. Canceling a new app leaves
+  it untracked. Apps → History rows open actions for existing History apps.
+- History app cards use the same presentation as Rules cards, with a
+  **HISTORY ON** status or **UNINSTALLED** for dormant apps. They have no
+  Rules monitoring switch; stopping recording remains an action on the card.
 - History-only apps can be upgraded to scheduling without losing notification
   history or duplicating the app.
 - Phone filters scroll horizontally; tablet keeps its responsive layout.
-- The Add app choice and History management sheets match the existing app sheets:
+- The History app action sheet matches the existing app sheets:
   Newsreader headings, Plus Jakarta Sans text, theme-specific surfaces and icon
   accents, rounded bordered options, and a 560 dp maximum width on tablets.
   Content scrolls when the available height is limited.
@@ -67,14 +75,14 @@ User-facing explanation:
 
 | Action | Configuration effect | Existing notifications |
 | --- | --- | --- |
-| Add Apps > Add > Record history only | Opt in; no scheduling rules created | Unchanged; no retroactive capture |
-| History > Manage apps > check an app | Same opt-in, using the existing app picker | Unchanged |
+| Apps > History > Add app > check an app | Opt in; no scheduling rules created | Unchanged; no retroactive capture |
+| Activity > History > Manage apps > check an app | Same opt-in, using the existing app picker | Unchanged |
 | Uncheck / Stop recording | Remove the History-only configuration | Kept with their History status pills |
-| Manage > Add rules > Save | Reuse the app ID, add a schedule, show the app in Rules | Kept with their original capture source |
+| Apps > History > app > Add rules > Save | Reuse the app ID, add a schedule, show the app in Rules | Kept with their original capture source |
 | Cancel the schedule editor | No promotion or schedule changes | Unchanged |
 | Bulk Apply rules | Reuse the app and promote it to scheduling | Unchanged |
 | Undo the last bulk-applied rule | Restore the previous History-only mode if no other schedules remain | Unchanged |
-| Manage > Delete recorded history > confirm | Keep recording enabled | Delete only this app's History-source events, including Digest entries |
+| Apps > History > app > Delete recorded history > confirm | Keep recording enabled | Delete only this app's History-source events, including Digest entries |
 
 Existing scheduling apps show **Using rules** in the History manager rather
 than recording checkboxes. Paused scheduling apps are not converted or enabled.
@@ -107,10 +115,11 @@ granted for any capture.
 - `AndroidNotificationBridge.kt` and `android_notification_platform.dart`:
   `deleteHistoryForApp` validates the package and propagates deletion errors;
   the picker shows an error toast rather than reporting false success.
-- `lib/presentation/screens/add_apps_screen.dart`: mode chooser, History manager,
-  checkboxes, rule promotion, stop and confirmed deletion; reuses installed-apps
-  caching, category/search filtering and bounded icon loading. App actions are
-  guarded against repeated taps while in progress.
+- `lib/presentation/screens/add_apps_screen.dart`: context-specific rule setup
+  and History checkboxes; reuses installed-apps caching, category/search
+  filtering and bounded icon loading. App actions guard against repeated taps.
+- `lib/presentation/screens/dashboard_screen.dart`: Apps tabs, History app
+  actions, promotion, stop and confirmed deletion.
 - `lib/presentation/screens/activity_screen.dart`: ordered filters, stored-source
   badges on cards and the inspector, and a History-only Manage apps FAB. History
   lists have bottom clearance so the FAB does not cover the last card.
@@ -121,7 +130,33 @@ granted for any capture.
 - `lib/domain/engine/activity_grouping.dart`: different capture sources never
   collapse into a single misleading conversation badge.
 
-## Verification
+## NF-006 verification
+
+- Focused Apps/History/rules widget checks: 43 passed, including phone and
+  tablet layouts, light/dark action sheets, 2× text, picker ordering,
+  cancellation and promotion. A separate deletion-cancellation check passed.
+- Focused History-only repository checks: 7 passed, including persistence,
+  promotion, bulk undo and Reset All.
+- Changed Dart files analyzed with no errors or warnings; existing informational
+  lints remain. No full suite was run.
+- A fresh debuggable APK was installed in place and launched on the connected
+  phone. Live notification capture, TalkBack and manual interaction were not
+  tested.
+
+Commands:
+
+```sh
+flutter test --no-pub --reporter expanded test/presentation/new_screens_test.dart --name 'Rules|AddAppsScreen|History|Apps NF-006|Apps tab|Apps page|AppDetailsScreen'
+flutter test --no-pub --reporter expanded test/data/schedule_repository_test.dart --name 'History-only recording'
+flutter test --no-pub --reporter expanded test/presentation/new_screens_test.dart --name 'History manager separates'
+flutter analyze --no-pub --no-fatal-infos lib/data/repositories/schedule_repository.dart lib/presentation/screens/schedule_editor_screen.dart lib/presentation/screens/dashboard_screen.dart lib/presentation/screens/main_navigation_shell.dart lib/presentation/screens/add_apps_screen.dart test/data/schedule_repository_test.dart test/presentation/new_screens_test.dart
+flutter build apk --debug --no-pub
+```
+
+## Earlier verification
+
+The following results describe the original History-only implementation, not
+the later NF-006 Apps navigation changes.
 
 - Full Flutter suite: **158 passed**. Focused cases cover persistence,
   backup/import, source-aware grouping, promotion/cancellation, bulk undo,

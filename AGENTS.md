@@ -11,6 +11,10 @@ When creating or substantially revising Markdown documentation, follow
 protocol to the document's purpose; do not invent decisions or claim that all
 possible scenarios have been covered.
 
+Before changing the UI, read [`docs/ui-design-protocol.md`](docs/ui-design-protocol.md),
+[`docs/ui-component-inventory.md`](docs/ui-component-inventory.md), and the
+relevant feature and component design documentation.
+
 Use app display names, never package identifiers, in user-facing app lists,
 summaries, and dialogs.
 
@@ -30,7 +34,9 @@ authorize a full test run. Documentation-only changes do not require app tests.
 
 Before implementing a backlog item, discuss its intended behavior and scope
 with the user and obtain confirmation. Selecting an item is not a substitute
-for that discussion.
+for that discussion. For every ticket, independently assess the request,
+discuss relevant alternatives and tradeoffs, and share a recommendation rather
+than simply following the user's initial idea or asking them to choose.
 
 The main session is the user's primary point of contact. It analyzes requests,
 plans and distributes implementation work, reuses suitable available nested
@@ -59,14 +65,17 @@ bypass it. Follow the runtime's approval instructions in the requesting session.
 The app may end an unattended turn when approval is unavailable; the coordinator
 cannot guarantee a continuously paused turn or an approval popup.
 
-When asked to write a commit message or command, remind the user to consider
-whether the app version should be updated. Do not change the version unless
-the user requests it.
+When asked for a commit message, provide a complete commit command on one line,
+including for larger changes. When asked to write a commit message or command,
+remind the user to consider whether the app version should be updated. Do not
+change the version unless the user requests it.
 
 Never uninstall Notiflow from a device, including during installation or
 updates. If an install would require uninstalling, stop and inform the user.
 Before installing, verify that the exact APK contains the current requested
 changes; build a fresh APK when needed. Never install an old or unverified build.
+Always install a verified debuggable APK for phone testing so database access
+and device tests are available.
 After app changes, install the verified current build on the connected phone
 and launch it, without uninstalling. If an in-place update fails, stop and
 inform the user.

@@ -15,8 +15,8 @@ notification content or statistics are sent to a server.
   chronological log.
 - Show today and the previous six calendar days, with today labeled as partial.
   Compare that period with the seven calendar days immediately before it. The
-  comparison includes the partial today, so explain that it may change before
-  the day ends rather than implying the periods are equally complete.
+  comparison includes the partial today, as indicated at the top of the
+  report, rather than implying the periods are equally complete.
 - Keep separate per-app, hourly aggregate counts for the last 30 days. Update
   them as events are recorded, not in an hourly or daily batch, so clearing
   the log cannot erase counts that have not yet been aggregated.
@@ -52,9 +52,11 @@ The dashboard card and report use the app's light/dark surfaces and typography.
 The report uses the standard page header and theme toggle; system Back returns
 to the Dashboard. On tablets, report content remains centered and width-limited.
 
-1. **Period and summary:** “Last one week,” with separate cards for recorded
-   notifications overall and how many were silenced. Recorded includes both
-   allowed and silenced notifications; only apps Notiflow records are included.
+1. **Period and summary:** Separate cards for recorded
+   notifications overall and how many were silenced. Recorded uses a neutral
+   stone background; Silenced uses the Dashboard's amber Intercepted color.
+   Recorded includes both allowed and silenced notifications; only apps
+   Notiflow records are included.
 2. **Daily chart:** Seven bars, one per local day, showing recorded volume with
    silenced and allowed portions distinguished by labels as well as color.
    Include accessible textual values; when no activity is recorded, show an
@@ -66,8 +68,10 @@ to the Dashboard. On tablets, report content remains centered and width-limited.
    for example “Most silenced between 9 AM and 11 AM.” Do not claim to measure
    focus, productivity, interruptions actually experienced, or time saved.
 5. **Week comparison:** Compare today plus the previous six calendar days with
-   the seven calendar days immediately before that period. Label today as
-   incomplete and explain that this week's total can still change. If either
+   the seven calendar days immediately before that period. When coverage is
+   sufficient, show labeled horizontal bars, their recorded totals, and a
+   neutral indicator explicitly comparing recorded notifications with last
+   week. The report labels today as incomplete. If either
    period has insufficient collection coverage (for example just after
    installation), show the coverage limitation instead of a misleading trend.
 

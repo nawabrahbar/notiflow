@@ -141,6 +141,8 @@ sheet or file picker must not create a backup or change local data.
   data.
 - The file must be restorable on another phone without relying on a device-only
   key. Never embed a shared key and market it as secret.
+- Encrypting the local Activity, Digest and Insights database does not encrypt
+  an exported `.notiflow` file. Treat exported backups as sensitive.
 - Keep existing plain JSON `.notiflow` backups importable. Version the new
   envelope and data sections, and report unsupported or malformed versions
   clearly. Validate before applying any changes.

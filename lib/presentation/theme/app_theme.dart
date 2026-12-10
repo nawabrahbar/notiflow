@@ -94,6 +94,14 @@ class AppTheme {
   static const Color darkErrorContainer = Color(0xFF5C2A26);
   static const Color darkOnErrorContainer = Color(0xFFFFDAD6);
 
+  static Color interceptedCardBackground({required bool isDark}) =>
+      Color.alphaBlend(
+        (isDark ? darkPrimary : lightPrimaryContainer).withValues(
+          alpha: isDark ? 0.12 : 0.3,
+        ),
+        isDark ? darkSurfaceContainer : lightSurface,
+      );
+
   // Backward-compatible design token aliases (defaults to Dark/Botanical tokens)
   static const Color amberPrimary = darkPrimary;
   static const Color amberLight = darkPrimary;

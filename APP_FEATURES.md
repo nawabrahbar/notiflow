@@ -3,7 +3,7 @@
 > **Application**: Notiflow  
 > **Privacy Philosophy**: 100% On-Device · Zero Telemetry · Zero Internet Permissions  
 > **Platform Target**: Android (Release APK)  
-> **UI Design System**: Stitch Obsidian Signal (Dark: `#09090B` / Card `#18181B` · Light: `#F9F9FB` / Card `#FFFFFF` · Signal Amber: `#F59E0B`)  
+> **UI Design System**: Botanical Sanctuary / Botanical Nocturne; see [UI component inventory](docs/ui-component-inventory.md) and `AppTheme` for current tokens.
 > **Design Reference**: [Google Stitch UI/UX Redesign](https://stitch.withgoogle.com/projects/14969607890769808827)
 
 ---
@@ -45,6 +45,8 @@ the current navigation and metric UI are described in
 ### Protocols and verification
 
 - [Documentation protocol](docs/documentation-protocol.md)
+- [UI design protocol](docs/ui-design-protocol.md)
+- [UI component and screen inventory](docs/ui-component-inventory.md)
 - [Bottom-sheet protocol](docs/bottom-sheet-protocol.md)
 - [Dialog design protocol](docs/dialog-design-protocol.md)
 - [Reset All protocol](docs/reset-all-protocol.md)
@@ -240,23 +242,24 @@ flowchart TD
 
 ### Page 5: Main Navigation Shell (`MainNavigationShell`)
 
-* **Purpose**: Core application scaffold hosting the bottom navigation bar and preserving tab state across sessions.
+* **Purpose**: Core application scaffold hosting the bottom navigation bar.
 * **Visual & Functional Elements**:
   * **Bottom Navigation Bar (phone)**:
     - **Dashboard** — start tab: greeting, metrics, quick pauses and the Catch-Up Digest card.
-    - **Rules** — managed apps and their schedules.
+    - **Apps** — rule-managed and History-only apps.
     - **Activity** — 30-day triage history and the Digest filter.
     - **Settings** — engine health, digest, backups and reset.
-  * **Add Apps**: opened as its own page from the Rules tab ("Add App" / "Add Apps" buttons); system Back returns to Rules.
+  * **Add Apps**: opened as its own page from Apps; system Back returns to the selected Apps tab.
   * **Tablet**: the left rail shows the same four tabs.
   * **Back**: on any tab other than Dashboard, Back returns to Dashboard.
   * **Active Tab Highlighting**: High-contrast amber illumination with smooth indicator pill animation.
 
 ---
 
-### Page 6: Dashboard / Rules Screen (`DashboardScreen`)
+### Page 6: Dashboard / Apps Screen (`DashboardScreen`)
 
-* **Purpose**: One screen with two views. `DashboardView.home` (Dashboard tab) shows greetings, triage metrics, quick temporary override pills and the Catch-Up Digest card; `DashboardView.rules` (Rules tab) shows the managed applications.
+* **Purpose**: One screen with two views. `DashboardView.home` (Dashboard tab) shows greetings, triage metrics, quick temporary override pills and the Catch-Up Digest card; `DashboardView.rules` (Apps tab) shows rule-managed and History-only applications.
+* **Apps tabs**: Rules and History show no counts or selected checkmark; each section displays its own count beside **MANAGED APPS**. Rules is the default on each visit; Apply rules is available only there. History rows open app actions, and Add app opens the History picker.
 * **Catch-Up Digest card** (Dashboard): *"N silenced notifications — Review now"* counts unseen notifications in active and ended rule windows, or shows *"All caught up"*. Opening a Digest window marks its displayed notifications read; later arrivals or updates are unread.
 * **Visual & Functional Elements**:
   * **Dynamic Time-Based Greeting**:
@@ -278,7 +281,7 @@ flowchart TD
     - Recognized call notifications are left untouched. Call ringing and repeat callers are not controlled; not all calling apps provide recognizable metadata.
   * **Active Monitoring Cards (Managed Apps List)**:
     - Lists all apps currently monitored.
-    - App icon, formatted name, package identifier, and current status chip (`SCHEDULED`, `MUTED`, or `ALWAYS ALLOWED`).
+    - App icon, display name, and current status chip (`SCHEDULED`, `MUTED`, or `ALWAYS ALLOWED`).
     - **Master Switch**: Custom toggle switch to pause/resume monitoring per app.
     - Tap card to open `AppDetailsScreen`.
     - **Multi-select delete**: long-pressing a card shows a selection bar with a select-all checkbox, *"N Selected"* and a red delete icon (icon only, no label or background) that asks *"Delete N Rules?"* before deleting.
@@ -305,14 +308,13 @@ flowchart TD
     - Uses the shared installed-apps list (loaded in the background when the dashboard opens), so the list appears instantly.
     - Icons load in screen-sized batches: about two screens first (computed from the real viewport, so a tablet's 2-column grid loads more), then the next batch when the user scrolls about halfway through what's loaded. Fast flings skip fetching; search or category changes fetch the visible matches first.
     - Prefetch windows are serviced in serial batches of at most eight icons, yielding a frame between batches. Only icons whose bytes change rebuild when results arrive, not the whole page or app rows; fixed icon slots preserve the list layout. See the first-pass scrolling investigation in [`docs/installed-apps-cache.md`](docs/installed-apps-cache.md).
-    - Displays extracted app icons, app names and category labels, with **Add** or **Manage** actions.
-    - Add offers **Set up rules** or **Record history only**. History-only apps show **History on** and **Manage**.
-  * **History app manager**: Activity → History → **Manage apps** opens this picker with recording checkboxes. Existing scheduling apps show **Using rules** instead of a checkbox, preserving their current settings.
+    - Displays extracted app icons, app names and category labels. Rules → Add opens the editor directly; a new app is added only when its rule is saved.
+  * **History app manager**: Apps → History → **Add app** and Activity → History → **Manage apps** open this picker with recording checkboxes. Selected apps appear first A–Z, then unselected apps A–Z; they regroup immediately. Existing scheduling apps show **Using rules** instead of a checkbox, preserving their current settings.
     - Unchecking or choosing **Stop recording** keeps existing notifications. Missing tracked apps remain manageable.
-    - **Add rules** opens the existing schedule editor and promotes the app only when saved; cancellation leaves recording unchanged.
-    - **Delete recorded history** requires confirmation, keeps recording on, and deletes only that package's History-source notifications from Activity and Digest.
+    - In Apps → History, tapping an app offers **Add rules**, **Stop recording** and **Delete recorded history**. Adding rules promotes the app only when saved; cancellation leaves recording unchanged.
+    - **Delete recorded history** requires confirmation, keeps recording on, and deletes only that app's History-source notifications from Activity and Digest.
     - Explanation: *"Save this app's notification history without setting up rules. Quick Mute still applies."* Details: [`docs/history-only.md`](docs/history-only.md).
-    - Newly recorded Activity is checked locally for likely sensitive content and hidden when detected. Detection is imperfect; older records and imported backups are not changed. See [`docs/privacy.md`](docs/privacy.md).
+    - Activity, Digest and Insights database records are encrypted locally; existing database records migrate automatically on first access. Settings and portable backups are not covered by this database encryption. Newly recorded Activity is checked locally for likely sensitive content and hidden when detected. Detection is imperfect; older records and imported backups are not changed. See [`docs/privacy.md`](docs/privacy.md).
 
 ---
 

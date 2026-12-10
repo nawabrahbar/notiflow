@@ -16,6 +16,13 @@ Sensitive-content detection adds no separate setting or persistent storage locat
 Reset All deletes protected and unprotected Activity rows in the same way;
 it also clears the in-memory sensitive-repeat cache. External backup files remain untouched.
 
+The SQLCipher database uses a wrapped key in `notiflow_database_keys` and an
+Android Keystore wrapping key. Reset All clears user rows and resets database
+settings but retains this technical key material to reopen the cleared database;
+the key contains no user records. Legacy or incomplete migration files are
+handled before the database opens; a failure stops Reset All rather than claiming
+success. Verify cleared rows stay cleared after reopening the encrypted database.
+
 Digest read flags and event revisions are stored on Activity rows, so Reset All
 removes them with those rows; new events start unread.
 
