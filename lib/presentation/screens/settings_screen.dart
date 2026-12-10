@@ -43,7 +43,7 @@ enum SettingsCategory {
 /// - Notifications & Behavior (Triage preferences, 12h/24h toggle, Catch-up Digest, Weekly Insights)
 /// - Backup & Data (.notiflow export/import, Dormant Vault, Danger Zone reset)
 /// - Privacy & Security (On-device storage, zero telemetry, security audit)
-/// - About & Updates (What's new, Rate Notiflow, in-app updates, licenses)
+/// - About & Updates (What's new, Rate Notiflow, privacy policy, updates, licenses)
 class SettingsScreen extends StatefulWidget {
   final ScheduleRepository repository;
   final bool showBackButton;
@@ -165,6 +165,25 @@ class _SettingsScreenState extends State<SettingsScreen>
     return installed == null
         ? _versionError ?? 'Loading version...'
         : 'v${installed.version}';
+  }
+
+  void _openActivity(BuildContext ctx, {required bool popSubPage}) {
+    final shell = MainNavigationShell.of(context);
+    if (popSubPage && Navigator.of(ctx).canPop()) {
+      Navigator.of(ctx).pop();
+    }
+    if (shell != null) {
+      shell.openAllActivity();
+    } else {
+      Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => MainNavigationShell(
+            repository: widget.repository,
+            initialIndex: MainNavigationShell.activityTab,
+          ),
+        ),
+      );
+    }
   }
 
   Future<void> _openWhatsNew(
@@ -752,12 +771,18 @@ class _SettingsScreenState extends State<SettingsScreen>
           _buildDangerZoneSection(p, ctx, popOnResetSuccess: popSubPage),
         ];
       case SettingsCategory.privacy:
-        return [_buildIntegritySection(p, ctx)];
+        return [
+          _buildIntegritySection(p, ctx),
+          const SizedBox(height: 24),
+          _buildPrivacyCards(p, ctx, popSubPage: popSubPage),
+        ];
       case SettingsCategory.about:
         return [
           _buildWhatsNewEntry(p, ctx, popSubPage: popSubPage),
           SizedBox(height: p.isTablet ? 16 : 12),
           _buildRateAppEntry(p, ctx),
+          SizedBox(height: p.isTablet ? 16 : 12),
+          _buildPrivacyPolicyEntry(p, ctx),
           if (p.isTablet) ...[
             const SizedBox(height: 24),
             _buildDiagnosticsSection(p),
@@ -1138,6 +1163,21 @@ class _SettingsScreenState extends State<SettingsScreen>
     }
   }
 
+  Future<void> _openPrivacyPolicy(BuildContext ctx) async {
+    try {
+      await AndroidNotificationPlatform.openPrivacyPolicy();
+    } on Exception catch (error) {
+      debugPrint('Could not open privacy policy: $error');
+      if (ctx.mounted) {
+        AppToast.show(
+          ctx,
+          message: 'Could not open Privacy Policy.',
+          type: AppToastType.warning,
+        );
+      }
+    }
+  }
+
   Widget _buildWhatsNewEntry(
     _SettingsPalette p,
     BuildContext ctx, {
@@ -1209,6 +1249,43 @@ class _SettingsScreenState extends State<SettingsScreen>
                 ),
               ),
               Icon(Icons.chevron_right_rounded, color: p.textMuted),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildPrivacyPolicyEntry(_SettingsPalette p, BuildContext ctx) {
+    return Material(
+      color: p.card,
+      borderRadius: BorderRadius.circular(16),
+      child: InkWell(
+        key: const ValueKey('settings-privacy-policy'),
+        borderRadius: BorderRadius.circular(16),
+        onTap: () => _openPrivacyPolicy(ctx),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+          child: Row(
+            children: [
+              _iconBox(
+                Icons.privacy_tip_outlined,
+                bg: p.secContainer,
+                fg: p.onSecContainer,
+                circle: p.isTablet,
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('Privacy Policy', style: _titleStyle(p)),
+                    const SizedBox(height: 2),
+                    Text('Read our privacy policy online', style: _bodyStyle(p)),
+                  ],
+                ),
+              ),
+              Icon(Icons.open_in_new_rounded, color: p.textMuted),
             ],
           ),
         ),
@@ -2786,7 +2863,7 @@ class _SettingsScreenState extends State<SettingsScreen>
         bg: p.isTablet ? p.inner : p.high,
         fg: p.textMuted,
       ),
-      body: 'Zero cloud accounts · 24 KB local database',
+      body: 'Activity, Digest and Insights use an encrypted local database.',
     );
     final telemetry = item(
       icon: p.isTablet
@@ -2795,9 +2872,7 @@ class _SettingsScreenState extends State<SettingsScreen>
       iconBg: p.isTablet ? p.secContainer : p.tertiaryFixed,
       iconFg: p.isTablet ? p.onSecContainer : p.tertiary,
       title: 'Zero Telemetry Guarantee',
-      body: p.isTablet
-          ? 'No internet needed. Your data stays on this device.'
-          : 'No internet needed. Your data stays on this phone.',
+      body: 'No internet permission or telemetry in Notiflow.',
     );
 
     if (!p.isTablet) {
@@ -2838,7 +2913,7 @@ class _SettingsScreenState extends State<SettingsScreen>
               Icon(Icons.lock_outline_rounded, size: 14, color: p.secondary),
               const SizedBox(width: 4),
               Text(
-                'Hardware Keystore',
+                'Android Keystore',
                 style: GoogleFonts.plusJakartaSans(
                   fontSize: 11,
                   fontWeight: FontWeight.w600,
@@ -2863,6 +2938,87 @@ class _SettingsScreenState extends State<SettingsScreen>
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 4),
           child: auditLink,
+        ),
+      ],
+    );
+  }
+
+  Widget _buildPrivacyCards(
+    _SettingsPalette p,
+    BuildContext ctx, {
+    required bool popSubPage,
+  }) {
+    Widget card({
+      required Key key,
+      required IconData icon,
+      required String title,
+      required String body,
+      Widget? action,
+    }) {
+      return Container(
+        key: key,
+        padding: EdgeInsets.all(p.isTablet ? 20 : 16),
+        decoration: _cardDecoration(p),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _iconBox(
+              icon,
+              bg: p.secContainer,
+              fg: p.onSecContainer,
+              circle: p.isTablet,
+            ),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(title, style: _titleStyle(p)),
+                  const SizedBox(height: 3),
+                  Text(body, style: _bodyStyle(p)),
+                  if (action != null) ...[
+                    const SizedBox(height: 8),
+                    action,
+                  ],
+                ],
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        card(
+          key: const ValueKey('settings-sensitive-content-card'),
+          icon: Icons.visibility_off_outlined,
+          title: 'Sensitive content',
+          body:
+              'Detected sensitive content is hidden in newly recorded notifications. Detection can miss some content; older records and imports are not changed.',
+        ),
+        const SizedBox(height: 12),
+        card(
+          key: const ValueKey('settings-activity-retention-card'),
+          icon: Icons.history_rounded,
+          title: 'Activity retention',
+          body:
+              'Activity older than 30 days is removed during cleanup. Clear Log removes selected details; Insights and backups are separate.',
+          action: TextButton.icon(
+            key: const ValueKey('settings-open-activity'),
+            onPressed: () => _openActivity(ctx, popSubPage: popSubPage),
+            icon: const Icon(Icons.open_in_new_rounded),
+            label: const Text('Open Activity'),
+          ),
+        ),
+        const SizedBox(height: 12),
+        card(
+          key: const ValueKey('settings-backup-privacy-card'),
+          icon: Icons.backup_outlined,
+          title: 'Backup privacy',
+          body:
+              'Backups can include notification details if selected. Backup files are not encrypted, and a chosen cloud provider may upload them.',
         ),
       ],
     );

@@ -2237,6 +2237,33 @@ void main() {
     });
   }
 
+  testWidgets('Privacy cards open Activity from standalone settings', (
+    tester,
+  ) async {
+    mockEmptyActivityBridge();
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.lightTheme,
+        home: SettingsScreen(repository: repository, showBackButton: true),
+      ),
+    );
+    await flushFontsAndSettle(tester);
+    await openSettingsCategory(tester, 'settings-category-privacy');
+    final openActivity = find.byKey(const ValueKey('settings-open-activity'));
+    await tester.ensureVisible(openActivity);
+    await tester.tap(openActivity);
+    await flushFontsAndSettle(tester);
+    expect(find.byType(MainNavigationShell), findsOneWidget);
+    expect(find.text('Clear Log'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('Dashboard reports unavailable activity counts', (tester) async {
     const channel = MethodChannel('com.notificationhandler/bridge');
     final messenger =
@@ -3617,10 +3644,28 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('whats-new-close')));
       await flushFontsAndSettle(tester);
       version = '1.6.9';
+      buildNumber = '19';
       await tester.pumpWidget(const SizedBox());
       await tester.pumpWidget(shell());
       await flushFontsAndSettle(tester);
       expect(find.text('Version 1.6.9'), findsOneWidget);
+      expect(find.text('Privacy information in Settings'), findsOneWidget);
+      expect(find.text('Encrypted local database'), findsOneWidget);
+      expect(find.text('Separate Rules and History apps'), findsOneWidget);
+      expect(find.text('Clearer weekly comparison'), findsOneWidget);
+      expect(find.text('Previous highlights · 1.6.7'), findsOneWidget);
+      expect(prefs.getString(whatsNewSeenVersionKey), '1.6.9');
+      expect(
+        find.text('Release notes are not available for this version.'),
+        findsNothing,
+      );
+      await tester.tap(find.byKey(const ValueKey('whats-new-close')));
+      await flushFontsAndSettle(tester);
+      version = '1.7.0';
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpWidget(shell());
+      await flushFontsAndSettle(tester);
+      expect(find.text('Version 1.7.0'), findsOneWidget);
       expect(
         find.text('Release notes are not available for this version.'),
         findsOneWidget,
@@ -8350,11 +8395,11 @@ void main() {
           findsOneWidget,
         );
         expect(
-          find.textContaining('No internet needed. Your data stays on this'),
+          find.text('No internet permission or telemetry in Notiflow.'),
           findsOneWidget,
         );
         expect(
-          find.text('Hardware Keystore'),
+          find.text('Android Keystore'),
           scenario.tablet ? findsOneWidget : findsNothing,
         );
         await returnToHubIfPhone();
@@ -8398,6 +8443,104 @@ void main() {
         expect(tester.takeException(), isNull);
       },
     );
+  }
+
+  for (final scenario in [
+    (size: const Size(360, 800), mode: ThemeMode.light),
+    (size: const Size(360, 800), mode: ThemeMode.dark),
+    (size: const Size(800, 1200), mode: ThemeMode.light),
+    (size: const Size(800, 1200), mode: ThemeMode.dark),
+    (size: const Size(1024, 1100), mode: ThemeMode.light),
+    (size: const Size(1024, 1100), mode: ThemeMode.dark),
+  ]) {
+    testWidgets('Privacy cards adapt to $scenario with enlarged text', (
+      tester,
+    ) async {
+      tester.view.physicalSize = scenario.size;
+      tester.view.devicePixelRatio = 1;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme,
+          darkTheme: AppTheme.darkTheme,
+          themeMode: scenario.mode,
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context).copyWith(
+              textScaler: const TextScaler.linear(2),
+            ),
+            child: child!,
+          ),
+          home: SettingsScreen(repository: repository),
+        ),
+      );
+      await flushFontsAndSettle(tester);
+      final privacyCategory = find.byKey(
+        const ValueKey('settings-category-privacy'),
+      );
+      await tester.ensureVisible(privacyCategory);
+      await tester.pumpAndSettle();
+      await tester.tap(privacyCategory);
+      await flushFontsAndSettle(tester);
+      for (final key in [
+        'settings-sensitive-content-card',
+        'settings-activity-retention-card',
+        'settings-backup-privacy-card',
+      ]) {
+        final card = find.byKey(ValueKey(key));
+        await tester.ensureVisible(card);
+        await tester.pumpAndSettle();
+        expect(card, findsOneWidget);
+        expect(tester.takeException(), isNull);
+      }
+      expect(find.text('Sensitive content'), findsOneWidget);
+      expect(find.text('Activity retention'), findsOneWidget);
+      expect(find.text('Backup privacy'), findsOneWidget);
+      expect(find.textContaining('Detected sensitive content is hidden'), findsOneWidget);
+      expect(find.textContaining('Backup files are not encrypted'), findsOneWidget);
+    });
+  }
+
+  for (final size in [const Size(390, 844), const Size(1024, 1100)]) {
+    testWidgets('Privacy cards open all Activity from settings at $size', (
+      tester,
+    ) async {
+      mockEmptyActivityBridge();
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+      final shellKey = GlobalKey<MainNavigationShellState>();
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme,
+          home: MainNavigationShell(
+            key: shellKey,
+            repository: repository,
+            initialIndex: MainNavigationShell.settingsTab,
+          ),
+        ),
+      );
+      await flushFontsAndSettle(tester);
+      shellKey.currentState!.openWhatsNewDestination(WhatsNewDestination.history);
+      await flushFontsAndSettle(tester);
+      expect(find.byKey(const ValueKey('history-manage-apps-fab')), findsOneWidget);
+      shellKey.currentState!.switchTab(MainNavigationShell.settingsTab);
+      await flushFontsAndSettle(tester);
+      await openSettingsCategory(tester, 'settings-category-privacy');
+      final openActivity = find.byKey(const ValueKey('settings-open-activity'));
+      await tester.ensureVisible(openActivity);
+      await tester.tap(openActivity);
+      await flushFontsAndSettle(tester);
+      expect(find.byType(ActivityScreen), findsOneWidget);
+      expect(find.byKey(const ValueKey('history-manage-apps-fab')), findsNothing);
+      expect(find.text('Clear Log'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
   }
 
   for (final scenario in [
@@ -9544,6 +9687,77 @@ void main() {
         detailKey: 'settings-detail-about',
       ),
     ];
+
+    for (final scenario in [
+      (size: const Size(360, 800), mode: ThemeMode.light),
+      (size: const Size(360, 800), mode: ThemeMode.dark),
+      (size: const Size(800, 1200), mode: ThemeMode.light),
+      (size: const Size(800, 1200), mode: ThemeMode.dark),
+      (size: const Size(1024, 1100), mode: ThemeMode.light),
+      (size: const Size(1024, 1100), mode: ThemeMode.dark),
+    ]) {
+      testWidgets('Privacy Policy opens externally at $scenario', (
+        tester,
+      ) async {
+        const channel = MethodChannel('com.notificationhandler/bridge');
+        final messenger =
+            TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+        var launchCount = 0;
+        var failLaunch = false;
+        messenger.setMockMethodCallHandler(channel, (call) async {
+          if (call.method == 'openPrivacyPolicy') {
+            launchCount++;
+            if (failLaunch) {
+              throw PlatformException(code: 'PRIVACY_POLICY_UNAVAILABLE');
+            }
+          }
+          return null;
+        });
+        tester.view.physicalSize = scenario.size;
+        tester.view.devicePixelRatio = 1;
+        addTearDown(() {
+          messenger.setMockMethodCallHandler(channel, null);
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AppTheme.lightTheme,
+            darkTheme: AppTheme.darkTheme,
+            themeMode: scenario.mode,
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(context).copyWith(
+                textScaler: const TextScaler.linear(2),
+              ),
+              child: child!,
+            ),
+            home: SettingsScreen(repository: repository),
+          ),
+        );
+        await flushFontsAndSettle(tester);
+        final about = find.byKey(const ValueKey('settings-category-about'));
+        await tester.ensureVisible(about);
+        await tester.pumpAndSettle();
+        await tester.tap(about);
+        await flushFontsAndSettle(tester);
+        final policy = find.byKey(const ValueKey('settings-privacy-policy'));
+        await tester.ensureVisible(policy);
+        await tester.pumpAndSettle();
+        expect(find.text('Privacy Policy'), findsOneWidget);
+        await tester.tap(policy);
+        await tester.pump();
+        expect(launchCount, 1);
+        expect(tester.takeException(), isNull);
+
+        failLaunch = true;
+        await tester.tap(policy);
+        await tester.pump();
+        await tester.pump();
+        expect(launchCount, 2);
+        expect(find.text('Could not open Privacy Policy.'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      });
+    }
 
     testWidgets(
       'Root Hub lists social profiles after categories and opens their links',

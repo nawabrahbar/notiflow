@@ -2,7 +2,7 @@
 
 **Status:** Implemented.
 The app version is declared in `pubspec.yaml`; the current release is
-**1.6.8+18** (version name 1.6.8, build 18). App pages read installed Android
+**1.6.9+19** (version name 1.6.9, build 19). App pages read installed Android
 package metadata rather than maintaining their own version values.
 
 ## Goal
@@ -49,13 +49,14 @@ safe areas, larger text sizes and reduced motion.
 ## Release content and destinations
 
 The user confirmed **1.6.7** is the last version published on Google Play.
-Version **1.6.8** is being prepared; it is not confirmed as published.
-The two sections below are the maintenance reference for the 1.6.8 sheet.
+Version **1.6.8** was being prepared and its publication is not confirmed.
+The two sections below are the maintenance reference for the 1.6.9 sheet.
 
-### Current release: 1.6.8
+### Current release: 1.6.9
 
 | Change | Explanation | Action |
 | --- | --- | --- |
+| Privacy information in Settings | Read about sensitive content, Activity retention and backup privacy, and open the Privacy Policy from About & Updates. | Informational. |
 | Encrypted local database | Activity, Digest and Insights database records are encrypted on this device; existing records migrate automatically. | Informational. |
 | Separate Rules and History apps | Manage rule-based and History-only apps in separate tabs with simpler add flows. | **Open Apps** → Apps. |
 | Clearer weekly comparison | Compare recorded notification counts with the previous week using labeled bars and a concise difference. | **Open Dashboard** → Dashboard. |
@@ -80,7 +81,8 @@ The two sections below are the maintenance reference for the 1.6.8 sheet.
 ## Historical version notes
 
 These are retained for older installed-version handling; they are not the
-previous release section for 1.6.8.
+previous release section for 1.6.9. Version 1.6.8 retains the three current
+release highlights other than the privacy information card.
 
 ### Version 1.6.6
 
