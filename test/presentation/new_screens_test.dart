@@ -488,6 +488,56 @@ void main() {
     );
   }
 
+  for (final scenario in [
+    (size: const Size(390, 844), mode: ThemeMode.light),
+    (size: const Size(390, 844), mode: ThemeMode.dark),
+    (size: const Size(1024, 1100), mode: ThemeMode.light),
+    (size: const Size(1024, 1100), mode: ThemeMode.dark),
+  ]) {
+    testWidgets('Clear Insights uses destructive coloring: $scenario', (
+      tester,
+    ) async {
+      tester.view.physicalSize = scenario.size;
+      tester.view.devicePixelRatio = 1;
+      const channel = MethodChannel('com.notificationhandler/bridge');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'getInsights') {
+          return jsonEncode({'enabled': true, 'coverage': [], 'buckets': []});
+        }
+        if (call.method == 'getAppVersion') {
+          return {'version': '1.6.7', 'buildNumber': '17'};
+        }
+        return null;
+      });
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+        messenger.setMockMethodCallHandler(channel, null);
+      });
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme,
+          darkTheme: AppTheme.darkTheme,
+          themeMode: scenario.mode,
+          home: SettingsScreen(repository: repository),
+        ),
+      );
+      await flushFontsAndSettle(tester);
+      await openSettingsCategory(tester, 'settings-category-backup-data');
+      final button = tester.widget<TextButton>(
+        find.byKey(const ValueKey('clear-insights')),
+      );
+      expect(
+        button.style!.foregroundColor!.resolve({}),
+        scenario.mode == ThemeMode.dark
+            ? AppTheme.darkError
+            : AppTheme.lightError,
+      );
+    });
+  }
+
   testWidgets('Onboarding shows only the restore dialog loader', (
     tester,
   ) async {
@@ -1649,8 +1699,48 @@ void main() {
       expect(header.title, 'Weekly Insights');
       expect(find.byType(BackButton), findsNothing);
       expect(find.byType(StitchThemeSwitch), findsOneWidget);
-      expect(find.text('Last one week'), findsOneWidget);
+      expect(find.text('Last one week'), findsNothing);
       expect(find.textContaining('Counts stay on this device'), findsNothing);
+      void verifyMetricColors(bool isDark) {
+        Color background(String name) {
+          final card = tester.widget<Container>(
+            find.byKey(ValueKey('insights-metric-$name')),
+          );
+          return (card.decoration! as BoxDecoration).color!;
+        }
+
+        final recorded = background('recorded');
+        final silenced = background('silenced');
+        expect(
+          recorded,
+          isDark
+              ? AppTheme.darkSurfaceContainerHigh
+              : AppTheme.lightSurfaceContainerHighest,
+        );
+        expect(
+          silenced,
+          Color.alphaBlend(
+            (isDark ? AppTheme.darkPrimary : AppTheme.lightPrimaryContainer)
+                .withValues(alpha: isDark ? 0.12 : 0.3),
+            isDark ? AppTheme.darkSurfaceContainer : AppTheme.lightSurface,
+          ),
+        );
+        expect(recorded, isNot(silenced));
+        for (final name in ['recorded', 'silenced']) {
+          final card = find.byKey(ValueKey('insights-metric-$name'));
+          final label = tester.widget<Text>(
+            find.descendant(of: card, matching: find.text(name.toUpperCase())),
+          );
+          final foreground = label.style!.color!.computeLuminance();
+          final surface = background(name).computeLuminance();
+          final contrast = (foreground > surface)
+              ? (foreground + 0.05) / (surface + 0.05)
+              : (surface + 0.05) / (foreground + 0.05);
+          expect(contrast, greaterThanOrEqualTo(4.5));
+        }
+      }
+
+      verifyMetricColors(scenario.mode == ThemeMode.dark);
       for (final name in ['recorded', 'silenced']) {
         expect(
           find.descendant(
@@ -1690,6 +1780,7 @@ void main() {
         Theme.of(tester.element(find.byType(InsightsScreen))).brightness,
         scenario.mode == ThemeMode.dark ? Brightness.light : Brightness.dark,
       );
+      verifyMetricColors(scenario.mode != ThemeMode.dark);
       for (final section in [
         (title: 'DAILY ACTIVITY', icon: Icons.bar_chart_rounded),
         (title: 'BUSIEST APPS', icon: Icons.apps_rounded),
@@ -1704,6 +1795,137 @@ void main() {
           find.descendant(of: heading, matching: find.byIcon(section.icon)),
           findsOneWidget,
         );
+      }
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  for (final scenario in [
+    (name: 'more', current: 5, previous: 2, complete: true,
+        mode: ThemeMode.light, size: const Size(390, 844), scale: 1.0,
+        difference: '3 more recorded notifications than last week'),
+    (name: 'fewer', current: 2, previous: 5, complete: true,
+        mode: ThemeMode.dark, size: const Size(390, 844), scale: 2.0,
+        difference: '3 fewer recorded notifications than last week'),
+    (name: 'equal', current: 3, previous: 3, complete: true,
+        mode: ThemeMode.light, size: const Size(1024, 1100), scale: 1.0,
+        difference: 'Same as last week'),
+    (name: 'zero', current: 0, previous: 0, complete: true,
+        mode: ThemeMode.dark, size: const Size(1024, 1100), scale: 1.0,
+        difference: 'Same as last week'),
+    (name: 'incomplete', current: 5, previous: 2, complete: false,
+        mode: ThemeMode.light, size: const Size(390, 844), scale: 1.0,
+        difference: ''),
+  ]) {
+    testWidgets('Insights visual week comparison: ${scenario.name}', (
+      tester,
+    ) async {
+      tester.view.physicalSize = scenario.size;
+      tester.view.devicePixelRatio = 1;
+      final now = DateTime.now();
+      final today = DateTime(now.year, now.month, now.day);
+      const channel = MethodChannel('com.notificationhandler/bridge');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method != 'getInsights') return null;
+        return jsonEncode({
+          'enabled': true,
+          'coverage': [
+            {
+              'startMs': now
+                  .subtract(Duration(days: scenario.complete ? 20 : 1))
+                  .millisecondsSinceEpoch,
+            },
+          ],
+          'buckets': [
+            if (scenario.current > 0) {
+              'packageName': 'com.example.test',
+              'appName': 'Test app',
+              'hourMs': today.millisecondsSinceEpoch,
+              'allowed': scenario.current,
+              'silenced': 0,
+            },
+            if (scenario.previous > 0) {
+              'packageName': 'com.example.test',
+              'appName': 'Test app',
+              'hourMs': DateTime(today.year, today.month, today.day - 7)
+                  .millisecondsSinceEpoch,
+              'allowed': scenario.previous,
+              'silenced': 0,
+            },
+          ],
+        });
+      });
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+        messenger.setMockMethodCallHandler(channel, null);
+      });
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme,
+          darkTheme: AppTheme.darkTheme,
+          themeMode: scenario.mode,
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context)
+                .copyWith(textScaler: TextScaler.linear(scenario.scale)),
+            child: child!,
+          ),
+          home: const InsightsScreen(),
+        ),
+      );
+      await flushFontsAndSettle(tester);
+      await tester.scrollUntilVisible(find.text('PREVIOUS WEEK'), 200);
+      final card = find.byKey(const ValueKey('insights-week-comparison'));
+      expect(
+        find.descendant(
+          of: card,
+          matching: find.text(
+            'Today is still in progress. This week’s total can change.',
+          ),
+        ),
+        findsNothing,
+      );
+      final bars = find.descendant(
+        of: card,
+        matching: find.byType(LinearProgressIndicator),
+      );
+      if (!scenario.complete) {
+        expect(bars, findsNothing);
+        expect(
+          find.descendant(
+            of: card,
+            matching: find.text(
+              'Not enough continuous collection history for a comparison yet.',
+            ),
+          ),
+          findsOneWidget,
+        );
+      } else {
+        expect(
+          find.descendant(of: card, matching: find.text('This week')),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(of: card, matching: find.text('Previous 7 days')),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(of: card, matching: find.text(scenario.difference)),
+          findsOneWidget,
+        );
+        expect(bars, findsNWidgets(2));
+        final max = scenario.current > scenario.previous
+            ? scenario.current
+            : scenario.previous;
+        final values = tester.widgetList<LinearProgressIndicator>(bars)
+            .map((bar) => bar.value)
+            .toList();
+        expect(values, [
+          max == 0 ? 0 : scenario.current / max,
+          max == 0 ? 0 : scenario.previous / max,
+        ]);
       }
       expect(tester.takeException(), isNull);
     });

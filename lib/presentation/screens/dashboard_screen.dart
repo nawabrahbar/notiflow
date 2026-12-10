@@ -615,10 +615,8 @@ class DashboardScreenState extends State<DashboardScreen>
     final textMuted = isDark
         ? const Color(0xFF9AA79B)
         : AppTheme.lightOnSurfaceVariant;
-    final interceptedBackground = Color.alphaBlend(
-      (isDark ? AppTheme.darkPrimary : AppTheme.lightPrimaryContainer)
-          .withValues(alpha: isDark ? 0.12 : 0.3),
-      isDark ? AppTheme.darkSurfaceContainer : AppTheme.lightSurface,
+    final interceptedBackground = AppTheme.interceptedCardBackground(
+      isDark: isDark,
     );
     final permittedBackground = isDark
         ? Color.alphaBlend(

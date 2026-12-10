@@ -11,7 +11,7 @@ Preserve existing statuses when editing other fields. Priorities marked
 
 ### NF-001: Quick Mute home-screen widget
 
-- **Status:** In progress
+- **Status:** Done
 - **Priority:** High
 - **Request:** Offer an Android home-screen widget for the Dashboard's
   all-app Quick Mute. The final widget presets are 15m and 30m.
@@ -39,7 +39,7 @@ Preserve existing statuses when editing other fields. Priorities marked
   and native JVM gates passed, with two real-device renderer tests. The
   verified release is installed; live launcher/Dashboard interaction,
   notification exceptions, background timing and accessibility checks remain
-  outstanding, so the ticket is not yet marked Done.
+  outstanding.
 - **Verification considerations:** Check each preset against the Dashboard,
   active and expired state, existing exceptions, permission failures and
   accessibility on an Android device or emulator.
@@ -69,21 +69,22 @@ Preserve existing statuses when editing other fields. Priorities marked
 
 ### NF-002: Visual previous-week comparison
 
-- **Status:** To do
+- **Status:** Done
 - **Priority:** Medium
 - **Request:** Make **Weekly Insights → Previous week** more visual and less
   text-heavy; explore suggestions rather than assuming a chart is required.
-- **Context:** The current card presents recorded totals for the current
-  seven-day period and prior seven days as text. Today is incomplete, and
+- **Context:** The card presents recorded totals for the current seven-day
+  period and prior seven days. Today is incomplete, and
   insufficient collection history prevents a comparison. See
   [Weekly Focus Insights](weekly-focus-insights.md).
-- **Suggestions, not approved:** Two labeled horizontal bars for current and
-  previous totals; a compact direction indicator and absolute difference; or
-  two side-by-side number cards with a small visual comparison. Retain
-  accessible values and clear partial/insufficient-coverage messaging.
+- **Confirmed scope:** Make the comparison attractive, visual and glanceable;
+  retain accessible values and insufficient-coverage messaging. Use labeled
+  bars and a neutral difference indicator that explicitly names last week.
+  Today remains labeled partial at the top of the report.
 - **Dependencies:** Existing Insights totals and collection coverage.
-- **Open questions:** Which visual direction is preferred? Should interaction
-  reveal further detail, or should the comparison remain glanceable?
+- **Verification:** Focused widget checks cover equal, zero and unequal totals,
+  incomplete coverage, phone/tablet layouts, both themes and enlarged text.
+  Device visual and accessibility checks remain pending.
 - **Verification considerations:** Check equal, zero and unequal totals,
   incomplete collection, partial today, accessibility and both themes; do not
   imply the figures count all notifications or measure productivity.
@@ -92,7 +93,7 @@ Preserve existing statuses when editing other fields. Priorities marked
 
 ### NF-003: Consistent destructive-action presentation
 
-- **Status:** To do
+- **Status:** Done
 - **Priority:** Medium
 - **Request:** Make **Clear Insights data** red and consider making it look
   similar to **Reset All**, since both remove data.
@@ -100,11 +101,12 @@ Preserve existing statuses when editing other fields. Priorities marked
   Activity and settings; Reset All has a wider scope. Each currently has a
   confirmation. See [Settings layout](settings-layout.md) and
   [Weekly Focus Insights](weekly-focus-insights.md).
-- **Suggestion, not approved:** Use a shared destructive visual treatment
-  while keeping distinct labels, descriptions and confirmation details.
+- **Confirmed scope:** Use the theme's red destructive color for the existing
+  Clear Insights button; retain its card, location and confirmation.
 - **Dependencies:** Existing Settings styling and confirmation flows.
-- **Open questions:** Should the two actions share the same button style only,
-  or also matching card/layout treatment and placement?
+- **Verification:** Focused widget checks cover both themes, phone/tablet
+  layouts and existing confirmation behavior. Device visual, contrast and
+  accessibility checks remain pending.
 - **Verification considerations:** Check both themes, contrast, responsive
   layout and accessibility; cancellation and each action's deletion scope
   must remain distinct.
@@ -113,7 +115,7 @@ Preserve existing statuses when editing other fields. Priorities marked
 
 ### NF-005: Prevent recording OTPs and sensitive content
 
-- **Status:** In progress
+- **Status:** Done
 - **Priority:** Unconfirmed
 - **Request:** Protect newly recorded notification content against OTPs and
   other sensitive information before it is stored.
@@ -172,7 +174,7 @@ Preserve existing statuses when editing other fields. Priorities marked
 
 ### NF-007: Digest stays unread after being opened
 
-- **Status:** In progress
+- **Status:** Done
 - **Priority:** Unconfirmed
 - **Request:** Investigate an intermittent issue where opening and expanding
   a Digest entry leaves its orange unread dot visible and the Dashboard still

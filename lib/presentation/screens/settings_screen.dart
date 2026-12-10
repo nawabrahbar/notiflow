@@ -2619,6 +2619,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                 child: TextButton.icon(
                   key: const ValueKey('clear-insights'),
                   onPressed: _insightsBusy ? null : () => _clearInsights(ctx),
+                  style: TextButton.styleFrom(foregroundColor: p.error),
                   icon: const Icon(Icons.delete_outline),
                   label: const Text('Clear Insights data'),
                 ),

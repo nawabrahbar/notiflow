@@ -101,7 +101,7 @@ Horizontal `Row` with two independent scrolling panes separated by a `1 dp` vert
   - **Export** opens `showBackupExportDialog`, writes the `.notiflow` file, and shows a toast (`'Backup saved to: ...'`) or error toast.
   - **Import** opens the system picker via `restoreBackupFromFile` and presents the import summary sheet on completion.
   - **Dormant Vault** opens `showDormantVaultSheet`.
-  - **Clear Insights data** opens `AppConfirmationDialog` (`'Clear Insights data?'`); confirming clears aggregate counts while keeping Activity and settings.
+  - **Clear Insights data** uses the theme's red destructive color for its text and icon, and opens `AppConfirmationDialog` (`'Clear Insights data?'`); confirming clears aggregate counts while keeping Activity and settings. Its card and location remain distinct from Reset All.
   - **Reset All** opens `AppConfirmationDialog` (`'Reset All?'`) listing all erased stores (`APPS`, `SCHEDULES`, `SAVED RULES`, `OVERRIDES`, `ACTIVITY`, `DIGEST`, `INSIGHTS`).
     - Cancel leaves data unchanged and stays on the current page.
     - Failure shows warning toast (`'Reset could not finish. Some data may already be cleared. Please try again.'`) and keeps the sub-page open for retry.

@@ -67,6 +67,8 @@ Never uninstall Notiflow from a device, including during installation or
 updates. If an install would require uninstalling, stop and inform the user.
 Before installing, verify that the exact APK contains the current requested
 changes; build a fresh APK when needed. Never install an old or unverified build.
+Always install a verified debuggable APK for phone testing so database access
+and device tests are available.
 After app changes, install the verified current build on the connected phone
 and launch it, without uninstalling. If an in-place update fails, stop and
 inform the user.
