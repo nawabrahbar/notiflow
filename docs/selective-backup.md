@@ -34,6 +34,10 @@ restored Activity. Older records and backups may contain sensitive text;
 imports retain that text, and future exports include the stored content.
 See [Privacy](privacy.md) for detection limits.
 
+Manual app-category assignments are stored locally and are not included in
+`.notiflow` exports, including when Settings is selected. Import leaves the
+current device's assignments unchanged.
+
 ## Entry points and interaction
 
 These are functional requirements; exact visual styling and wording are

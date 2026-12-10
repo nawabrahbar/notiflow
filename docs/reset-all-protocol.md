@@ -60,6 +60,10 @@ App update reminder dismissals and check cooldowns are memory-only and are
 cleared for the current Settings session on Reset All. Google Play owns any
 update download, which is not user data and is not cancelled by Reset All.
 
+Manual app-category overrides (`pref_app_categories`) are cleared in memory
+and from preferences by Reset All. Apps then use automatic classification
+again, including after restart. Portable backups do not include these overrides.
+
 App rating prompt preferences (`pref_rate_*`: `pref_rate_first_active_ms`,
 `pref_rate_last_prompt_ms`, `pref_rate_prompt_count`, and
 `pref_rate_opted_out`) are cleared by Reset All (not exempted in

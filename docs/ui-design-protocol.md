@@ -31,6 +31,9 @@ not a claim that every existing screen already conforms.
   Explain empty, disabled, unavailable and error states without implying success.
 - Keep actions and status understandable without color alone. Preserve
   meaningful labels, focus, semantics and usable tap targets.
+- Use the shared `FrostedSearchBar` for app-owned search fields so their visual
+  style stays consistent. The parent controls placement and retains each
+  search's filtering, loading, and disabled behavior.
 - Accommodate phone and tablet widths, long names and enlarged text. Prefer
   flexible layouts and scrolling over clipping, fixed heights or shrinking text.
 - Preserve navigation, cancellation, confirmation and error handling when

@@ -1,6 +1,5 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
-import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show PlatformException;
@@ -14,6 +13,9 @@ import '../../platform/notification_platform_interface.dart';
 import '../theme/app_theme.dart';
 import '../widgets/stitch_header.dart';
 import '../widgets/app_toast.dart';
+import '../widgets/app_category_chips.dart';
+import '../widgets/move_apps_sheet.dart';
+import '../widgets/frosted_search_bar.dart';
 import 'app_details_screen.dart';
 import 'schedule_editor_screen.dart';
 
@@ -339,7 +341,7 @@ class _AddAppsScreenState extends State<AddAppsScreen> {
           app.displayName.toLowerCase().contains(query) ||
           app.packageName.toLowerCase().contains(query);
 
-      final category = appCategoryFor(app);
+      final category = widget.repository.categoryForApp(app);
       final matchesCategory =
           _selectedCategory == 'all' || category == _selectedCategory;
 
@@ -375,6 +377,17 @@ class _AddAppsScreenState extends State<AddAppsScreen> {
         child: LayoutBuilder(
           builder: (context, constraints) {
             final isTablet = constraints.maxWidth >= 600;
+            final moveStyle = GoogleFonts.plusJakartaSans(
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
+            );
+            final moveLabel = TextPainter(
+              text: TextSpan(text: 'Move In', style: moveStyle),
+              textDirection: Directionality.of(context),
+              textScaler: MediaQuery.textScalerOf(context),
+            )..layout();
+            final moveWidth = math.max(88.0, moveLabel.width + 32);
+            moveLabel.dispose();
 
             return Center(
               child: ConstrainedBox(
@@ -399,316 +412,276 @@ class _AddAppsScreenState extends State<AddAppsScreen> {
                       Column(
                         children: [
                           // Category Filter Chips Row
-                          SingleChildScrollView(
-                            scrollDirection: Axis.horizontal,
-                            // Let chips scroll under the page padding up to the screen edges.
-                            clipBehavior: Clip.none,
-                            child: Row(
-                              children: [
-                                _buildCategoryChip('all', 'ALL APPS', isDark),
-                                const SizedBox(width: 8),
-                                _buildCategoryChip(
-                                  'messaging',
-                                  'MESSAGING',
-                                  isDark,
-                                ),
-                                const SizedBox(width: 8),
-                                _buildCategoryChip('social', 'SOCIAL', isDark),
-                                const SizedBox(width: 8),
-                                _buildCategoryChip(
-                                  'productivity',
-                                  'PRODUCTIVITY',
-                                  isDark,
-                                ),
-                                const SizedBox(width: 8),
-                                _buildCategoryChip('other', 'OTHER', isDark),
-                                const SizedBox(width: 8),
-                                _buildCategoryChip('system', 'SYSTEM', isDark),
-                              ],
-                            ),
+                          AppCategoryChips(
+                            selected: _selectedCategory,
+                            onSelected: (category) =>
+                                setState(() => _selectedCategory = category),
                           ),
                         ],
                       ),
-                      const SizedBox(height: 14),
-
-                      // Section Header
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Flexible(
-                            child: Text(
-                              'Discovered Applications',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: GoogleFonts.plusJakartaSans(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w700,
-                                color: textMain,
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 8,
-                              vertical: 2,
-                            ),
-                            decoration: BoxDecoration(
-                              color: secContainer,
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                            child: Text(
-                              '${filteredApps.length} AVAILABLE',
-                              style: GoogleFonts.plusJakartaSans(
-                                fontSize: 10,
-                                fontWeight: FontWeight.w700,
-                                color: onSecContainer,
-                                letterSpacing: 0.5,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 10),
-
-                      // Applications list scrolls under a frosted search bar,
-                      // fading out at both edges like the launcher app drawer.
                       Expanded(
                         child: Stack(
                           children: [
-                            Positioned.fill(
-                              child: HeaderScrollTransition(
-                                child: ShaderMask(
-                                  blendMode: BlendMode.dstIn,
-                                  shaderCallback: (bounds) {
-                                    final h = bounds.height <= 0
-                                        ? 1.0
-                                        : bounds.height;
-                                    double at(double px) =>
-                                        (px / h).clamp(0.0, 1.0).toDouble();
-                                    return LinearGradient(
-                                      begin: Alignment.topCenter,
-                                      end: Alignment.bottomCenter,
-                                      colors: const [
-                                        Colors.black,
-                                        Colors.black,
-                                        Colors.transparent,
-                                      ],
-                                      stops: [
-                                        0,
-                                        at(h - _searchBarReserve - 8),
-                                        at(h - 12),
-                                      ],
-                                    ).createShader(bounds);
-                                  },
-                                  child: !_cache.isLoaded
-                                      ? Center(
-                                          child: CircularProgressIndicator(
-                                            color: primary,
-                                          ),
-                                        )
-                                      : filteredApps.isEmpty
-                                      ? Center(
-                                          child: Column(
-                                            mainAxisAlignment:
-                                                MainAxisAlignment.center,
-                                            children: [
-                                              Icon(
-                                                Icons.search_off_rounded,
-                                                color: textMuted,
-                                                size: 40,
-                                              ),
-                                              const SizedBox(height: 10),
-                                              Text(
-                                                'No matching applications found',
-                                                style:
-                                                    GoogleFonts.plusJakartaSans(
-                                                      color: textMain,
-                                                      fontWeight:
-                                                          FontWeight.w600,
+                            Column(
+                              children: [
+                                const SizedBox(height: 14),
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: Text(
+                                        'Discovered Applications (${filteredApps.length})',
+                                        key: const ValueKey(
+                                          'discovered-apps-heading',
+                                        ),
+                                        style: GoogleFonts.plusJakartaSans(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w700,
+                                          color: textMain,
+                                        ),
+                                      ),
+                                    ),
+                                    SizedBox(width: moveWidth),
+                                  ],
+                                ),
+                                const SizedBox(height: 10),
+                                // The list fades beneath the floating search bar.
+                                Expanded(
+                                  key: const ValueKey('discovered-apps-list'),
+                                  child: Stack(
+                                    children: [
+                                      Positioned.fill(
+                                        child: HeaderScrollTransition(
+                                          child: ShaderMask(
+                                            blendMode: BlendMode.dstIn,
+                                            shaderCallback: (bounds) {
+                                              final h = bounds.height <= 0
+                                                  ? 1.0
+                                                  : bounds.height;
+                                              double at(double px) => (px / h)
+                                                  .clamp(0.0, 1.0)
+                                                  .toDouble();
+                                              return LinearGradient(
+                                                begin: Alignment.topCenter,
+                                                end: Alignment.bottomCenter,
+                                                colors: const [
+                                                  Colors.black,
+                                                  Colors.black,
+                                                  Colors.transparent,
+                                                ],
+                                                stops: [
+                                                  0,
+                                                  at(h - _searchBarReserve - 8),
+                                                  at(h - 12),
+                                                ],
+                                              ).createShader(bounds);
+                                            },
+                                            child: !_cache.isLoaded
+                                                ? Center(
+                                                    child:
+                                                        CircularProgressIndicator(
+                                                          color: primary,
+                                                        ),
+                                                  )
+                                                : filteredApps.isEmpty
+                                                ? Center(
+                                                    child: Column(
+                                                      mainAxisAlignment:
+                                                          MainAxisAlignment
+                                                              .center,
+                                                      children: [
+                                                        Icon(
+                                                          Icons
+                                                              .search_off_rounded,
+                                                          color: textMuted,
+                                                          size: 40,
+                                                        ),
+                                                        const SizedBox(
+                                                          height: 10,
+                                                        ),
+                                                        Text(
+                                                          'No matching applications found',
+                                                          style:
+                                                              GoogleFonts.plusJakartaSans(
+                                                                color: textMain,
+                                                                fontWeight:
+                                                                    FontWeight
+                                                                        .w600,
+                                                              ),
+                                                        ),
+                                                      ],
                                                     ),
-                                              ),
-                                            ],
-                                          ),
-                                        )
-                                      : LayoutBuilder(
-                                          builder: (context, listConstraints) {
-                                            _viewportHeight =
-                                                listConstraints.maxHeight;
-                                            _tabletLayout = isTablet;
-                                            return NotificationListener<
-                                              ScrollNotification
-                                            >(
-                                              onNotification: _onScroll,
-                                              child: isTablet
-                                                  ? GridView.builder(
-                                                      controller:
-                                                          _scrollController,
-                                                      padding:
-                                                          const EdgeInsets.only(
-                                                            top: 4,
-                                                            bottom:
-                                                                _searchBarReserve,
-                                                          ),
-                                                      gridDelegate:
-                                                          SliverGridDelegateWithFixedCrossAxisCount(
-                                                            crossAxisCount: 2,
-                                                            crossAxisSpacing:
-                                                                14,
-                                                            mainAxisSpacing: 12,
-                                                            mainAxisExtent: _tabletItemHeight,
-                                                          ),
-                                                      itemCount:
-                                                          filteredApps.length,
-                                                      itemBuilder: (context, index) {
-                                                        return _buildAppItem(
-                                                          context,
-                                                          app:
-                                                              filteredApps[index],
-                                                          isManaged: managedPackageNames
-                                                              .contains(
-                                                                filteredApps[index]
-                                                                    .packageName,
-                                                              ),
-                                                          isDark: isDark,
-                                                          container: container,
-                                                          containerLow:
-                                                              containerLow,
-                                                          containerHigh:
-                                                              containerHigh,
-                                                          borderCol: borderCol,
-                                                          textMain: textMain,
-                                                          textMuted: textMuted,
-                                                          primary: primary,
-                                                          secContainer:
-                                                              secContainer,
-                                                          onSecContainer:
-                                                              onSecContainer,
-                                                        );
-                                                      },
-                                                    )
-                                                  : ListView.builder(
-                                                      controller:
-                                                          _scrollController,
-                                                      padding:
-                                                          const EdgeInsets.only(
-                                                            top: 4,
-                                                            bottom:
-                                                                _searchBarReserve,
-                                                          ),
-                                                      itemCount:
-                                                          filteredApps.length,
-                                                      itemBuilder: (context, index) {
-                                                        return Padding(
-                                                          padding:
-                                                              const EdgeInsets.only(
-                                                                bottom: 10,
-                                                              ),
-                                                          child: _buildAppItem(
-                                                            context,
-                                                            app:
-                                                                filteredApps[index],
-                                                            isManaged: managedPackageNames
-                                                                .contains(
-                                                                  filteredApps[index]
-                                                                      .packageName,
+                                                  )
+                                                : LayoutBuilder(
+                                                    builder: (context, listConstraints) {
+                                                      _viewportHeight =
+                                                          listConstraints
+                                                              .maxHeight;
+                                                      _tabletLayout = isTablet;
+                                                      return NotificationListener<
+                                                        ScrollNotification
+                                                      >(
+                                                        onNotification:
+                                                            _onScroll,
+                                                        child: isTablet
+                                                            ? GridView.builder(
+                                                                controller:
+                                                                    _scrollController,
+                                                                padding:
+                                                                    const EdgeInsets.only(
+                                                                      top: 4,
+                                                                      bottom:
+                                                                          _searchBarReserve,
+                                                                    ),
+                                                                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                                                                  crossAxisCount:
+                                                                      2,
+                                                                  crossAxisSpacing:
+                                                                      14,
+                                                                  mainAxisSpacing:
+                                                                      12,
+                                                                  mainAxisExtent:
+                                                                      _tabletItemHeight,
                                                                 ),
-                                                            isDark: isDark,
-                                                            container:
-                                                                container,
-                                                            containerLow:
-                                                                containerLow,
-                                                            containerHigh:
-                                                                containerHigh,
-                                                            borderCol:
-                                                                borderCol,
-                                                            textMain: textMain,
-                                                            textMuted:
-                                                                textMuted,
-                                                            primary: primary,
-                                                            secContainer:
-                                                                secContainer,
-                                                            onSecContainer:
-                                                                onSecContainer,
-                                                          ),
-                                                        );
-                                                      },
-                                                    ),
+                                                                itemCount:
+                                                                    filteredApps
+                                                                        .length,
+                                                                itemBuilder: (context, index) {
+                                                                  return _buildAppItem(
+                                                                    context,
+                                                                    app:
+                                                                        filteredApps[index],
+                                                                    isManaged: managedPackageNames.contains(
+                                                                      filteredApps[index]
+                                                                          .packageName,
+                                                                    ),
+                                                                    isDark:
+                                                                        isDark,
+                                                                    container:
+                                                                        container,
+                                                                    containerLow:
+                                                                        containerLow,
+                                                                    containerHigh:
+                                                                        containerHigh,
+                                                                    borderCol:
+                                                                        borderCol,
+                                                                    textMain:
+                                                                        textMain,
+                                                                    textMuted:
+                                                                        textMuted,
+                                                                    primary:
+                                                                        primary,
+                                                                    secContainer:
+                                                                        secContainer,
+                                                                    onSecContainer:
+                                                                        onSecContainer,
+                                                                  );
+                                                                },
+                                                              )
+                                                            : ListView.builder(
+                                                                controller:
+                                                                    _scrollController,
+                                                                padding:
+                                                                    const EdgeInsets.only(
+                                                                      top: 4,
+                                                                      bottom:
+                                                                          _searchBarReserve,
+                                                                    ),
+                                                                itemCount:
+                                                                    filteredApps
+                                                                        .length,
+                                                                itemBuilder: (context, index) {
+                                                                  return Padding(
+                                                                    padding:
+                                                                        const EdgeInsets.only(
+                                                                          bottom:
+                                                                              10,
+                                                                        ),
+                                                                    child: _buildAppItem(
+                                                                      context,
+                                                                      app:
+                                                                          filteredApps[index],
+                                                                      isManaged: managedPackageNames.contains(
+                                                                        filteredApps[index]
+                                                                            .packageName,
+                                                                      ),
+                                                                      isDark:
+                                                                          isDark,
+                                                                      container:
+                                                                          container,
+                                                                      containerLow:
+                                                                          containerLow,
+                                                                      containerHigh:
+                                                                          containerHigh,
+                                                                      borderCol:
+                                                                          borderCol,
+                                                                      textMain:
+                                                                          textMain,
+                                                                      textMuted:
+                                                                          textMuted,
+                                                                      primary:
+                                                                          primary,
+                                                                      secContainer:
+                                                                          secContainer,
+                                                                      onSecContainer:
+                                                                          onSecContainer,
+                                                                    ),
+                                                                  );
+                                                                },
+                                                              ),
+                                                      );
+                                                    },
+                                                  ),
+                                          ),
+                                        ),
+                                      ),
+                                      Positioned(
+                                        left: 0,
+                                        right: 0,
+                                        bottom: 0,
+                                        child: FrostedSearchBar(
+                                          controller: _searchController,
+                                          hint: 'Search',
+                                          textColor: textMain,
+                                          hintColor: textMuted,
+                                          backgroundColor: containerLow,
+                                          borderColor: borderCol,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                            if (_selectedCategory != 'all')
+                              Positioned(
+                                top: 0,
+                                right: 0,
+                                child: TextButton(
+                                  key: const ValueKey('move-apps-open'),
+                                  style: TextButton.styleFrom(
+                                    minimumSize: Size(moveWidth, 48),
+                                    alignment: const Alignment(0, -0.125),
+                                  ),
+                                  onPressed: !_cache.isLoaded
+                                      ? null
+                                      : () async {
+                                          final moved = await showMoveAppsSheet(
+                                            context,
+                                            repository: widget.repository,
+                                            category: _selectedCategory,
+                                            apps: apps,
+                                          );
+                                          if (moved == true &&
+                                              context.mounted) {
+                                            AppToast.show(
+                                              context,
+                                              message: 'Apps moved.',
                                             );
-                                          },
-                                        ),
+                                          }
+                                        },
+                                  child: Text('Move In', style: moveStyle),
                                 ),
                               ),
-                            ),
-                            Positioned(
-                              left: 0,
-                              right: 0,
-                              bottom: 0,
-                              child: ClipRRect(
-                                borderRadius: BorderRadius.circular(999),
-                                child: BackdropFilter(
-                                  filter: ImageFilter.blur(
-                                    sigmaX: 14,
-                                    sigmaY: 14,
-                                  ),
-                                  child: Container(
-                                    decoration: BoxDecoration(
-                                      color: containerLow.withValues(
-                                        alpha: 0.72,
-                                      ),
-                                      borderRadius: BorderRadius.circular(999),
-                                      border: Border.all(
-                                        color: borderCol,
-                                        width: 1.0,
-                                      ),
-                                    ),
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 18,
-                                    ),
-                                    child: TextField(
-                                      controller: _searchController,
-                                      style: GoogleFonts.plusJakartaSans(
-                                        fontSize: 14,
-                                        color: textMain,
-                                      ),
-                                      decoration: InputDecoration(
-                                        hintText: 'Search',
-                                        hintStyle: GoogleFonts.plusJakartaSans(
-                                          color: textMuted,
-                                          fontSize: 14,
-                                        ),
-                                        prefixIcon: Icon(
-                                          Icons.search_rounded,
-                                          color: textMuted,
-                                          size: 20,
-                                        ),
-                                        prefixIconConstraints:
-                                            const BoxConstraints(
-                                              minWidth: 32,
-                                              minHeight: 32,
-                                            ),
-                                        suffixIcon: query.isNotEmpty
-                                            ? IconButton(
-                                                icon: Icon(
-                                                  Icons.close_rounded,
-                                                  color: textMuted,
-                                                  size: 18,
-                                                ),
-                                                onPressed: () =>
-                                                    _searchController.clear(),
-                                              )
-                                            : null,
-                                        border: InputBorder.none,
-                                        contentPadding:
-                                            const EdgeInsets.symmetric(
-                                              vertical: 14,
-                                            ),
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
                           ],
                         ),
                       ),
@@ -718,47 +691,6 @@ class _AddAppsScreenState extends State<AddAppsScreen> {
               ),
             );
           },
-        ),
-      ),
-    );
-  }
-
-  Widget _buildCategoryChip(String catKey, String label, bool isDark) {
-    final isSelected = _selectedCategory == catKey;
-    final primary = isDark ? AppTheme.darkPrimary : AppTheme.lightPrimary;
-    final containerLow = isDark
-        ? AppTheme.darkSurfaceContainerLow
-        : AppTheme.lightSurfaceContainerLow;
-    final textMuted = isDark
-        ? AppTheme.darkOnSurfaceVariant
-        : AppTheme.lightOnSurfaceVariant;
-
-    return GestureDetector(
-      onTap: () => setState(() => _selectedCategory = catKey),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 150),
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
-        decoration: BoxDecoration(
-          color: isSelected ? primary : containerLow,
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(
-            color: isSelected
-                ? primary
-                : (isDark
-                      ? AppTheme.darkOutlineVariant.withOpacity(0.3)
-                      : AppTheme.lightOutlineVariant.withOpacity(0.35)),
-          ),
-        ),
-        child: Text(
-          label,
-          style: GoogleFonts.plusJakartaSans(
-            fontSize: 11,
-            fontWeight: isSelected ? FontWeight.w700 : FontWeight.w600,
-            color: isSelected
-                ? (isDark ? AppTheme.darkOnPrimary : AppTheme.lightOnPrimary)
-                : textMuted,
-            letterSpacing: 0.5,
-          ),
         ),
       ),
     );
@@ -844,7 +776,10 @@ class _AddAppsScreenState extends State<AddAppsScreen> {
                             : 'History on')
                       : widget.historyManagement && isManaged
                       ? 'Using rules'
-                      : appCategoryFor(app).toUpperCase(),
+                      : appCategoryLabel(widget.repository.categoryForApp(app))
+                            .toUpperCase(),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: GoogleFonts.plusJakartaSans(
                     fontSize: 10,
                     fontWeight: FontWeight.w600,

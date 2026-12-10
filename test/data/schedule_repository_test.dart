@@ -244,6 +244,32 @@ void main() {
     await repository.initialize();
   });
 
+  test('app category moves persist and Reset All restores automatic categories', () async {
+    const app = DiscoveredAppInfo(
+      packageName: 'com.example.chat',
+      displayName: 'Chat',
+    );
+    expect(repository.categoryForApp(app), 'messaging');
+    await repository.moveAppsToCategory({app.packageName}, 'travel');
+    expect(repository.categoryForApp(app), 'travel');
+    final restarted = ScheduleRepository(platformService: mockPlatform);
+    addTearDown(restarted.dispose);
+    await restarted.initialize();
+    expect(restarted.categoryForApp(app), 'travel');
+    await restarted.moveAppsToCategory({app.packageName}, 'finance');
+    expect(restarted.categoryForApp(app), 'finance');
+    await restarted.resetAllData();
+    expect(restarted.categoryForApp(app), 'messaging');
+    final afterReset = ScheduleRepository(platformService: mockPlatform);
+    addTearDown(afterReset.dispose);
+    await afterReset.initialize();
+    expect(afterReset.categoryForApp(app), 'messaging');
+    await expectLater(
+      afterReset.moveAppsToCategory({app.packageName}, 'all'),
+      throwsArgumentError,
+    );
+  });
+
   test('removes obsolete phone-sound flags from saved rules', () async {
     final now = DateTime.now();
     final legacyRule = ScheduleRule(
