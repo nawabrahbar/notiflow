@@ -1,77 +1,136 @@
 # Privacy Policy for Notiflow
 
-**Effective Date:** November 7, 2026  
-**Last Updated:** December 5, 2026<br>
-**Application Name:** Notiflow (`com.notificationhandler.notification_handler`)  
-**Developer:** Mohammad Enayatullah (`nawabrahbar`)
+**Effective date:** November 7, 2026
 
----
+**Last updated:** December 10, 2026
 
-## 1. Overview & Privacy-First Commitment
+**Developer:** Mohammad Enayatullah
 
-**Notiflow** is an offline, local-only Android notification scheduling and focus management utility.
+## 1. Overview
 
-We believe your notifications and device usage are strictly private:
-- **Zero Data Collection:** Notiflow does **not** collect, transmit, rent, sell, or share any personal data, notification contents, or installed application lists with the developer or any third party.
-- **100% On-Device Processing:** Notification filtering, schedule evaluation, muted-notification activity logging, Insights aggregation, and backup creation/restoration happen on your Android device. If you choose a cloud-backed document provider, that provider may upload the backup under its own terms.
-- **No Internet Transmission:** Notiflow operates without any backend servers, cloud databases, analytics SDKs, crash-reporting trackers, or advertising networks.
+Notiflow is an Android notification scheduler. It evaluates notifications,
+applies your rules and records selected activity on your device. Notiflow does
+not require an account or request the Android Internet permission, and it does
+not include advertising, analytics, crash-reporting or telemetry services.
 
----
+Notiflow processes personal information locally; "on-device" does not mean
+that notification information is never recorded. The developer does not
+receive your notification contents, rules or Insights through Notiflow. If you
+choose to export a backup or open another service, that service may handle
+information as described below.
 
-## 2. Permissions We Request & Why
+## 2. Information used and permissions
 
-To function as an automatic notification scheduler and blocker on Android, Notiflow requests the following device permissions:
+### Notification Access
 
-### A. Notification Listener Access (`android.permission.BIND_NOTIFICATION_LISTENER_SERVICE`)
-- **Why it is required:** Android requires Notification Listener access so Notiflow can detect when a managed application posts a notification during an active mute schedule or focus override, suppress/cancel that notification during your scheduled block window, and record the muted notification in your on-device **Activity** tab so you can review what you missed later.
-- **How your data is handled:**
-  - Notification metadata (app package name, title, message text, and timestamp) is evaluated **in memory on your device** against your local schedules.
-  - Notification logs are stored locally in a private on-device database inside the app's Android sandbox and are deleted automatically after 30 days (or immediately when you clear the log).
-  - Notification data **never leaves your device**.
+Android's Notification Access lets Notiflow receive notifications in the
+background and evaluate them against your settings. For selected apps, it can
+silence notifications, record allowed or silenced activity, and show Digest.
+History-only apps can be recorded without a schedule. Quick Mute may also apply
+according to your settings.
 
-### B. Installed Launcher Applications Discovery (`<queries>` Intent Filter)
-- **Why it is required:** Notiflow declares a standard `<queries>` intent filter for launchable apps (`android.intent.action.MAIN` / `android.intent.category.LAUNCHER`)—without requesting the broad `QUERY_ALL_PACKAGES` permission—so you can view your installed applications (name, package identifier, and icon) and choose which apps to manage or mute on a schedule.
-- **How your data is handled:** Your installed app list is read locally on your device to render the app picker UI and is never uploaded or shared anywhere.
+Recorded information can include the app name and identifier, notification
+title, text, sub-text, category, time, notification or conversation
+identifiers, and the rule or action that applied. Notification content can
+include information about you or other people.
 
-### C. Notifications (`android.permission.POST_NOTIFICATIONS`) and Restart (`android.permission.RECEIVE_BOOT_COMPLETED`)
-- **Why it is required:** When a schedule ends, Notiflow returns the notifications it held back and posts one "quiet hours ended" summary. Android 13+ asks you to allow this; you can turn it off in **Settings → Catch-up Digest**. The restart permission lets Notiflow re-schedule a pending summary after the phone restarts.
-- **How your data is handled:** The summary contains app names and counts only—no sender names or message text—and the lock-screen version shows only the total. Nothing leaves your device.
+Notiflow checks newly recorded titles and text locally for likely sensitive
+content, such as verification codes and passwords, and hides content when
+detected. Detection is not guaranteed: it can miss sensitive information or
+hide ordinary content. Existing records, imported backups and some metadata
+are not retroactively redacted.
 
-### D. Storage Access Framework (Export & Import `.notiflow` Backup Files)
-- **Why it is required:** When you explicitly export or import a backup, Android's system file picker (`ACTION_CREATE_DOCUMENT` / `ACTION_OPEN_DOCUMENT`) is used to save or load the file in the folder you select. Notiflow cannot access any other files on your device.
-- **Backup contents:** Apps and rules are included. Settings, Insights aggregates, and Activity categories are optional and unchecked by default. Activity logs may contain notification titles, message text, and sender information.
-- **Backup protection:** New backups are compressed and encoded to avoid plain JSON display, but this is **not encryption**. Anyone with the file and knowledge of the format can decode it. Existing plain-JSON backups remain readable/importable. Keep backup files private; a selected file provider may store or transmit them according to its own policy.
+You can revoke Notification Access in Android settings. Revoking it stops
+future access while it is disabled; it does not delete existing records.
 
----
+### Installed apps
 
-## 3. Data Storage, Retention & Deletion
+Notiflow reads information about available launcher apps, including app names,
+identifiers and icons, so you can select and manage them. This is processed on
+the device. Selected app information can also be included in a backup you
+create.
 
-App data (managed app selections, schedule rules, temporary overrides, the muted notification Activity log, and Insights aggregates) is stored locally in your device's private application sandbox. Activity details and Insights aggregates are retained for 30 days.
+### Notiflow notifications and restart
 
-You have full control over your data at all times:
-1. **Clear Muted Activity Log:** Tap the **Trash / Clear** icon in the **Activity** tab to permanently erase all recorded notification history on your device.
-2. **Reset All Rules:** Go to **Settings → Reset All Rules** to wipe all schedules, managed apps, and temporary overrides.
-3. **Revoke Notification Access:** Go to **Settings → Open Android Settings** (or Android System Settings → Special app access → Notification access) to disable Notiflow at any time.
-4. **Uninstall the App:** Uninstalling Notiflow immediately and permanently deletes all locally stored preferences, schedules, and activity logs from your device.
+On supported Android versions, notification permission allows Notiflow to
+show optional Catch-up Digest and Weekly Insights summaries. Their settings
+are available under **Settings → Notifications & Behavior**. Android's restart
+permission helps reschedule the summaries after a restart. Summary notifications
+show counts and, where applicable, app names rather than notification text.
 
----
+### File access
 
-## 4. Third-Party Services & Children's Privacy
+When you choose to export or import a `.notiflow` backup, Android's system file
+picker lets you select a destination or file. The selected file provider
+handles that file under its own terms.
 
-- **Third-Party Sharing:** Notiflow does not include third-party analytics, advertising or tracking services. Notification contents, rules and Insights are not sent to Google Play for update checks.
-- **Google Play Updates:** Eligible Android installs automatically check Google Play after startup and on foreground resume, with a manual check in Settings. Google Play handles update checks, downloads and installation using its own services and permissions, which may involve network access and technical app, device or account information under Google's policies. Notiflow does not add Internet permission for this feature.
-- **Children's Privacy:** Notiflow does not knowingly collect any personal information from anyone, including children under the age of 13.
+## 3. Storage, encryption and retention
 
----
+Activity, Digest, held-notification and Insights data are stored in an
+encrypted database in the app's private device storage. The database uses
+AES-256 encryption with a key protected by Android Keystore. Hardware-backed
+protection depends on your device. Rules, settings and other data stored
+outside this database are not covered by this database encryption.
 
-## 5. Changes to This Privacy Policy
+Activity records and Insights aggregates older than 30 days are removed when
+cleanup runs; removal may not occur at the exact 30-day point while the app is
+idle. Rules and settings are kept until changed or reset. If a database key is
+lost or unavailable, encrypted data may be inaccessible.
 
-If we update this Privacy Policy in future versions of Notiflow, we will update the "Last Updated" date at the top of this page and publish the updated policy in the official repository.
+## 4. Backups and external services
 
----
+You can choose to export a portable `.notiflow` backup. App selections, rules
+and saved rules are included. Settings, Insights and selected Activity
+categories are optional and initially unchecked. If you include Activity, the
+file may contain notification titles, messages and other private information.
 
-## 6. Contact Us
+**Backup files are encoded, not securely encrypted or password-protected.**
+Anyone with access to a backup can potentially recover its contents. Keep
+backups private. A cloud-backed destination you select may upload or store
+the file under that provider's policies. Importing an older backup can restore
+selected content, including content that has not been redacted.
 
-If you have any questions or concerns regarding this Privacy Policy or Notiflow's privacy practices, please contact us via GitHub Issues:
-- **GitHub Repository:** [https://github.com/nawabrahbar/notiflow](https://github.com/nawabrahbar/notiflow)
-- **Issues & Support:** [https://github.com/nawabrahbar/notiflow/issues](https://github.com/nawabrahbar/notiflow/issues)
+Google Play handles eligible update checks, downloads and installation using
+its own services. Opening Google Play, Instagram or Threads takes you to
+an external app or website that may use a network connection and process
+information under its own policies. Notiflow does not send your notification
+contents, rules or Insights to Google Play for update checks.
+
+## 5. Your controls and deletion
+
+- **Activity → Clear Log** removes notification details for the chosen filter
+  and apps. Related Digest entries may be removed; some rule-window metadata
+  can remain until cleanup or reset. Insights counts are separate.
+- **Settings → Backup & Data → Clear Insights data** removes saved Insights
+  counts without clearing Activity. You can also stop collecting new Insights
+  under **Settings → Notifications & Behavior**.
+- **Settings → Backup & Data → Reset All** clears local app data including
+  rules, Activity, Digest and Insights, and restores settings to their
+  defaults. Android permissions, certain onboarding markers and technical
+  encryption keys are retained. New activity can be recorded after reset.
+- Exported backups are separate copies. Clear Log, Clear Insights data and
+  Reset All do not delete files you saved elsewhere; manage those files with
+  the destination or provider you chose. Deleting data does not guarantee
+  physical erasure from device storage.
+
+## 6. Children and privacy
+
+Notiflow processes notification information on the device, including when a
+child uses the app. A parent or guardian should consider whether granting
+Notification Access is appropriate for the device and its users.
+
+## 7. Changes to this policy
+
+We may update this policy as Notiflow changes. The date at the top indicates
+when this version was last updated.
+
+## 8. Contact and social profiles
+
+For privacy questions or requests, email
+[nawabrahbar@gmail.com](mailto:nawabrahbar@gmail.com). Please do not include
+notification contents, verification codes or backup files in your first
+message.
+
+Follow Notiflow on [Instagram](https://www.instagram.com/notificationflow)
+and [Threads](https://www.threads.net/@notificationflow). These are external
+services; avoid posting private information publicly.
