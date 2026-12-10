@@ -39,6 +39,32 @@ Documentation-only edits need no app tests, build or reinstall unless an
 affected documentation test exists. Update the relevant documentation and
 leave unrelated app verification results intact.
 
+### GitHub Actions and manual releases
+
+The **Build & Release Android APK** workflow runs on pull requests to `main`,
+pushes to `main`, and manual dispatch. Pull requests and pushes, including
+merges to `main`, run Flutter tests and an Android debug build to check that
+the app builds. The debug APK is temporary on the runner and is not uploaded.
+These automatic runs do not build release APKs or app bundles, upload release
+artifacts, or publish a GitHub Release. The job retains its existing **Build
+Notiflow Release APK** check name for compatibility with existing required
+checks; the name does not mean automatic runs build a release APK.
+
+To publish a release, once the workflow change is on the default branch, open
+GitHub **Actions → Build & Release Android APK → Run workflow**, select `main`
+for the merged code, and run it. The manually selected ref supplies the source
+and version. A manual run executes the tests, builds the release APK and app
+bundle, and uploads them as workflow artifacts retained for three days. After
+the preceding steps succeed, it publishes them to a GitHub Release with a tag
+using the `pubspec.yaml` version and workflow run number. Each manual run
+creates a separate release.
+
+The workflow uses the configured release-signing secrets when available and
+otherwise falls back to debug signing; verify the signing configuration before
+distributing a build. A local change to the workflow is not active on GitHub
+until the relevant branch is pushed and the workflow change reaches the
+default branch.
+
 ---
 
 ## 3. Current test suite inventory
