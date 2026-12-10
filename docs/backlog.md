@@ -3,9 +3,10 @@
 Planning backlog for development agents. Items describe requested work, not
 implemented behavior. IDs remain stable when items are updated or regrouped.
 New items start as **To do**; development agents update status as work
-progresses. Available statuses: **To do**, **In progress**, **Done**, **Blocked**.
-Preserve existing statuses when editing other fields. Priorities marked
-**Unconfirmed** need a user decision.
+progresses. Available statuses: **To do**, **In progress**, **Done**, **Blocked**,
+**Deferred**. **Deferred** means the work remains open but is postponed until
+the user chooses to revisit it. Preserve existing statuses when editing other
+fields. Priorities marked **Unconfirmed** need a user decision.
 
 ## Dashboard and Android home screen
 
@@ -295,3 +296,210 @@ TalkBack and manual device interaction were not exercised in this pass.
   restart. Check multiple windows, new arrivals during review, and
   review-write failures without falsely reporting success. Use synthetic
   notifications, not private message content.
+
+## Privacy, compliance and data lifecycle
+
+### NF-009: Align privacy and backup claims across public channels
+
+- **Status:** Deferred
+- **Priority:** High
+- **Assessment:** Confirmed disclosure mismatch.
+- **Request:** Reconcile the hosted privacy policy, repository policy and
+  Google Play listing with current notification capture, retention and
+  user-selected backup behavior.
+- **Evidence:** The live policy at
+  [nawabrahbar.github.io/notiflow](https://nawabrahbar.github.io/notiflow/)
+  says notification data and `.notiflow` backups stay exclusively on the
+  device, calls the policy "Zero Data Collection", and describes an obsolete
+  **Reset All Rules** action. The Play listing says "Notification content is
+  not included in the backup." However, the app offers optional Activity
+  export, including notification text; the Markdown policy also says a
+  selected file provider may upload a backup. See
+  [Selective backup and restore](selective-backup.md),
+  [Privacy](privacy.md), [Google Play listing](https://play.google.com/store/apps/details?id=com.notificationhandler.notification_handler)
+  and [Google Play User Data policy](https://support.google.com/googleplay/android-developer/answer/10144311?hl=en).
+- **Impact:** Users may misunderstand what a backup contains, where it can be
+  saved, and what local deletion does. Inconsistent or absolute claims may
+  also misrepresent the app's data practices.
+- **Suggested next steps:** Update each policy and listing copy against the
+  actual export choices, provider handoff, 30-day retention, encryption
+  boundaries, current **Reset All** and deletion limitations. Distinguish
+  Notiflow's own transmission from a user-selected file destination; do not
+  promise physical erasure or blanket "no data collection" without defining
+  the claim.
+
+### NF-010: Add an in-app privacy policy link
+
+- **Status:** Deferred
+- **Priority:** High
+- **Assessment:** Confirmed missing in the inspected app source.
+- **Request:** Provide a direct, usable link to Notiflow's public privacy
+  policy from within the app.
+- **Evidence:** The Settings **Privacy & Security** section exposes a local
+  audit report but no policy link; a search of `lib/` found no policy URL or
+  privacy-policy link. Google Play's [App content guidance](https://support.google.com/googleplay/android-developer/answer/9859455?hl=en)
+  requires a policy link both in the store listing and within the app.
+- **Impact:** Users cannot conveniently access the policy from the product
+  when deciding whether to grant access or use data features.
+- **Suggested next steps:** Add a clearly labeled link to the current,
+  globally accessible HTTPS policy page in an appropriate in-app location;
+  verify it opens successfully and remains consistent with NF-009.
+
+### NF-011: Complete the Notification Access disclosure
+
+- **Status:** Deferred
+- **Priority:** High
+- **Assessment:** Confirmed disclosure omissions; policy applicability and
+  required consent flow need review.
+- **Request:** Explain the full Notification Access data flow before users
+  enable access, including local recording and user-initiated export.
+- **Evidence:** Onboarding currently says access is needed to filter
+  notifications during schedules (`lib/presentation/screens/onboarding_screen.dart`);
+  the reconnection screen says it filters notifications and that message
+  content is never sent online (`lib/presentation/screens/permission_screen.dart`).
+  Neither explains that the listener can inspect notifications from all apps,
+  that selected events can store app identity, title, text and metadata in
+  Activity/Digest, the 30-day retention, or that users can export Activity
+  content to a selected provider. Google's [User Data policy](https://support.google.com/googleplay/android-developer/answer/10144311?hl=en)
+  requires prominent disclosure and affirmative consent where data access or
+  use is outside reasonable user expectations.
+- **Impact:** A user may grant broad background access without understanding
+  what is inspected, what can be stored, or how exported copies may leave the
+  device.
+- **Suggested next steps:** Have the disclosure and consent sequence reviewed
+  against the current Play policy and applicable law. Before the system access
+  screen, plainly describe the accessed data, purposes, local storage,
+  retention, sharing/exports and limits; use an explicit affirmative action
+  where required. Keep copy accurate for unmanaged apps and history-only
+  recording.
+
+### NF-012: Provide a safer privacy-support contact route
+
+- **Status:** Deferred
+- **Priority:** Medium
+- **Assessment:** Confirmed public contact path; legal requirements not assessed.
+- **Request:** Give users a private way to raise privacy or deletion requests,
+  or clearly warn them not to include sensitive material in public issues.
+- **Evidence:** `PRIVACY_POLICY.md`, `docs/privacy-policy.html` and the live
+  policy direct privacy questions to the repository's public GitHub Issues
+  page. Notification content and `.notiflow` backups can contain sensitive
+  data; the compliance overview itself advises against posting them publicly.
+- **Impact:** Users following the policy may publish notification content,
+  backup files or personal request details where they are visible to others.
+- **Suggested next steps:** Establish and verify an appropriate private
+  contact route, or add an explicit warning and safe request instructions to
+  the policy and issue templates. Obtain advice on any applicable response
+  deadlines and recordkeeping duties.
+
+### NF-013: Verify Android device-to-device backup exclusions
+
+- **Status:** Deferred
+- **Priority:** Medium
+- **Assessment:** Configuration risk confirmed; actual OEM transfer behavior
+  needs device verification.
+- **Request:** Ensure Android device-to-device transfer matches Notiflow's
+  documented backup exclusions.
+- **Evidence:** The manifest sets `android:allowBackup="false"`. The
+  `device-transfer` section of
+  `android/app/src/main/res/xml/data_extraction_rules.xml` excludes the native
+  schedule and database/key files, but does not exclude all other app data.
+  Android's [Auto Backup guidance](https://developer.android.com/identity/data/autobackup)
+  warns that on some Android 12+ manufacturers, `allowBackup="false"` stops
+  cloud backup but not device-to-device transfers; by default, most app data,
+  including shared preferences, is included.
+- **Impact:** On affected devices, preferences or other app state may transfer
+  even though [Privacy](privacy.md) states that device-to-device extraction is
+  disabled. The transfer behavior and user expectations may differ.
+- **Suggested next steps:** Decide whether all app state must be excluded from
+  device-to-device transfer. Configure explicit exclusions or update the
+  disclosure to match intended behavior, then test on representative Android
+  12+ devices and verify that no database key or sensitive state transfers.
+
+### NF-014: Verify Google Play Console declarations
+
+- **Status:** Deferred
+- **Priority:** Medium
+- **Assessment:** Requires Play Console verification; no violation confirmed.
+- **Request:** Review the current Data safety and App content declarations
+  against the shipped app, dependencies and user-initiated data flows.
+- **Evidence:** The public listing currently displays **No data collected**
+  and **No data shared**. Google says published apps generally must complete
+  the Data safety form, including apps declaring no collection, and developers
+  are responsible for accurate declarations. Its [Data safety guidance](https://support.google.com/googleplay/android-developer/answer/10787469?hl=en)
+  excludes on-device-only processing from "collection" and describes an
+  exception for certain user-initiated transfers; the correct answers cannot
+  be inferred from source code alone.
+- **Impact:** Incorrect Console declarations can make public privacy
+  information misleading or expose the release to Play policy action.
+- **Suggested next steps:** In Play Console, verify the live privacy-policy
+  URL, Data safety answers and their submitted status; reconcile them with
+  every active artifact, library/SDK and the optional backup export flow.
+  Also verify target audience, ads and content-rating declarations and retain
+  non-sensitive review evidence. Do not infer the form answers solely from
+  the absence of an `INTERNET` permission.
+
+### NF-015: Assess applicable jurisdictions and privacy-request duties
+
+- **Status:** Deferred
+- **Priority:** Unconfirmed
+- **Assessment:** Requires developer facts and qualified legal advice.
+- **Request:** Determine which privacy frameworks apply to Notiflow's actual
+  distribution, audience, developer and support activities, then document
+  the resulting user-rights and request-handling requirements.
+- **Evidence:** The repository overview identifies no completed
+  jurisdiction-by-jurisdiction assessment or legal review. Repository and
+  store materials do not establish developer circumstances, target markets,
+  or all support-provider practices.
+- **Impact:** Required notices, lawful bases, rights, deadlines, retention and
+  transfer safeguards may differ by applicable jurisdiction; no conclusion
+  follows merely from local-first storage.
+- **Suggested next steps:** Establish distribution markets, intended
+  audience, developer/business facts, data purposes and actual providers.
+  Have qualified counsel assess applicability and document the advice,
+  unresolved questions and review date. Do not mark any market compliant
+  without evidence.
+
+### NF-016: Enforce 30-day retention when no new events arrive
+
+- **Status:** Deferred
+- **Priority:** Medium
+- **Assessment:** Confirmed opportunistic cleanup behavior; idle-duration
+  impact needs verification.
+- **Request:** Ensure aged notification records are pruned on a time-based
+  schedule, not only when the listener is initialized or records another
+  event.
+- **Evidence:** `NativeScheduleStore` forces pruning at initialization and
+  calls `pruneIfDue()` after recording an event; the 24-hour interval is
+  checked only at those call sites. There is no independent scheduled cleanup
+  in the inspected code. Activity queries filter out records older than the
+  cutoff, but filtering does not erase their database rows.
+- **Impact:** If the listener remains alive without recording eligible
+  events, sensitive rows may remain stored beyond the documented 30 days,
+  even when no longer visible in Activity.
+- **Suggested next steps:** Add or identify a reliable cleanup trigger that
+  runs without new notification arrivals, and verify database contents after
+  the cutoff while the service is idle and across process restart. Keep
+  retention claims explicit that logical deletion does not guarantee physical
+  storage erasure.
+
+### NF-017: Review Digest metadata retained by Clear Log
+
+- **Status:** Deferred
+- **Priority:** Medium
+- **Assessment:** Confirmed residual rows; intended operational need requires
+  verification.
+- **Request:** Make the scope of **Clear Log** explicit and remove any
+  nonessential Digest metadata that the action promises to clear.
+- **Evidence:** `NotiflowDatabase.deleteAllActivityDetails(scope = "all")`
+  deletes `notification_events` and returns without deleting
+  `rule_windows`. `getDigestJson()` hides windows with no remaining events,
+  but their app/rule names and time bounds remain in the database. The
+  Activity confirmation says that all notification details and related
+  Digest entries are permanently removed.
+- **Impact:** A user can clear the visible log while related Activity/Digest
+  metadata remains locally stored and hidden from the UI.
+- **Suggested next steps:** Decide which active-window metadata must remain
+  for correct scheduling. Delete eligible orphaned rows transactionally,
+  preserve any required live schedule state, and test that cleared metadata
+  is absent after reopening the database without disturbing notification
+  delivery or Insights.

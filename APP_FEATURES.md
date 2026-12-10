@@ -41,6 +41,7 @@ the current navigation and metric UI are described in
 - [Feasibility report](docs/feasibility-report.md)
 - [iOS platform limitations](docs/ios-platform-limitations.md)
 - [Privacy](docs/privacy.md)
+- [Global compliance overview](docs/global-compliance-overview.md)
 
 ### Protocols and verification
 

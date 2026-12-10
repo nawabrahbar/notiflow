@@ -98,6 +98,14 @@ class ActivityScreenState extends State<ActivityScreen>
 
   Future<void> refreshLogs() => _loadNativeEvents();
 
+  void showAll() {
+    if (!mounted) return;
+    _selectFilter('all');
+    if (_filterScrollController.hasClients) {
+      _filterScrollController.jumpTo(0);
+    }
+  }
+
   /// Switches to the Digest filter (used by the Dashboard "review now" card).
   void showDigest() {
     if (!mounted) return;

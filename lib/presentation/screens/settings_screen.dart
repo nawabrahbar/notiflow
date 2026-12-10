@@ -167,6 +167,25 @@ class _SettingsScreenState extends State<SettingsScreen>
         : 'v${installed.version}';
   }
 
+  void _openActivity(BuildContext ctx, {required bool popSubPage}) {
+    final shell = MainNavigationShell.of(context);
+    if (popSubPage && Navigator.of(ctx).canPop()) {
+      Navigator.of(ctx).pop();
+    }
+    if (shell != null) {
+      shell.openAllActivity();
+    } else {
+      Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => MainNavigationShell(
+            repository: widget.repository,
+            initialIndex: MainNavigationShell.activityTab,
+          ),
+        ),
+      );
+    }
+  }
+
   Future<void> _openWhatsNew(
     BuildContext ctx, {
     bool popSubPage = false,
@@ -752,7 +771,11 @@ class _SettingsScreenState extends State<SettingsScreen>
           _buildDangerZoneSection(p, ctx, popOnResetSuccess: popSubPage),
         ];
       case SettingsCategory.privacy:
-        return [_buildIntegritySection(p, ctx)];
+        return [
+          _buildIntegritySection(p, ctx),
+          const SizedBox(height: 24),
+          _buildPrivacyCards(p, ctx, popSubPage: popSubPage),
+        ];
       case SettingsCategory.about:
         return [
           _buildWhatsNewEntry(p, ctx, popSubPage: popSubPage),
@@ -2786,7 +2809,7 @@ class _SettingsScreenState extends State<SettingsScreen>
         bg: p.isTablet ? p.inner : p.high,
         fg: p.textMuted,
       ),
-      body: 'Zero cloud accounts · 24 KB local database',
+      body: 'Activity, Digest and Insights use an encrypted local database.',
     );
     final telemetry = item(
       icon: p.isTablet
@@ -2795,9 +2818,7 @@ class _SettingsScreenState extends State<SettingsScreen>
       iconBg: p.isTablet ? p.secContainer : p.tertiaryFixed,
       iconFg: p.isTablet ? p.onSecContainer : p.tertiary,
       title: 'Zero Telemetry Guarantee',
-      body: p.isTablet
-          ? 'No internet needed. Your data stays on this device.'
-          : 'No internet needed. Your data stays on this phone.',
+      body: 'No internet permission or telemetry in Notiflow.',
     );
 
     if (!p.isTablet) {
@@ -2838,7 +2859,7 @@ class _SettingsScreenState extends State<SettingsScreen>
               Icon(Icons.lock_outline_rounded, size: 14, color: p.secondary),
               const SizedBox(width: 4),
               Text(
-                'Hardware Keystore',
+                'Android Keystore',
                 style: GoogleFonts.plusJakartaSans(
                   fontSize: 11,
                   fontWeight: FontWeight.w600,
@@ -2863,6 +2884,87 @@ class _SettingsScreenState extends State<SettingsScreen>
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 4),
           child: auditLink,
+        ),
+      ],
+    );
+  }
+
+  Widget _buildPrivacyCards(
+    _SettingsPalette p,
+    BuildContext ctx, {
+    required bool popSubPage,
+  }) {
+    Widget card({
+      required Key key,
+      required IconData icon,
+      required String title,
+      required String body,
+      Widget? action,
+    }) {
+      return Container(
+        key: key,
+        padding: EdgeInsets.all(p.isTablet ? 20 : 16),
+        decoration: _cardDecoration(p),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _iconBox(
+              icon,
+              bg: p.secContainer,
+              fg: p.onSecContainer,
+              circle: p.isTablet,
+            ),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(title, style: _titleStyle(p)),
+                  const SizedBox(height: 3),
+                  Text(body, style: _bodyStyle(p)),
+                  if (action != null) ...[
+                    const SizedBox(height: 8),
+                    action,
+                  ],
+                ],
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        card(
+          key: const ValueKey('settings-sensitive-content-card'),
+          icon: Icons.visibility_off_outlined,
+          title: 'Sensitive content',
+          body:
+              'Detected sensitive content is hidden in newly recorded notifications. Detection can miss some content; older records and imports are not changed.',
+        ),
+        const SizedBox(height: 12),
+        card(
+          key: const ValueKey('settings-activity-retention-card'),
+          icon: Icons.history_rounded,
+          title: 'Activity retention',
+          body:
+              'Activity older than 30 days is removed during cleanup. Clear Log removes selected details; Insights and backups are separate.',
+          action: TextButton.icon(
+            key: const ValueKey('settings-open-activity'),
+            onPressed: () => _openActivity(ctx, popSubPage: popSubPage),
+            icon: const Icon(Icons.open_in_new_rounded),
+            label: const Text('Open Activity'),
+          ),
+        ),
+        const SizedBox(height: 12),
+        card(
+          key: const ValueKey('settings-backup-privacy-card'),
+          icon: Icons.backup_outlined,
+          title: 'Backup privacy',
+          body:
+              'Backups can include notification details if selected. Backup files are not encrypted, and a chosen cloud provider may upload them.',
         ),
       ],
     );

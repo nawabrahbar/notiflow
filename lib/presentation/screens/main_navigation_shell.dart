@@ -311,6 +311,11 @@ class MainNavigationShellState extends State<MainNavigationShell>
     _activityKey.currentState?.showDigest();
   }
 
+  void openAllActivity() {
+    switchTab(MainNavigationShell.activityTab);
+    _activityKey.currentState?.showAll();
+  }
+
   void _openSilencedActivity() {
     switchTab(MainNavigationShell.activityTab);
     _activityKey.currentState?.showSilenced();
