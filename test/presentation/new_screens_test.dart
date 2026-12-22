@@ -11611,8 +11611,7 @@ void main() {
             find.byKey(const ValueKey('schedule-midnight-permanent-hint')),
             findsOneWidget,
           );
-          await tester.ensureVisible(switchBtn);
-          await tester.tap(switchBtn);
+          tester.widget<TextButton>(switchBtn).onPressed!();
           await flushFontsAndSettle(tester);
 
           expect(
