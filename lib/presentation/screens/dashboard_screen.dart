@@ -51,6 +51,7 @@ class DashboardScreen extends StatefulWidget {
   final VoidCallback? onOpenDigest;
   final VoidCallback? onOpenSilenced;
   final VoidCallback? onOpenAllowed;
+  final VoidCallback? onOpenOvernightSettings;
   final bool initialShowRestorationBanner;
 
   const DashboardScreen({
@@ -60,6 +61,7 @@ class DashboardScreen extends StatefulWidget {
     this.onOpenDigest,
     this.onOpenSilenced,
     this.onOpenAllowed,
+    this.onOpenOvernightSettings,
     this.initialShowRestorationBanner = false,
   });
 
@@ -1441,7 +1443,26 @@ class DashboardScreenState extends State<DashboardScreen>
                       ),
                       const SizedBox(height: 16),
 
-                      QuickMuteAllCard(repository: widget.repository),
+                      QuickMuteAllCard(
+                        repository: widget.repository,
+                        overnightStartMinutes:
+                            widget.repository.overnightStartMinutes,
+                        overnightEndMinutes:
+                            widget.repository.overnightEndMinutes,
+                        onOvernightTap: () => _runOvernightMuteAction(
+                          () => widget.repository.startOvernightMute(),
+                        ),
+                        onOvernightLongPress: widget.onOpenOvernightSettings,
+                        scheduledOvernightStart:
+                            widget.repository.scheduledGlobalMute?.startDateTime,
+                        scheduledOvernightEnd:
+                            widget.repository.scheduledGlobalMute?.endDateTime,
+                        onCancelScheduledOvernight: () =>
+                            _runOvernightMuteAction(
+                              () => widget.repository
+                                  .cancelScheduledOvernightMute(),
+                            ),
+                      ),
                     ],
                   );
 
@@ -1990,5 +2011,48 @@ class DashboardScreenState extends State<DashboardScreen>
         ),
       ),
     );
+  }
+
+  Future<void> _runOvernightMuteAction(Future<void> Function() action) async {
+    try {
+      await action();
+    } on PlatformException catch (error) {
+      if (!mounted) return;
+      final needsAccess = error.code == 'NOTIFICATION_ACCESS_REQUIRED';
+      final response = AppToast.show(
+        context,
+        message: needsAccess
+            ? 'Enable Notification Access to use Quick Mute.'
+            : error.code == 'QUICK_MUTE_RECONCILIATION_ERROR'
+            ? 'Quick Mute was saved, but held notifications could not be updated. Retry in Notiflow.'
+            : 'Could not update Quick Mute. Please try again.',
+        type: AppToastType.error,
+        actionLabel: needsAccess ? 'Set up' : null,
+      );
+      if (needsAccess && await response == AppToastClosedReason.action) {
+        try {
+          await PlatformFactory.createPlatformService()
+              .openNotificationAccessSettings();
+        } catch (setupError) {
+          debugPrint('Could not open Notification Access: $setupError');
+          if (mounted) {
+            AppToast.show(
+              context,
+              message: 'Could not open Notification Access settings.',
+              type: AppToastType.error,
+            );
+          }
+        }
+      }
+    } catch (error) {
+      debugPrint('Overnight Quick Mute action failed: $error');
+      if (mounted) {
+        AppToast.show(
+          context,
+          message: 'Could not update Quick Mute. Please try again.',
+          type: AppToastType.error,
+        );
+      }
+    }
   }
 }

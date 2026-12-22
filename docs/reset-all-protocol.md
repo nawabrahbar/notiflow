@@ -75,6 +75,18 @@ The explicit 24-hour format override (`pref_use_24_hour_format`) is cleared by
 Reset All so 24-Hour Time Format reverts to the device's system 24-hour
 preference (`PlatformDispatcher.instance.alwaysUse24HourFormat`).
 
+Overnight Quick Mute time preferences (`pref_overnight_start_minutes` and
+`pref_overnight_end_minutes`) are cleared by Reset All and restored to their
+defaults (`9:00 PM` / `6:00 AM`), and the active Settings screen reloads them
+immediately so stale pre-reset times are not shown.
+
+The in-memory exact-open `PendingIntentCache` is cleared by Reset All (as well
+as Clear Log and swipe-delete) so cached notification launch intents do not
+persist past a reset.
+
+Detected Dual/Cloned app records and prompt dismissals are cleared natively via
+`DualAppDetector.reset(context)` during Reset All.
+
 ## Maintenance
 
 Whenever a feature adds or changes stored user data, settings, caches containing

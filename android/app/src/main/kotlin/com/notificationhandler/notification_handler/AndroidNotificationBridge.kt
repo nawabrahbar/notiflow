@@ -837,6 +837,35 @@ class AndroidNotificationBridge(
                     result.error("PRIVACY_POLICY_UNAVAILABLE", "The privacy policy could not be opened.", null)
                 }
             }
+            "getDetectedDualApps" -> {
+                executor.execute {
+                    try {
+                        val json = DualAppDetector.getDetectedClonesJson(context)
+                        mainHandler.post { result.success(json) }
+                    } catch (e: Exception) {
+                        mainHandler.post {
+                            result.error("DUAL_APPS_ERROR", "Could not read detected dual apps", e.message)
+                        }
+                    }
+                }
+            }
+            "dismissDualAppPrompt" -> {
+                val appKey = call.argument<String>("appKey")
+                if (appKey.isNullOrBlank()) {
+                    result.error("INVALID_ARGUMENT", "A dual app key is required", null)
+                    return
+                }
+                executor.execute {
+                    try {
+                        DualAppDetector.dismissClonePrompt(context, appKey)
+                        mainHandler.post { result.success(null) }
+                    } catch (e: Exception) {
+                        mainHandler.post {
+                            result.error("DUAL_APPS_ERROR", "Could not dismiss dual app prompt", e.message)
+                        }
+                    }
+                }
+            }
             "openNotification" -> {
                 val notificationKey = call.argument<String>("notificationKey")
                 val pkg = call.argument<String>("packageName")

@@ -45,7 +45,16 @@ Rules-only monitoring switch; tapping a History card opens its actions.
 
 Activity details use the shared sheet height limit, app display names and
 42 dp icons, not package identifiers. Single-message content scrolls within
-the bounded sheet rather than expanding beyond the available screen.
+the bounded sheet rather than expanding beyond the available screen. Tapping an
+Activity or Digest entry attempts to launch the exact original notification
+target from the bounded in-memory `PendingIntentCache` (same session only,
+using API 34+ background-activity launch options), falling back to opening the
+app's home screen when the cached intent is unavailable or expired.
+
+In **Apps → Rules**, apps with Permanent / Always Block (`allDayBlock`) rules
+display permanent-block summaries, and **App Details** surfaces a clear
+informational note whenever an app's active rules cover 24/7 so users know
+notifications are cancelled rather than snoozed indefinitely.
 
 ## Scoped Clear Log
 
@@ -76,16 +85,25 @@ cleared. Held notifications keep their existing release schedule.
 
 ## Quick Mute presentation
 
-Dashboard presets are 15m, 30m and 1h. During an active global mute they are
-replaced by a green status panel with **All apps muted**, an ACTIVE badge,
-remaining time, end time and a remaining-duration progress indicator.
-**+15m** extends the existing mute; **End now** ends it. Buttons stack on
-narrow layouts or with large text. Existing global-mute behavior and call
-limitations remain unchanged.
+Dashboard presets are 15m, 30m, 1h and **Overnight** (using a responsive
+two-row layout on narrow phones or enlarged text scales so labels do not
+truncate). During an active global mute they are replaced by a green status
+panel with **All apps muted**, an ACTIVE badge, remaining time, end time and a
+remaining-duration progress indicator. **+15m** extends the existing mute;
+**End now** ends it. Buttons stack on narrow layouts or with large text.
+Existing global-mute behavior and call limitations remain unchanged.
+
+Tapping **Overnight** during the configured window (default `9:00 PM` –
+`6:00 AM`) starts an immediate global mute until the end time; tapping during
+the day schedules the mute for tonight's window and displays a themed scheduled
+banner inside the Quick Mute card with a **Cancel** action. Long-pressing
+**Overnight** triggers haptic feedback and jumps directly to
+**Settings → Notifications & Behavior → Overnight Quick Mute** to customize the
+start and end times.
 
 Quick Mute changes notification delivery only; it does not change the phone's
-ringer mode. Dashboard retains all three presets; the compact home-screen
-widget uses only 15m and 30m.
+ringer mode. Dashboard retains all four presets (`15m`, `30m`, `1h`,
+`Overnight`); the compact 3×1 home-screen widget uses only `15m` and `30m`.
 
 The [Android home-screen widget](quick-mute-widget.md) uses this same native
 global mute. Changes from either surface refresh the other, including after

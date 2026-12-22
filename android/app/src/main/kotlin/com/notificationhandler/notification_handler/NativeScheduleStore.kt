@@ -9,12 +9,18 @@ import android.app.PendingIntent
 import org.json.JSONObject
 import java.util.Calendar
 
+internal fun appKeyFor(packageName: String, userId: Int = 0): String =
+    if (userId == 0) packageName else "$packageName#$userId"
+
 data class NativeManagedApp(
     val id: String,
     val packageName: String,
     val enabled: Boolean,
-    val isHistoryOnly: Boolean = false
-)
+    val isHistoryOnly: Boolean = false,
+    val userId: Int = 0
+) {
+    val appKey: String get() = appKeyFor(packageName, userId)
+}
 
 data class NativeTimeOfDay(
     val hour: Int,
@@ -116,9 +122,10 @@ class NativeScheduleEvaluator {
                     id = obj.getString("id"),
                     packageName = obj.getString("packageName"),
                     enabled = obj.optBoolean("enabled", true),
-                    isHistoryOnly = obj.optBoolean("isHistoryOnly", false)
+                    isHistoryOnly = obj.optBoolean("isHistoryOnly", false),
+                    userId = obj.optInt("userId", 0)
                 )
-                appsMap[app.packageName] = app
+                appsMap[app.appKey] = app
             }
             cachedApps = appsMap
 
@@ -175,13 +182,14 @@ class NativeScheduleEvaluator {
                 )
                 overridesMap[ov.appId] = ov
 
-                // Also map packageName <-> appId for per-app overrides so lookups succeed either way
+                // Also map appKey <-> appId for per-app overrides so lookups succeed either way
                 val matchingApp = appsMap.values.firstOrNull {
                     it.id.equals(ov.appId, ignoreCase = true) ||
-                        it.packageName.equals(ov.appId, ignoreCase = true)
+                        it.appKey.equals(ov.appId, ignoreCase = true) ||
+                        (it.userId == 0 && it.packageName.equals(ov.appId, ignoreCase = true))
                 }
                 if (matchingApp != null) {
-                    overridesMap[matchingApp.packageName] = ov
+                    overridesMap[matchingApp.appKey] = ov
                     overridesMap[matchingApp.id] = ov
                 }
             }
@@ -250,16 +258,18 @@ class NativeScheduleEvaluator {
         return false
     }
 
-    private fun findManagedApp(packageName: String): NativeManagedApp? {
-        return cachedApps[packageName]
-            ?: cachedApps.entries.firstOrNull { it.key.equals(packageName, ignoreCase = true) }?.value
+    private fun findManagedApp(packageName: String, userId: Int = 0): NativeManagedApp? {
+        val key = appKeyFor(packageName, userId)
+        return cachedApps[key]
+            ?: cachedApps.entries.firstOrNull { it.key.equals(key, ignoreCase = true) }?.value
     }
 
     fun evaluateNotification(
         packageName: String,
         postTimeMs: Long,
         category: String = "",
-        title: String = ""
+        title: String = "",
+        userId: Int = 0
     ): NativeEvaluationDecision {
         // Keep the legacy repeat-caller implementation below dormant for future research.
         if (isCallNotification(category, false)) {
@@ -269,9 +279,10 @@ class NativeScheduleEvaluator {
                 reason = "Call notification left untouched"
             )
         }
-        val app = findManagedApp(packageName)
-        val appOverride = (if (app != null) cachedOverrides[app.id] ?: cachedOverrides[app.packageName] else null)
-            ?: cachedOverrides[packageName]
+        val appKey = appKeyFor(packageName, userId)
+        val app = findManagedApp(packageName, userId)
+        val appOverride = (if (app != null) cachedOverrides[app.id] ?: cachedOverrides[app.appKey] else null)
+            ?: cachedOverrides[appKey]
 
         // 0. A paused (disabled) app always lets notifications through, even while a temporary mute is running
         if (app != null && !app.enabled) {
@@ -451,13 +462,15 @@ class NativeScheduleEvaluator {
         packageName: String,
         postTimeMs: Long,
         category: String = "",
-        title: String = ""
+        title: String = "",
+        userId: Int = 0
     ): Boolean {
         return evaluateNotification(
             packageName = packageName,
             postTimeMs = postTimeMs,
             category = category,
-            title = title
+            title = title,
+            userId = userId
         ).shouldBlock
     }
 
@@ -473,9 +486,10 @@ class NativeScheduleEvaluator {
     fun findSilencedWindow(
         packageName: String,
         timeMs: Long,
-        maxScanDays: Int = 8
+        maxScanDays: Int = 8,
+        userId: Int = 0
     ): Pair<Long, Long>? {
-        if (!evaluateNotification(packageName, timeMs).shouldBlock) return null
+        if (!evaluateNotification(packageName, timeMs, userId = userId).shouldBlock) return null
         val minuteMs = 60_000L
         val maxSteps = maxScanDays * 24 * 60
         val baseMinute = timeMs - Math.floorMod(timeMs, minuteMs)
@@ -484,7 +498,7 @@ class NativeScheduleEvaluator {
         var probe = baseMinute
         for (i in 0 until maxSteps) {
             val next = probe + minuteMs
-            if (!evaluateNotification(packageName, next).shouldBlock) {
+            if (!evaluateNotification(packageName, next, userId = userId).shouldBlock) {
                 end = probe
                 break
             }
@@ -496,7 +510,7 @@ class NativeScheduleEvaluator {
         probe = baseMinute
         for (i in 0 until maxSteps) {
             val prev = probe - minuteMs
-            if (!evaluateNotification(packageName, prev).shouldBlock) {
+            if (!evaluateNotification(packageName, prev, userId = userId).shouldBlock) {
                 start = probe
                 break
             }
@@ -506,13 +520,13 @@ class NativeScheduleEvaluator {
         return Pair(start, end)
     }
 
-    fun isManagedPackage(packageName: String): Boolean {
-        val app = findManagedApp(packageName) ?: return false
+    fun isManagedPackage(packageName: String, userId: Int = 0): Boolean {
+        val app = findManagedApp(packageName, userId) ?: return false
         return app.enabled
     }
 
-    fun isHistoryOnlyPackage(packageName: String): Boolean =
-        findManagedApp(packageName)?.isHistoryOnly == true
+    fun isHistoryOnlyPackage(packageName: String, userId: Int = 0): Boolean =
+        findManagedApp(packageName, userId)?.isHistoryOnly == true
 
     private fun formatRuleWindow(rule: NativeScheduleRule): String {
         if (rule.mode == "allDayAllow" || rule.mode == "allDayBlock") {
@@ -754,14 +768,16 @@ class NativeScheduleStore(context: Context) {
         evaluationTimeMs: Long,
         category: String = "",
         notificationKey: String = "",
-        canSnooze: Boolean = false
+        canSnooze: Boolean = false,
+        userId: Int = 0
     ): FastPathDecision {
         reloadIfChanged()
         val snapshot = lastLoadedPayload
         val decision = evaluator.evaluateNotification(
             packageName = packageName,
             postTimeMs = evaluationTimeMs,
-            category = category
+            category = category,
+            userId = userId
         )
         val heldRelease = if (notificationKey.isNotBlank()) heldKeys[notificationKey] else null
         val isKnownHeld = heldRelease != null &&
@@ -773,7 +789,7 @@ class NativeScheduleStore(context: Context) {
                 payloadSnapshot = snapshot
             )
         }
-        val window = silencedWindowFor(packageName, evaluationTimeMs)
+        val window = silencedWindowFor(packageName, evaluationTimeMs, userId = userId)
         val action = DigestPlanner.holdAction(
             shouldBlock = true,
             canSnooze = canSnooze && notificationKey.isNotBlank(),
@@ -816,7 +832,8 @@ class NativeScheduleStore(context: Context) {
         isSelfMessage: Boolean = false,
         fast: FastPathDecision,
         hiddenAction: FastHideOutcome,
-        controller: HeldNotificationController? = null
+        controller: HeldNotificationController? = null,
+        userId: Int = 0
     ) = synchronized(resetLock) {
         reloadIfChanged()
         var effectiveDecision = fast.decision
@@ -836,7 +853,8 @@ class NativeScheduleStore(context: Context) {
                 packageName = packageName,
                 postTimeMs = nowMs,
                 category = category,
-                title = title
+                title = title,
+                userId = userId
             )
             if (!latestDecision.shouldBlock) {
                 controller?.snooze(notificationKey, DigestPlanner.RELEASE_NOW_MS)
@@ -844,7 +862,7 @@ class NativeScheduleStore(context: Context) {
                 effectiveHiddenAction = FastHideOutcome.NONE
                 effectiveReleaseAtMs = null
             } else {
-                val latestWindow = silencedWindowFor(packageName, nowMs)
+                val latestWindow = silencedWindowFor(packageName, nowMs, userId = userId)
                 val latestAction = DigestPlanner.holdAction(
                     shouldBlock = true,
                     canSnooze = true,
@@ -923,7 +941,8 @@ class NativeScheduleStore(context: Context) {
                 isGroupSummary = isGroupSummary,
                 notificationKey = notificationKey,
                 conversationKey = conversationKey,
-                isHistoryOnly = evaluator.isHistoryOnlyPackage(packageName)
+                isHistoryOnly = evaluator.isHistoryOnlyPackage(packageName, userId),
+                userId = userId
             )
         }
 
@@ -959,7 +978,8 @@ class NativeScheduleStore(context: Context) {
         notificationKey: String,
         conversationKey: String,
         isSelfMessage: Boolean,
-        controller: HeldNotificationController?
+        controller: HeldNotificationController?,
+        userId: Int = 0
     ) = synchronized(resetLock) {
         if (notificationKey.isBlank()) return@synchronized
         if (database.getHeld(notificationKey) != null) return@synchronized
@@ -969,10 +989,11 @@ class NativeScheduleStore(context: Context) {
             packageName = packageName,
             postTimeMs = nowMs,
             category = category,
-            title = title
+            title = title,
+            userId = userId
         )
         if (!decision.shouldBlock) return@synchronized
-        val window = silencedWindowFor(packageName, nowMs) ?: return@synchronized
+        val window = silencedWindowFor(packageName, nowMs, userId = userId) ?: return@synchronized
         val action = DigestPlanner.holdAction(
             shouldBlock = true,
             canSnooze = true,
@@ -1000,7 +1021,8 @@ class NativeScheduleStore(context: Context) {
                 isGroupSummary = isGroupSummary,
                 notificationKey = notificationKey,
                 conversationKey = conversationKey,
-                isHistoryOnly = evaluator.isHistoryOnlyPackage(packageName)
+                isHistoryOnly = evaluator.isHistoryOnlyPackage(packageName, userId),
+                userId = userId
             )
         }
         try {
@@ -1264,12 +1286,13 @@ class NativeScheduleStore(context: Context) {
         }
     }
 
-    private fun silencedWindowFor(packageName: String, timeMs: Long): Pair<Long, Long>? {
-        windowCache[packageName]?.let { cached ->
+    private fun silencedWindowFor(packageName: String, timeMs: Long, userId: Int = 0): Pair<Long, Long>? {
+        val cacheKey = appKeyFor(packageName, userId)
+        windowCache[cacheKey]?.let { cached ->
             if (timeMs >= cached.first && timeMs < cached.second + 60_000L) return cached
         }
-        val window = evaluator.findSilencedWindow(packageName, timeMs) ?: return null
-        windowCache[packageName] = window
+        val window = evaluator.findSilencedWindow(packageName, timeMs, userId = userId) ?: return null
+        windowCache[cacheKey] = window
         return window
     }
 
@@ -1289,12 +1312,13 @@ class NativeScheduleStore(context: Context) {
         isGroupSummary: Boolean = false,
         notificationKey: String = "",
         conversationKey: String = "",
-        isHistoryOnly: Boolean = false
+        isHistoryOnly: Boolean = false,
+        userId: Int = 0
     ): Long? {
         return try {
             val effectiveReason = reason ?: if (isBlocked) "Silenced by schedule rule" else "Allowed by schedule window"
             val windowId = if (isBlocked) {
-                silencedWindowFor(packageName, postTimeMs)?.let { (start, end) ->
+                silencedWindowFor(packageName, postTimeMs, userId = userId)?.let { (start, end) ->
                     database.upsertWindow(packageName, appName, ruleName, start, end)
                 }
             } else null
@@ -1402,6 +1426,7 @@ class NativeScheduleStore(context: Context) {
         database.resetAllData()
         heldKeys.clear()
         PendingIntentCache.clear()
+        DualAppDetector.reset(appContext)
         windowCache.clear()
         DigestNotifier.reset(appContext)
     }

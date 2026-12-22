@@ -158,6 +158,7 @@ class NotificationHandlerListenerService : NotificationListenerService(), HeldNo
         val isForeground = (flags and Notification.FLAG_FOREGROUND_SERVICE) != 0
         val canSnooze = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
             !sbn.isOngoing && !isForeground
+        val userId = DualAppDetector.extractUserId(sbn.user)
         val evaluationTimeMs = System.currentTimeMillis()
         val postTime = if (sbn.postTime > 0) sbn.postTime else evaluationTimeMs
 
@@ -167,7 +168,8 @@ class NotificationHandlerListenerService : NotificationListenerService(), HeldNo
             evaluationTimeMs = evaluationTimeMs,
             category = category,
             notificationKey = key,
-            canSnooze = canSnooze
+            canSnooze = canSnooze,
+            userId = userId
         )
 
         if (fast.decision.shouldBlock || fast.decision.isManagedOrOverridden) {
@@ -190,7 +192,8 @@ class NotificationHandlerListenerService : NotificationListenerService(), HeldNo
             }
         }
 
-        if (!fast.decision.shouldBlock &&
+        if (userId == 0 &&
+            !fast.decision.shouldBlock &&
             !fast.decision.isManagedOrOverridden &&
             !fast.isKnownHeld &&
             NativeScheduleStore.isHeldKeysLoaded
@@ -207,6 +210,10 @@ class NotificationHandlerListenerService : NotificationListenerService(), HeldNo
         enqueueWorker {
             val (title, message, subText) = extractNotificationText(extras, tickerText)
             val appName = resolveAppName(packageName)
+            if (userId != 0) {
+                val displayName = if (appName == packageName) "" else appName
+                DualAppDetector.recordDetectedClone(applicationContext, packageName, userId, displayName)
+            }
             val isSelfMessage = isOwnMessage(extras, title)
             scheduleStore.recordFastPathNotification(
                 packageName = packageName,
@@ -223,7 +230,8 @@ class NotificationHandlerListenerService : NotificationListenerService(), HeldNo
                 isSelfMessage = isSelfMessage,
                 fast = fast,
                 hiddenAction = hiddenAction,
-                controller = this
+                controller = this,
+                userId = userId
             )
         }
     }
@@ -318,6 +326,7 @@ class NotificationHandlerListenerService : NotificationListenerService(), HeldNo
             val shortcutId = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 notification?.shortcutId ?: ""
             } else ""
+            val userId = DualAppDetector.extractUserId(sbn.user)
 
             PendingIntentCache.put(key, packageName, notification?.contentIntent)
             scheduleStore.adoptOrphanedSnoozedNotification(
@@ -332,7 +341,8 @@ class NotificationHandlerListenerService : NotificationListenerService(), HeldNo
                 notificationKey = key,
                 conversationKey = shortcutId,
                 isSelfMessage = isOwnMessage(extras, title),
-                controller = this
+                controller = this,
+                userId = userId
             )
         }
     }

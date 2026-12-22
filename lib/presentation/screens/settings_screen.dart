@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../data/repositories/schedule_repository.dart';
 import '../../data/services/app_rating_controller.dart';
 import '../../data/services/app_update_controller.dart';
+import '../../domain/engine/overnight_schedule.dart';
 import '../../domain/models/rule_template.dart';
 import '../../domain/models/schedule_rule.dart';
 import '../../main.dart' show themeModeNotifier;
@@ -40,7 +42,7 @@ enum SettingsCategory {
 /// Features:
 /// - Engine & Background Services (Focus Shield & notification access)
 /// - Saved Rules (reusable schedule templates)
-/// - Notifications & Behavior (Triage preferences, 12h/24h toggle, Catch-up Digest, Weekly Insights)
+/// - Notifications & Behavior (Triage preferences, 12h/24h toggle, Catch-up Digest, Overnight Quick Mute, Weekly Insights)
 /// - Backup & Data (.notiflow export/import, Dormant Vault, Danger Zone reset)
 /// - Privacy & Security (On-device storage, zero telemetry, security audit)
 /// - About & Updates (What's new, Rate Notiflow, privacy policy, updates, licenses)
@@ -51,6 +53,7 @@ class SettingsScreen extends StatefulWidget {
   final AppUpdateController? updateController;
   final AppRatingController? ratingController;
   final SettingsCategory initialCategory;
+  final ValueNotifier<int>? scrollToOvernightTrigger;
 
   const SettingsScreen({
     super.key,
@@ -60,6 +63,7 @@ class SettingsScreen extends StatefulWidget {
     this.updateController,
     this.ratingController,
     this.initialCategory = SettingsCategory.savedRules,
+    this.scrollToOvernightTrigger,
   });
 
   @override
@@ -88,6 +92,12 @@ class _SettingsScreenState extends State<SettingsScreen>
   bool _isResetting = false;
   late final Future<void> _versionLoading;
   DigestNotificationSettings? _digestSettings;
+  int _overnightStartMinutes = defaultOvernightStartMinutes;
+  int _overnightEndMinutes = defaultOvernightEndMinutes;
+  final GlobalKey _overnightCardSplitKey = GlobalKey();
+  final GlobalKey _overnightCardSubPageKey = GlobalKey();
+  bool _notificationsSubPageOpen = false;
+  bool _lastLayoutWasSplit = false;
   bool? _insightsEnabled;
   bool _insightsBusy = false;
   bool _insightsLoadFailed = false;
@@ -102,15 +112,33 @@ class _SettingsScreenState extends State<SettingsScreen>
     _updates = widget.updateController ?? AppUpdateController();
     _updates.addListener(_onUpdateChanged);
     _rating = widget.ratingController ?? AppRatingController();
+    widget.scrollToOvernightTrigger?.addListener(_onScrollToOvernightTriggered);
     WidgetsBinding.instance.addObserver(this);
     _platform = PlatformFactory.createPlatformService();
     _checkStatus();
+    _loadOvernightTimes();
     _loadInsightsSettings();
     _versionLoading = _loadAppVersion();
   }
 
   @override
+  void didUpdateWidget(covariant SettingsScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.scrollToOvernightTrigger != widget.scrollToOvernightTrigger) {
+      oldWidget.scrollToOvernightTrigger?.removeListener(
+        _onScrollToOvernightTriggered,
+      );
+      widget.scrollToOvernightTrigger?.addListener(
+        _onScrollToOvernightTriggered,
+      );
+    }
+  }
+
+  @override
   void dispose() {
+    widget.scrollToOvernightTrigger?.removeListener(
+      _onScrollToOvernightTriggered,
+    );
     _updates.removeListener(_onUpdateChanged);
     if (widget.updateController == null) _updates.dispose();
     _stateNotifier.dispose();
@@ -131,6 +159,7 @@ class _SettingsScreenState extends State<SettingsScreen>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       _checkStatus();
+      _loadOvernightTimes();
       _loadInsightsSettings();
     }
   }
@@ -381,6 +410,127 @@ class _SettingsScreenState extends State<SettingsScreen>
     await _checkStatus();
   }
 
+  Future<void> _loadOvernightTimes() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final start =
+          prefs.getInt(prefOvernightStartMinutesKey) ??
+          defaultOvernightStartMinutes;
+      final end =
+          prefs.getInt(prefOvernightEndMinutesKey) ??
+          defaultOvernightEndMinutes;
+      if (!mounted) return;
+      _mutateState(() {
+        _overnightStartMinutes = start;
+        _overnightEndMinutes = end;
+      });
+    } catch (error) {
+      debugPrint('Could not load overnight Quick Mute times: $error');
+    }
+  }
+
+  Future<void> _saveOvernightTimes(int startMinutes, int endMinutes) async {
+    _mutateState(() {
+      _overnightStartMinutes = startMinutes;
+      _overnightEndMinutes = endMinutes;
+    });
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setInt(prefOvernightStartMinutesKey, startMinutes);
+      await prefs.setInt(prefOvernightEndMinutesKey, endMinutes);
+    } catch (error) {
+      debugPrint('Could not save overnight Quick Mute times: $error');
+    }
+  }
+
+  Future<void> _resetOvernightTimes() async {
+    if (_overnightStartMinutes == defaultOvernightStartMinutes &&
+        _overnightEndMinutes == defaultOvernightEndMinutes) {
+      return;
+    }
+    await _saveOvernightTimes(
+      defaultOvernightStartMinutes,
+      defaultOvernightEndMinutes,
+    );
+  }
+
+  Future<void> _pickOvernightTime(
+    BuildContext ctx, {
+    required bool isStart,
+  }) async {
+    final currentMinutes = isStart
+        ? _overnightStartMinutes
+        : _overnightEndMinutes;
+    final picked = await showTimePicker(
+      context: ctx,
+      initialTime: TimeOfDay(
+        hour: currentMinutes ~/ 60,
+        minute: currentMinutes % 60,
+      ),
+      builder: (pickerContext, child) => MediaQuery(
+        data: MediaQuery.of(pickerContext)
+            .copyWith(alwaysUse24HourFormat: widget.repository.use24HourFormat),
+        child: child!,
+      ),
+    );
+    if (picked == null || !mounted) return;
+    final pickedMinutes = picked.hour * 60 + picked.minute;
+    final nextStart = isStart ? pickedMinutes : _overnightStartMinutes;
+    final nextEnd = isStart ? _overnightEndMinutes : pickedMinutes;
+    if (!isValidOvernightGap(nextStart, nextEnd)) {
+      if (ctx.mounted) {
+        AppToast.show(
+          ctx,
+          message: 'Choose times at least 1 hour apart.',
+          type: AppToastType.warning,
+        );
+      }
+      return;
+    }
+    await _saveOvernightTimes(nextStart, nextEnd);
+  }
+
+  void _onScrollToOvernightTriggered() {
+    if (!mounted) return;
+    final isSplit = _lastLayoutWasSplit;
+    if (isSplit) {
+      if (_selectedCategory != SettingsCategory.notifications) {
+        _mutateState(() => _selectedCategory = SettingsCategory.notifications);
+      }
+      _scrollToOvernightCard(isSplit: true);
+    } else {
+      if (!_notificationsSubPageOpen) {
+        _openCategoryPage(context, SettingsCategory.notifications);
+      }
+      _scrollToOvernightCard(isSplit: false);
+    }
+  }
+
+  void _scrollToOvernightCard({required bool isSplit}) {
+    final targetKey = isSplit
+        ? _overnightCardSplitKey
+        : _overnightCardSubPageKey;
+
+    void tryEnsureVisible({required bool retryOnce}) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        final targetContext = targetKey.currentContext;
+        if (targetContext != null && targetContext.mounted) {
+          Scrollable.ensureVisible(
+            targetContext,
+            duration: const Duration(milliseconds: 300),
+            curve: Curves.easeOutCubic,
+            alignment: 0.2,
+          );
+        } else if (retryOnce) {
+          tryEnsureVisible(retryOnce: false);
+        }
+      });
+    }
+
+    tryEnsureVisible(retryOnce: true);
+  }
+
   Future<void> _loadInsightsSettings() async {
     if (_insightsBusy) return;
     final revision = ++_insightsRevision;
@@ -559,6 +709,7 @@ class _SettingsScreenState extends State<SettingsScreen>
           } finally {
             if (mounted) {
               await _checkStatus();
+              await _loadOvernightTimes();
               await _loadInsightsSettings();
               if (mounted) _mutateState(() => _isResetting = false);
             }
@@ -760,6 +911,8 @@ class _SettingsScreenState extends State<SettingsScreen>
             _buildDigestSection(p, _digestSettings!, ctx),
           ],
           const SizedBox(height: 24),
+          _buildOvernightQuickMuteSection(p, ctx, popSubPage: popSubPage),
+          const SizedBox(height: 24),
           _buildInsightsSection(p, ctx),
         ];
       case SettingsCategory.backupAndData:
@@ -807,24 +960,34 @@ class _SettingsScreenState extends State<SettingsScreen>
       ),
     ).title;
 
-    Navigator.of(ctx).push(
-      MaterialPageRoute<void>(
-        builder: (_) => _SettingsCategoryPage(
-          title: title,
-          listenable: Listenable.merge([
-            widget.repository,
-            _updates,
-            _stateNotifier,
-          ]),
-          bodyBuilder: (pageContext, p) => _buildCategoryDetailWidgets(
-            pageContext,
-            p,
-            category,
-            popSubPage: true,
+    if (category == SettingsCategory.notifications) {
+      _notificationsSubPageOpen = true;
+    }
+
+    Navigator.of(ctx)
+        .push(
+          MaterialPageRoute<void>(
+            builder: (_) => _SettingsCategoryPage(
+              title: title,
+              listenable: Listenable.merge([
+                widget.repository,
+                _updates,
+                _stateNotifier,
+              ]),
+              bodyBuilder: (pageContext, p) => _buildCategoryDetailWidgets(
+                pageContext,
+                p,
+                category,
+                popSubPage: true,
+              ),
+            ),
           ),
-        ),
-      ),
-    );
+        )
+        .whenComplete(() {
+          if (category == SettingsCategory.notifications) {
+            _notificationsSubPageOpen = false;
+          }
+        });
   }
 
   Widget _buildCategoryCard(
@@ -959,6 +1122,7 @@ class _SettingsScreenState extends State<SettingsScreen>
               builder: (context, constraints) {
                 final isTablet = constraints.maxWidth >= 600;
                 final twoColumns = constraints.maxWidth >= 900;
+                _lastLayoutWasSplit = twoColumns;
                 final p = _SettingsPalette.of(
                   isDark: isDark,
                   isTablet: isTablet,
@@ -1874,7 +2038,17 @@ class _SettingsScreenState extends State<SettingsScreen>
   ) {
     final repo = widget.repository;
     final isDefault = template.id == RuleTemplate.defaultWorkFocus.id;
-    final isBlock = template.mode == ScheduleMode.blockDuring;
+    final isPermanent =
+        template.mode == ScheduleMode.allDayBlock &&
+        template.daysOfWeek.length == 7;
+    final isBlock =
+        template.mode == ScheduleMode.blockDuring ||
+        template.mode == ScheduleMode.allDayBlock;
+    final subtitle = isPermanent
+        ? 'Permanent · All day, every day'
+        : template.mode == ScheduleMode.allDayBlock
+        ? 'Block · All day · ${_formatTemplateDays(template.daysOfWeek)}'
+        : '${isBlock ? 'Block' : 'Allow'} · ${repo.formatTime(template.startTime)} - ${repo.formatTime(template.endTime)} · ${_formatTemplateDays(template.daysOfWeek)}';
     const iconButtonStyle = ButtonStyle(
       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
       visualDensity: VisualDensity.compact,
@@ -1920,7 +2094,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                 ),
                 const SizedBox(height: 2),
                 Text(
-                  '${isBlock ? 'Block' : 'Allow'} · ${repo.formatTime(template.startTime)} - ${repo.formatTime(template.endTime)} · ${_formatTemplateDays(template.daysOfWeek)}',
+                  subtitle,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: _bodyStyle(p),
@@ -2556,6 +2730,129 @@ class _SettingsScreenState extends State<SettingsScreen>
           ),
         ),
       ],
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // Section: Overnight Quick Mute
+  // ---------------------------------------------------------------------------
+  Widget _buildOvernightQuickMuteSection(
+    _SettingsPalette p,
+    BuildContext ctx, {
+    required bool popSubPage,
+  }) {
+    final startStr = _formatMinutes(_overnightStartMinutes);
+    final endStr = _formatMinutes(_overnightEndMinutes);
+
+    final startCard = _buildDigestTimeCard(
+      p,
+      key: const ValueKey('settings-overnight-start-time'),
+      icon: Icons.nights_stay_outlined,
+      label: 'Start',
+      minutes: _overnightStartMinutes,
+      rangeHint: 'Starts at $startStr',
+      onTap: () => _pickOvernightTime(ctx, isStart: true),
+    );
+    final endCard = _buildDigestTimeCard(
+      p,
+      key: const ValueKey('settings-overnight-end-time'),
+      icon: Icons.wb_sunny_outlined,
+      label: 'End',
+      minutes: _overnightEndMinutes,
+      rangeHint: 'Ends at $endStr',
+      onTap: () => _pickOvernightTime(ctx, isStart: false),
+    );
+    final canResetTimes =
+        _overnightStartMinutes != defaultOvernightStartMinutes ||
+        _overnightEndMinutes != defaultOvernightEndMinutes;
+    final resetButton = IconButton(
+      key: const ValueKey('settings-overnight-reset'),
+      tooltip: 'Reset overnight times',
+      onPressed: canResetTimes ? _resetOvernightTimes : null,
+      visualDensity: VisualDensity.compact,
+      constraints: const BoxConstraints.tightFor(width: 32, height: 32),
+      padding: EdgeInsets.zero,
+      icon: Icon(
+        Icons.restart_alt_rounded,
+        size: 18,
+        color: canResetTimes ? p.primary : p.textMuted,
+      ),
+    );
+
+    return KeyedSubtree(
+      key: popSubPage ? _overnightCardSubPageKey : _overnightCardSplitKey,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _sectionLabel(p, 'Overnight Quick Mute'),
+          Container(
+            key: const ValueKey('settings-overnight-card'),
+            padding: EdgeInsets.all(p.isTablet ? 20 : 16),
+            decoration: _cardDecoration(p),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _iconBox(
+                      Icons.nights_stay_outlined,
+                      bg: p.isTablet ? p.inner : p.lowest,
+                      fg: p.isTablet
+                          ? p.textMain
+                          : (p.isDark ? p.primaryContainer : p.primary),
+                      circle: p.isTablet,
+                    ),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text('Overnight Window', style: _titleStyle(p)),
+                          const SizedBox(height: 3),
+                          Text(
+                            'Silence all apps overnight with one tap. Hold Overnight on the Dashboard to customize these times.',
+                            style: _bodyStyle(p),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    resetButton,
+                  ],
+                ),
+                const SizedBox(height: 16),
+                _divider(p),
+                const SizedBox(height: 14),
+                LayoutBuilder(
+                  builder: (context, constraints) {
+                    if (constraints.maxWidth >= 280) {
+                      return IntrinsicHeight(
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Expanded(child: startCard),
+                            const SizedBox(width: 12),
+                            Expanded(child: endCard),
+                          ],
+                        ),
+                      );
+                    }
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        startCard,
+                        const SizedBox(height: 12),
+                        endCard,
+                      ],
+                    );
+                  },
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
     );
   }
 

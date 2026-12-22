@@ -7,8 +7,11 @@ import '../../data/repositories/schedule_repository.dart';
 import '../../data/services/app_rating_controller.dart';
 import '../../data/services/installed_apps_cache.dart';
 import '../../data/services/app_update_controller.dart';
+import '../../domain/models/dual_app_detection.dart';
+import '../../domain/models/managed_app.dart';
 import '../theme/app_theme.dart';
 import '../widgets/app_toast.dart';
+import '../widgets/dual_app_sheet.dart';
 import '../widgets/rate_app_dialog.dart';
 import '../widgets/stitch_header.dart';
 import '../widgets/whats_new_sheet.dart';
@@ -58,11 +61,13 @@ class MainNavigationShellState extends State<MainNavigationShell>
   late int _currentIndex;
   static bool _showingWhatsNew = false;
   static bool _showingRateDialog = false;
+  static bool _showingDualAppSheet = false;
   bool _startupReady = false;
   bool _updatesReady = false;
   bool _insightsOpen = false;
   final AppUpdateController _updates = AppUpdateController();
   late final AppRatingController _rating;
+  final ValueNotifier<int> _overnightSettingsTrigger = ValueNotifier<int>(0);
   final GlobalKey<ActivityScreenState> _activityKey =
       GlobalKey<ActivityScreenState>();
   final GlobalKey<DashboardScreenState> _dashboardKey =
@@ -95,6 +100,7 @@ class MainNavigationShellState extends State<MainNavigationShell>
     AndroidNotificationPlatform.removeOpenInsightsListener(_onOpenInsights);
     WidgetsBinding.instance.removeObserver(this);
     widget.repository.removeListener(_checkManagedAppsInstalled);
+    _overnightSettingsTrigger.dispose();
     _updates.dispose();
     super.dispose();
   }
@@ -139,6 +145,8 @@ class MainNavigationShellState extends State<MainNavigationShell>
     await _rating.recordActiveSession();
     if (!mounted) return;
     await _maybeShowRatePrompt();
+    if (!mounted) return;
+    await _maybeShowDualAppPrompt();
   }
 
   bool _canShowDashboardPrompt() {
@@ -146,6 +154,7 @@ class MainNavigationShellState extends State<MainNavigationShell>
         !mounted ||
         _showingWhatsNew ||
         _showingRateDialog ||
+        _showingDualAppSheet ||
         _insightsOpen ||
         _currentIndex != MainNavigationShell.dashboardTab ||
         ModalRoute.of(context)?.isCurrent != true ||
@@ -196,6 +205,88 @@ class MainNavigationShellState extends State<MainNavigationShell>
       debugPrint('Could not show rating prompt: $error');
     } finally {
       _showingRateDialog = false;
+    }
+  }
+
+  Future<void> _maybeShowDualAppPrompt() async {
+    if (!_canShowDashboardPrompt()) return;
+    List<DetectedDualApp> detected;
+    try {
+      detected = await AndroidNotificationPlatform.getDetectedDualApps();
+    } on Exception catch (error) {
+      debugPrint('Could not fetch detected dual apps: $error');
+      return;
+    }
+    if (!mounted || !_canShowDashboardPrompt() || detected.isEmpty) return;
+
+    final allActiveApps = [
+      ...widget.repository.managedApps,
+      ...widget.repository.historyApps,
+    ];
+    final knownAppKeys = {for (final a in allActiveApps) a.appKey};
+    final originalsByPackage = <String, ManagedApp>{
+      for (final a in allActiveApps)
+        if (a.userId == 0) a.packageName: a,
+    };
+
+    DetectedDualApp? candidate;
+    ManagedApp? originalApp;
+    for (final dualApp in detected) {
+      if (knownAppKeys.contains(dualApp.appKey)) continue;
+      final original = originalsByPackage[dualApp.packageName];
+      if (original == null) continue;
+      final rules = widget.repository.getRulesForApp(original.id);
+      if (!original.isHistoryOnly && rules.isEmpty) continue;
+      candidate = dualApp;
+      originalApp = original;
+      break;
+    }
+
+    if (candidate == null || originalApp == null) return;
+    if (!_canShowDashboardPrompt()) return;
+
+    _showingDualAppSheet = true;
+    try {
+      final originalRules = widget.repository.getRulesForApp(originalApp.id);
+      final result = await showDualAppRulesSheet(
+        context,
+        dualApp: candidate,
+        originalApp: originalApp,
+        originalRules: originalRules,
+        use24HourFormat: widget.repository.use24HourFormat,
+      );
+      if (!mounted) return;
+      if (result == true) {
+        try {
+          await widget.repository.applyRulesToDualApp(
+            dualApp: candidate,
+            originalApp: originalApp,
+          );
+          if (mounted) {
+            AppToast.show(
+              context,
+              message: 'Applied rules to ${candidate.displayName}.',
+            );
+          }
+        } catch (error) {
+          debugPrint('Could not apply rules to dual app: $error');
+          if (mounted) {
+            AppToast.show(
+              context,
+              message: 'Could not apply rules to ${candidate.displayName}.',
+              type: AppToastType.error,
+            );
+          }
+        }
+      } else if (result == false) {
+        await AndroidNotificationPlatform.dismissDualAppPrompt(
+          candidate.appKey,
+        );
+      }
+    } on Exception catch (error) {
+      debugPrint('Could not show dual app sheet: $error');
+    } finally {
+      _showingDualAppSheet = false;
     }
   }
 
@@ -296,6 +387,9 @@ class MainNavigationShellState extends State<MainNavigationShell>
         _activityKey.currentState?.refreshLogs();
       } else if (index == MainNavigationShell.dashboardTab) {
         _dashboardKey.currentState?.refreshDigest();
+        widget.repository.refreshOvernightTimes().catchError((Object error) {
+          debugPrint('Could not refresh overnight times: $error');
+        });
         if (_startupReady) {
           WidgetsBinding.instance.addPostFrameCallback((_) {
             if (mounted) _maybeShowWhatsNew();
@@ -314,6 +408,16 @@ class MainNavigationShellState extends State<MainNavigationShell>
   void openAllActivity() {
     switchTab(MainNavigationShell.activityTab);
     _activityKey.currentState?.showAll();
+  }
+
+  /// Switches to the Settings tab and focuses the Overnight Quick Mute card.
+  void openOvernightSettings() {
+    switchTab(MainNavigationShell.settingsTab);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        _overnightSettingsTrigger.value++;
+      }
+    });
   }
 
   void _openSilencedActivity() {
@@ -378,6 +482,7 @@ class MainNavigationShellState extends State<MainNavigationShell>
             onOpenDigest: openDigest,
             onOpenSilenced: _openSilencedActivity,
             onOpenAllowed: _openAllowedActivity,
+            onOpenOvernightSettings: openOvernightSettings,
             initialShowRestorationBanner: widget.showRestorationBanner,
           ),
           DashboardScreen(
@@ -395,6 +500,7 @@ class MainNavigationShellState extends State<MainNavigationShell>
             onWhatsNewDestination: openWhatsNewDestination,
             updateController: _updates,
             ratingController: _rating,
+            scrollToOvernightTrigger: _overnightSettingsTrigger,
           ),
         ];
 

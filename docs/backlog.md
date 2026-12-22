@@ -569,7 +569,7 @@ TalkBack and manual device interaction were not exercised in this pass.
 
 ### NF-022: Permanent / Always Block mode and 24/7 snooze-pile protection
 
-- **Status:** To do
+- **Status:** Done
 - **Priority:** High
 - **Request:** Support per-app Permanent / Always Block without requiring a
   time range, handle `00:00–00:00` gracefully, and protect against unbounded
@@ -581,12 +581,18 @@ TalkBack and manual device interaction were not exercised in this pass.
   Activity (`All` & `Silenced`) and Insights, without creating endless Digest
   windows. Add `held_notifications` caps (max 200 total / 50 per app) and a
   clear UI note when an app's rules cover 24/7.
+- **Implementation:** Added `ScheduleMode.allDayBlock` in Dart/Kotlin evaluators
+  and `ScheduleEditorScreen`, Permanent rule formatting across App Details and
+  Saved Rules, 24/7 coverage info note on `AppDetailsScreen`, immediate cancel
+  without endless Digest windows for permanent blocks, and `held_notifications`
+  caps (`MAX_HELD_TOTAL = 200`, `MAX_HELD_PER_PACKAGE = 50`). Automated tests
+  added; local test execution and device verification pending user run.
 
 ## Notification interception and Activity actions
 
 ### NF-023: Heads-up pop-up fast-path and exact-open PendingIntent cache
 
-- **Status:** To do
+- **Status:** Done
 - **Priority:** High
 - **Request:** Shrink the heads-up pop-up race window for blocked notifications
   (e.g., Twitch) by deciding and hiding synchronously from memory before
@@ -599,12 +605,20 @@ TalkBack and manual device interaction were not exercised in this pass.
   Maintain a bounded in-memory LRU `PendingIntent` cache (max 200) for
   same-session exact open, falling back to `openApp(packageName)` after
   restart; clear on Reset All / Clear Log / swipe-delete.
+- **Implementation:** Split `NotificationHandlerListenerService.onNotificationPosted`
+  into synchronous in-memory `evaluateFast` + hide and worker-thread
+  `recordFastPathNotification` (with rule-change re-evaluation and shared
+  `heldKeys` tracking on `NativeScheduleStore.companion`), added
+  `PendingIntentCache` (LRU max 200, API 34+ BAL `ActivityOptions`, cleared on
+  delete/clear/reset), and wired Activity/Digest exact-open with app-home
+  fallback. Unit tests added (`PendingIntentCacheTest.kt`); local test execution
+  and device verification pending user run.
 
 ## Quick Mute and Dual Apps
 
 ### NF-024: Overnight Quick Mute with customizable Settings and long-press shortcut
 
-- **Status:** To do
+- **Status:** Done
 - **Priority:** Medium
 - **Request:** Add an **Overnight** preset to Dashboard Quick Mute (leaving the
   3×1 home-screen widget unchanged at `15m`/`30m`), with customizable start/end
@@ -616,10 +630,17 @@ TalkBack and manual device interaction were not exercised in this pass.
   for tonight's window with a Cancel action on Dashboard. Times must be at
   least 1 hour apart, respect 12h/24h format, reset to `9:00 PM`–`6:00 AM` on
   Reset All, and export/import with Settings.
+- **Implementation:** Added pure window math (`lib/domain/engine/overnight_schedule.dart`
+  + `test/domain/overnight_schedule_test.dart`), Dashboard **Overnight** preset
+  and scheduled banner with Cancel in `quick_mute_card.dart`, **Overnight Quick
+  Mute** time-customization card and `scrollToOvernightTrigger` deep-link in
+  `settings_screen.dart` / `main_navigation_shell.dart`, and repository
+  persistence, scheduling, backup, and Reset All integration. Local test
+  execution and device verification pending user run.
 
 ### NF-025: Dual Apps separate settings and clone-detection sheet
 
-- **Status:** To do
+- **Status:** Done
 - **Priority:** Medium
 - **Request:** Support separate rules, Activity/Digest attribution and
   History-only tracking for Dual/Cloned apps (e.g., Xiaomi 2× WhatsApp).
@@ -630,4 +651,11 @@ TalkBack and manual device interaction were not exercised in this pass.
   app is managed in Notiflow, present a bottom sheet conforming to
   `docs/bottom-sheet-protocol.md` and `docs/ui-design-protocol.md` showing the
   original app's rules with **Apply same rules** and **Not now** actions.
+- **Implementation:** Added `DualAppDetector.kt` (profile + `sbn.user`
+  detection, dismissal persistence, Reset All clearing), `(packageName, userId)`
+  app-key routing in `NativeScheduleStore.kt` and `ScheduleRepository`, bridge
+  methods (`getDetectedDualApps`, `dismissDualAppPrompt`), and the startup
+  `showDualAppRulesSheet` prompt (`dual_app_sheet.dart`) in
+  `main_navigation_shell.dart`. Local test execution and dual-app device
+  verification pending user run.
 

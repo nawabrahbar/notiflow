@@ -13,6 +13,7 @@ class ManagedApp {
   final DateTime updatedAt;
   final bool isDormantVault;
   final bool isHistoryOnly;
+  final int userId;
 
   const ManagedApp({
     required this.id,
@@ -25,7 +26,14 @@ class ManagedApp {
     required this.updatedAt,
     this.isDormantVault = false,
     this.isHistoryOnly = false,
+    this.userId = 0,
   });
+
+  /// Whether this app belongs to a secondary/cloned Android user profile.
+  bool get isDualCopy => userId != 0;
+
+  /// Unique key distinguishing primary-profile apps from dual-profile copies.
+  String get appKey => userId == 0 ? packageName : '$packageName#$userId';
 
   ManagedApp copyWith({
     String? id,
@@ -38,6 +46,7 @@ class ManagedApp {
     DateTime? updatedAt,
     bool? isDormantVault,
     bool? isHistoryOnly,
+    int? userId,
   }) {
     return ManagedApp(
       id: id ?? this.id,
@@ -50,6 +59,7 @@ class ManagedApp {
       updatedAt: updatedAt ?? this.updatedAt,
       isDormantVault: isDormantVault ?? this.isDormantVault,
       isHistoryOnly: isHistoryOnly ?? this.isHistoryOnly,
+      userId: userId ?? this.userId,
     );
   }
 
@@ -65,6 +75,7 @@ class ManagedApp {
       'updatedAt': updatedAt.toIso8601String(),
       'isDormantVault': isDormantVault,
       'isHistoryOnly': isHistoryOnly,
+      if (userId != 0) 'userId': userId,
     };
   }
 
@@ -82,6 +93,7 @@ class ManagedApp {
       updatedAt: DateTime.parse(json['updatedAt'] as String),
       isDormantVault: json['isDormantVault'] as bool? ?? false,
       isHistoryOnly: json['isHistoryOnly'] as bool? ?? false,
+      userId: (json['userId'] as num?)?.toInt() ?? 0,
     );
   }
 
@@ -94,10 +106,15 @@ class ManagedApp {
           packageName == other.packageName &&
           displayName == other.displayName &&
           enabled == other.enabled &&
-          isHistoryOnly == other.isHistoryOnly;
+          isHistoryOnly == other.isHistoryOnly &&
+          userId == other.userId;
 
   @override
   int get hashCode =>
-      id.hashCode ^ packageName.hashCode ^ displayName.hashCode ^
-      enabled.hashCode ^ isHistoryOnly.hashCode;
+      id.hashCode ^
+      packageName.hashCode ^
+      displayName.hashCode ^
+      enabled.hashCode ^
+      isHistoryOnly.hashCode ^
+      userId.hashCode;
 }

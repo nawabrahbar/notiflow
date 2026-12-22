@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import '../../data/repositories/schedule_repository.dart';
+import '../../domain/engine/overnight_schedule.dart';
 import '../../domain/models/temporary_override.dart';
 import '../../platform/platform_factory.dart';
 import '../theme/app_theme.dart';
@@ -18,8 +19,25 @@ import 'app_toast.dart';
 /// Used by both the phone and tablet dashboards.
 class QuickMuteAllCard extends StatefulWidget {
   final ScheduleRepository repository;
+  final VoidCallback? onOvernightLongPress;
+  final int overnightStartMinutes;
+  final int overnightEndMinutes;
+  final VoidCallback? onOvernightTap;
+  final DateTime? scheduledOvernightStart;
+  final DateTime? scheduledOvernightEnd;
+  final VoidCallback? onCancelScheduledOvernight;
 
-  const QuickMuteAllCard({super.key, required this.repository});
+  const QuickMuteAllCard({
+    super.key,
+    required this.repository,
+    this.onOvernightLongPress,
+    this.overnightStartMinutes = defaultOvernightStartMinutes,
+    this.overnightEndMinutes = defaultOvernightEndMinutes,
+    this.onOvernightTap,
+    this.scheduledOvernightStart,
+    this.scheduledOvernightEnd,
+    this.onCancelScheduledOvernight,
+  });
 
   static const String overrideKey = 'global_mute';
   static const List<Duration> presets = [
@@ -217,29 +235,247 @@ class _QuickMuteAllCardState extends State<QuickMuteAllCard> {
     );
   }
 
-  Widget _buildPresets(BuildContext context, bool isDark) {
-    final children = <Widget>[];
-    for (final d in QuickMuteAllCard.presets) {
-      if (children.isNotEmpty) children.add(const SizedBox(width: 8));
-      children.add(
-        Expanded(
-          child: _pill(
-            context: context,
-            isDark: isDark,
-            key: Key('quick_mute_all_${d.inMinutes}'),
-            icon: Icons.notifications_paused_outlined,
-            label: _presetLabel(d),
-            onTap: () => _runAction(
-              () => widget.repository.setTemporaryMute(
-                appId: QuickMuteAllCard.overrideKey,
-                duration: d,
-              ),
-            ),
-          ),
+  String _overnightWindowLabel() {
+    final use24Hour = widget.repository.use24HourFormat;
+    final startStr = formatMinutesLabel(
+      widget.overnightStartMinutes,
+      use24Hour: use24Hour,
+    );
+    final endStr = formatMinutesLabel(
+      widget.overnightEndMinutes,
+      use24Hour: use24Hour,
+    );
+    return '$startStr – $endStr';
+  }
+
+  void _handleOvernightTap() {
+    if (_busy) return;
+    if (widget.onOvernightTap != null) {
+      unawaited(
+        HapticFeedback.selectionClick().catchError((Object error) {
+          debugPrint('Overnight Quick Mute haptic feedback failed: $error');
+        }),
+      );
+      widget.onOvernightTap!.call();
+      return;
+    }
+    final window = computeOvernightWindow(
+      now: DateTime.now(),
+      startMinutes: widget.overnightStartMinutes,
+      endMinutes: widget.overnightEndMinutes,
+    );
+    if (window.startsImmediately && window.duration > Duration.zero) {
+      _runAction(
+        () => widget.repository.setTemporaryMute(
+          appId: QuickMuteAllCard.overrideKey,
+          duration: window.duration,
         ),
       );
     }
-    return Row(key: const ValueKey('presets'), children: children);
+  }
+
+  void _handleOvernightLongPress() {
+    if (_busy) return;
+    unawaited(
+      HapticFeedback.mediumImpact().catchError((Object error) {
+        debugPrint('Overnight Quick Mute haptic feedback failed: $error');
+      }),
+    );
+    widget.onOvernightLongPress?.call();
+  }
+
+  Widget _buildPresets(BuildContext context, bool isDark) {
+    final scheduledStart = widget.scheduledOvernightStart;
+    final scheduledEnd = widget.scheduledOvernightEnd;
+    final hasScheduledOvernight =
+        scheduledStart != null && scheduledEnd != null;
+    final windowLabel = _overnightWindowLabel();
+    const overnightTooltip = 'Tap to mute overnight · Hold to customize times';
+
+    Widget buildDurationPill(Duration d) => _pill(
+      context: context,
+      isDark: isDark,
+      key: Key('quick_mute_all_${d.inMinutes}'),
+      icon: Icons.notifications_paused_outlined,
+      label: _presetLabel(d),
+      onTap: () => _runAction(
+        () => widget.repository.setTemporaryMute(
+          appId: QuickMuteAllCard.overrideKey,
+          duration: d,
+        ),
+      ),
+    );
+
+    Widget buildOvernightPill({required bool showWindowInline}) => _pill(
+      context: context,
+      isDark: isDark,
+      key: const Key('quick-mute-overnight'),
+      icon: Icons.nights_stay_outlined,
+      label: showWindowInline ? 'Overnight · $windowLabel' : 'Overnight',
+      tooltip: overnightTooltip,
+      semanticLabel:
+          'Overnight, $windowLabel. Tap to mute overnight, hold to customize times',
+      highlighted: hasScheduledOvernight,
+      onTap: _handleOvernightTap,
+      onLongPress: _handleOvernightLongPress,
+    );
+
+    return Column(
+      key: const ValueKey('presets'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final textScale = MediaQuery.textScalerOf(context).scale(1);
+            final singleRow = constraints.maxWidth >= 380 && textScale <= 1.1;
+
+            if (singleRow) {
+              return Row(
+                children: [
+                  for (var i = 0; i < QuickMuteAllCard.presets.length; i++) ...[
+                    if (i > 0) const SizedBox(width: 8),
+                    Expanded(
+                      flex: 2,
+                      child: buildDurationPill(QuickMuteAllCard.presets[i]),
+                    ),
+                  ],
+                  const SizedBox(width: 8),
+                  Expanded(
+                    flex: 3,
+                    child: buildOvernightPill(showWindowInline: false),
+                  ),
+                ],
+              );
+            }
+
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Row(
+                  children: [
+                    for (var i = 0; i < QuickMuteAllCard.presets.length; i++) ...[
+                      if (i > 0) const SizedBox(width: 8),
+                      Expanded(
+                        child: buildDurationPill(QuickMuteAllCard.presets[i]),
+                      ),
+                    ],
+                  ],
+                ),
+                const SizedBox(height: 8),
+                buildOvernightPill(showWindowInline: true),
+              ],
+            );
+          },
+        ),
+        if (hasScheduledOvernight) ...[
+          const SizedBox(height: 10),
+          _buildScheduledOvernightBanner(
+            context,
+            isDark,
+            scheduledStart,
+            scheduledEnd,
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildScheduledOvernightBanner(
+    BuildContext context,
+    bool isDark,
+    DateTime start,
+    DateTime end,
+  ) {
+    final colors = Theme.of(context).colorScheme;
+    final use24Hour = widget.repository.use24HourFormat;
+    final startLabel = formatMinutesLabel(
+      start.hour * 60 + start.minute,
+      use24Hour: use24Hour,
+    );
+    final endLabel = formatMinutesLabel(
+      end.hour * 60 + end.minute,
+      use24Hour: use24Hour,
+    );
+    final summaryText = 'Overnight mute scheduled · $startLabel – $endLabel';
+
+    return Container(
+      key: const Key('quick_mute_overnight_scheduled_banner'),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: colors.secondaryContainer,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: colors.outlineVariant.withValues(alpha: isDark ? 0.35 : 0.45),
+        ),
+      ),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final textScale = MediaQuery.textScalerOf(context).scale(1);
+          final stackCancel = constraints.maxWidth < 260 || textScale > 1.35;
+
+          final infoRow = Row(
+            children: [
+              Icon(
+                Icons.nights_stay_rounded,
+                size: 18,
+                color: colors.primary,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  summaryText,
+                  style: GoogleFonts.plusJakartaSans(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                    color: colors.onSecondaryContainer,
+                  ),
+                ),
+              ),
+            ],
+          );
+
+          final cancelButton = TextButton(
+            key: const Key('quick-mute-overnight-cancel'),
+            onPressed: _busy ? null : widget.onCancelScheduledOvernight,
+            style: TextButton.styleFrom(
+              foregroundColor: colors.primary,
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              minimumSize: const Size(0, 36),
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            ),
+            child: Text(
+              'Cancel',
+              style: GoogleFonts.plusJakartaSans(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          );
+
+          if (stackCancel) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                infoRow,
+                const SizedBox(height: 6),
+                Align(alignment: Alignment.centerRight, child: cancelButton),
+              ],
+            );
+          }
+
+          return Row(
+            children: [
+              Expanded(child: infoRow),
+              const SizedBox(width: 8),
+              cancelButton,
+            ],
+          );
+        },
+      ),
+    );
   }
 
   Widget _buildActive(
@@ -485,13 +721,52 @@ class _QuickMuteAllCardState extends State<QuickMuteAllCard> {
     required IconData icon,
     required String label,
     required VoidCallback onTap,
+    VoidCallback? onLongPress,
+    String? tooltip,
+    String? semanticLabel,
+    bool highlighted = false,
   }) {
     final colors = Theme.of(context).colorScheme;
-    final bg = isDark
-        ? AppTheme.darkSurfaceContainer
-        : AppTheme.lightSurfaceContainer;
-    final fg = colors.onSurfaceVariant;
-    return Material(
+    final bg = highlighted
+        ? colors.secondaryContainer
+        : (isDark
+            ? AppTheme.darkSurfaceContainer
+            : AppTheme.lightSurfaceContainer);
+    final fg = highlighted
+        ? colors.onSecondaryContainer
+        : colors.onSurfaceVariant;
+    final borderColor = highlighted
+        ? colors.primary.withValues(alpha: isDark ? 0.5 : 0.4)
+        : colors.outlineVariant.withValues(alpha: isDark ? 0.35 : 0.3);
+
+    Widget pillContent = Row(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        Icon(icon, size: 16, color: fg),
+        const SizedBox(width: 4),
+        Flexible(
+          child: Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: GoogleFonts.plusJakartaSans(
+              fontSize: 12.5,
+              fontWeight: FontWeight.w600,
+              color: fg,
+            ),
+          ),
+        ),
+      ],
+    );
+
+    if (semanticLabel != null) {
+      pillContent = Semantics(
+        label: semanticLabel,
+        child: ExcludeSemantics(child: pillContent),
+      );
+    }
+
+    Widget pill = Material(
       key: key,
       color: bg,
       elevation: 1,
@@ -499,34 +774,29 @@ class _QuickMuteAllCardState extends State<QuickMuteAllCard> {
       borderRadius: BorderRadius.circular(8),
       child: InkWell(
         onTap: _busy ? null : onTap,
+        onLongPress: _busy ? null : onLongPress,
         borderRadius: BorderRadius.circular(8),
         child: Container(
-          padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 4),
+          padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 6),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(8),
-            border: Border.all(
-              color: colors.outlineVariant.withValues(
-                alpha: isDark ? 0.35 : 0.3,
-              ),
-            ),
+            border: Border.all(color: borderColor),
           ),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(icon, size: 16, color: fg),
-              const SizedBox(width: 4),
-              Text(
-                label,
-                style: GoogleFonts.plusJakartaSans(
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w600,
-                  color: fg,
-                ),
-              ),
-            ],
-          ),
+          child: pillContent,
         ),
       ),
     );
+
+    if (tooltip != null) {
+      pill = Tooltip(
+        message: tooltip,
+        triggerMode: onLongPress != null
+            ? TooltipTriggerMode.manual
+            : TooltipTriggerMode.longPress,
+        child: pill,
+      );
+    }
+
+    return pill;
   }
 }

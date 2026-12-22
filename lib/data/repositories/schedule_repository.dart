@@ -8,9 +8,11 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../domain/engine/schedule_evaluator.dart';
 import '../../domain/engine/app_category.dart';
 import '../../domain/engine/backup_rule_planner.dart';
+import '../../domain/engine/overnight_schedule.dart';
 import '../services/backup_codec.dart';
 import '../services/backup_inspection.dart';
 import '../../domain/models/bulk_apply.dart';
+import '../../domain/models/dual_app_detection.dart';
 import '../../domain/models/import_report.dart';
 import '../../domain/models/managed_app.dart';
 import '../../domain/models/schedule_decision.dart';
@@ -60,6 +62,8 @@ class ScheduleRepository extends ChangeNotifier {
   bool _vipEmergencyBypass = true;
   String _defaultScheduleMode = 'allow';
   bool _use24HourFormat = false;
+  int _overnightStartMinutes = defaultOvernightStartMinutes;
+  int _overnightEndMinutes = defaultOvernightEndMinutes;
   bool _isInitialized = false;
   int _globalRequest = 0;
   int _globalMutations = 0;
@@ -82,6 +86,21 @@ class ScheduleRepository extends ChangeNotifier {
     return effective != null &&
             effective.mode == OverrideMode.block &&
             effective.isActive
+        ? effective
+        : null;
+  }
+
+  TemporaryOverride? get scheduledGlobalMute {
+    final effective =
+        _overrides['global_mute'] ??
+        _overrides['global_allow'] ??
+        _overrides['global'];
+    if (effective == null || effective.mode != OverrideMode.block) {
+      return null;
+    }
+    final now = DateTime.now();
+    return effective.startDateTime.isAfter(now) &&
+            effective.endDateTime.isAfter(effective.startDateTime)
         ? effective
         : null;
   }
@@ -173,6 +192,8 @@ class ScheduleRepository extends ChangeNotifier {
   bool get vipEmergencyBypass => _vipEmergencyBypass;
   String get defaultScheduleMode => _defaultScheduleMode;
   bool get use24HourFormat => _use24HourFormat;
+  int get overnightStartMinutes => _overnightStartMinutes;
+  int get overnightEndMinutes => _overnightEndMinutes;
   List<ManagedApp> get managedApps => List.unmodifiable(
     _managedApps.where((a) => !a.isDormantVault && !a.isHistoryOnly),
   );
@@ -320,6 +341,22 @@ class ScheduleRepository extends ChangeNotifier {
     _defaultScheduleMode = prefs.getString(_keyDefaultScheduleMode) ?? 'allow';
     _use24HourFormat =
         prefs.getBool(_keyUse24HourFormat) ?? _defaultUse24HourFormat();
+    final savedOvernightStart =
+        prefs.getInt(prefOvernightStartMinutesKey) ??
+        defaultOvernightStartMinutes;
+    final savedOvernightEnd =
+        prefs.getInt(prefOvernightEndMinutesKey) ?? defaultOvernightEndMinutes;
+    if (savedOvernightStart >= 0 &&
+        savedOvernightStart < 24 * 60 &&
+        savedOvernightEnd >= 0 &&
+        savedOvernightEnd < 24 * 60 &&
+        isValidOvernightGap(savedOvernightStart, savedOvernightEnd)) {
+      _overnightStartMinutes = savedOvernightStart;
+      _overnightEndMinutes = savedOvernightEnd;
+    } else {
+      _overnightStartMinutes = defaultOvernightStartMinutes;
+      _overnightEndMinutes = defaultOvernightEndMinutes;
+    }
 
     _quickMutePlatform?.addGlobalOverridesListener(_onGlobalOverridesUpdated);
     await refreshGlobalOverrides();
@@ -348,6 +385,25 @@ class ScheduleRepository extends ChangeNotifier {
     _use24HourFormat = value;
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(_keyUse24HourFormat, value);
+    notifyListeners();
+  }
+
+  /// Updates customized Overnight Quick Mute start and end times (in minutes from midnight).
+  Future<void> setOvernightTimes(int startMinutes, int endMinutes) async {
+    if (startMinutes < 0 ||
+        startMinutes >= 24 * 60 ||
+        endMinutes < 0 ||
+        endMinutes >= 24 * 60 ||
+        !isValidOvernightGap(startMinutes, endMinutes)) {
+      throw ArgumentError(
+        'Overnight start and end times must be valid minutes at least $minOvernightGapMinutes minutes apart.',
+      );
+    }
+    _overnightStartMinutes = startMinutes;
+    _overnightEndMinutes = endMinutes;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt(prefOvernightStartMinutesKey, startMinutes);
+    await prefs.setInt(prefOvernightEndMinutesKey, endMinutes);
     notifyListeners();
   }
 
@@ -400,6 +456,8 @@ class ScheduleRepository extends ChangeNotifier {
     _vipEmergencyBypass = true;
     _defaultScheduleMode = 'allow';
     _use24HourFormat = _defaultUse24HourFormat();
+    _overnightStartMinutes = defaultOvernightStartMinutes;
+    _overnightEndMinutes = defaultOvernightEndMinutes;
     _appCategories.clear();
     notifyListeners();
 
@@ -947,6 +1005,125 @@ class ScheduleRepository extends ChangeNotifier {
     await setOverride(override);
   }
 
+  /// Reloads customized Overnight Quick Mute times from SharedPreferences.
+  Future<void> refreshOvernightTimes() async {
+    final prefs = await SharedPreferences.getInstance();
+    final start =
+        prefs.getInt(prefOvernightStartMinutesKey) ??
+        defaultOvernightStartMinutes;
+    final end =
+        prefs.getInt(prefOvernightEndMinutesKey) ?? defaultOvernightEndMinutes;
+    final valid =
+        start >= 0 &&
+        start < 24 * 60 &&
+        end >= 0 &&
+        end < 24 * 60 &&
+        isValidOvernightGap(start, end);
+    final nextStart = valid ? start : defaultOvernightStartMinutes;
+    final nextEnd = valid ? end : defaultOvernightEndMinutes;
+    if (nextStart != _overnightStartMinutes ||
+        nextEnd != _overnightEndMinutes) {
+      _overnightStartMinutes = nextStart;
+      _overnightEndMinutes = nextEnd;
+      notifyListeners();
+    }
+  }
+
+  /// Starts an overnight mute immediately if [now] is inside the configured
+  /// overnight window, or schedules it for the next upcoming window start.
+  Future<void> startOvernightMute({DateTime? now}) async {
+    await refreshOvernightTimes();
+    final current = now ?? DateTime.now();
+    final window = computeOvernightWindow(
+      now: current,
+      startMinutes: _overnightStartMinutes,
+      endMinutes: _overnightEndMinutes,
+    );
+    if (window.startsImmediately) {
+      await setTemporaryMute(
+        appId: 'global_mute',
+        duration: window.duration,
+      );
+      return;
+    }
+    final override = TemporaryOverride(
+      id: 'override_overnight_${current.millisecondsSinceEpoch}',
+      appId: 'global_mute',
+      mode: OverrideMode.block,
+      startDateTime: window.start,
+      endDateTime: window.end,
+      createdAt: current,
+    );
+    if (_quickMutePlatform != null) {
+      await _changeNativeGlobal(action: 'replace', replacement: override);
+      await _persist();
+      return;
+    }
+    for (final key in _globalOverrideKeys) {
+      _overrides.remove(key);
+    }
+    _overrides['global_mute'] = override;
+    await _persist();
+  }
+
+  /// Cancels any scheduled (or active) global overnight mute override.
+  Future<void> cancelScheduledOvernightMute() => clearOverride('global_mute');
+
+  /// Adds a detected cloned [dualApp] to managed apps and copies every rule
+  /// from [originalApp] (or mirrors its History-only mode) in a single persist + sync.
+  Future<ManagedApp> applyRulesToDualApp({
+    required DetectedDualApp dualApp,
+    required ManagedApp originalApp,
+  }) async {
+    final now = DateTime.now();
+    final existingIndex = _managedApps.indexWhere(
+      (a) => a.appKey == dualApp.appKey,
+    );
+    final appId = existingIndex >= 0
+        ? _managedApps[existingIndex].id
+        : 'app_${dualApp.packageName}_u${dualApp.userId}_${now.millisecondsSinceEpoch}';
+    final createdApp = ManagedApp(
+      id: appId,
+      packageName: dualApp.packageName,
+      displayName: dualApp.displayName,
+      iconBytes: originalApp.iconBytes,
+      enabled: originalApp.enabled,
+      category: originalApp.category,
+      createdAt: existingIndex >= 0
+          ? _managedApps[existingIndex].createdAt
+          : now,
+      updatedAt: now,
+      isDormantVault: false,
+      isHistoryOnly: originalApp.isHistoryOnly,
+      userId: dualApp.userId,
+    );
+
+    if (existingIndex >= 0) {
+      _managedApps[existingIndex] = createdApp;
+    } else {
+      _managedApps.add(createdApp);
+    }
+
+    final sourceRules = getRulesForApp(originalApp.id);
+    if (sourceRules.isNotEmpty) {
+      _schedules.removeWhere((r) => r.appId == appId);
+      var index = 0;
+      for (final rule in sourceRules) {
+        _schedules.add(
+          rule.copyWith(
+            id: 'rule_${appId}_${now.millisecondsSinceEpoch}_${index++}',
+            appId: appId,
+            createdAt: now,
+            updatedAt: now,
+          ),
+        );
+      }
+    }
+
+    await _persist();
+    return createdApp;
+  }
+
   /// Pushes the end of the active override for [appId] out by [extra].
   /// Starts a fresh mute if nothing is active.
   Future<void> extendTemporaryMute({
@@ -1144,6 +1321,8 @@ class ScheduleRepository extends ChangeNotifier {
       'vipEmergencyBypass': _vipEmergencyBypass,
       'defaultScheduleMode': _defaultScheduleMode,
       'use24HourFormat': _use24HourFormat,
+      'overnightStartMinutes': _overnightStartMinutes,
+      'overnightEndMinutes': _overnightEndMinutes,
     };
     return const JsonEncoder.withIndent('  ').convert(payload);
   }
@@ -1176,6 +1355,8 @@ class ScheduleRepository extends ChangeNotifier {
         'vipEmergencyBypass': _vipEmergencyBypass,
         'defaultScheduleMode': _defaultScheduleMode,
         'use24HourFormat': _use24HourFormat,
+        'overnightStartMinutes': _overnightStartMinutes,
+        'overnightEndMinutes': _overnightEndMinutes,
       };
     }
     if (selection.activityCategories.isNotEmpty &&
@@ -1304,6 +1485,8 @@ class ScheduleRepository extends ChangeNotifier {
     final oldVipEmergencyBypass = _vipEmergencyBypass;
     final oldDefaultScheduleMode = _defaultScheduleMode;
     final oldUse24HourFormat = _use24HourFormat;
+    final oldOvernightStartMinutes = _overnightStartMinutes;
+    final oldOvernightEndMinutes = _overnightEndMinutes;
     _managedApps = [...plan.apps];
     _schedules = [...plan.rules];
     _ruleTemplates = [...plan.templates];
@@ -1327,6 +1510,22 @@ class ScheduleRepository extends ChangeNotifier {
           settings['use24HourFormat'] as bool? ??
           payload['use24HourFormat'] as bool? ??
           _use24HourFormat;
+      final rawStart =
+          settings['overnightStartMinutes'] ?? payload['overnightStartMinutes'];
+      final rawEnd =
+          settings['overnightEndMinutes'] ?? payload['overnightEndMinutes'];
+      if (rawStart is num && rawEnd is num) {
+        final s = rawStart.toInt();
+        final e = rawEnd.toInt();
+        if (s >= 0 &&
+            s < 24 * 60 &&
+            e >= 0 &&
+            e < 24 * 60 &&
+            isValidOvernightGap(s, e)) {
+          _overnightStartMinutes = s;
+          _overnightEndMinutes = e;
+        }
+      }
     } else if (selection.importSettings) {
       _unmanagedAppsUntouched =
           payload['unmanagedAppsUntouched'] as bool? ?? _unmanagedAppsUntouched;
@@ -1339,6 +1538,20 @@ class ScheduleRepository extends ChangeNotifier {
       }
       _use24HourFormat =
           payload['use24HourFormat'] as bool? ?? _use24HourFormat;
+      final rawStart = payload['overnightStartMinutes'];
+      final rawEnd = payload['overnightEndMinutes'];
+      if (rawStart is num && rawEnd is num) {
+        final s = rawStart.toInt();
+        final e = rawEnd.toInt();
+        if (s >= 0 &&
+            s < 24 * 60 &&
+            e >= 0 &&
+            e < 24 * 60 &&
+            isValidOvernightGap(s, e)) {
+          _overnightStartMinutes = s;
+          _overnightEndMinutes = e;
+        }
+      }
     }
     for (final rule in _schedules) {
       _promoteHistoryApp(rule.appId);
@@ -1350,6 +1563,8 @@ class ScheduleRepository extends ChangeNotifier {
     await prefs.setBool(_keyVipBypass, _vipEmergencyBypass);
     await prefs.setString(_keyDefaultScheduleMode, _defaultScheduleMode);
     await prefs.setBool(_keyUse24HourFormat, _use24HourFormat);
+    await prefs.setInt(prefOvernightStartMinutesKey, _overnightStartMinutes);
+    await prefs.setInt(prefOvernightEndMinutesKey, _overnightEndMinutes);
     await _syncToNative();
     Map<String, dynamic> optionalResult = const {};
     if (activityPackages.isNotEmpty || insightsPackages.isNotEmpty) {
@@ -1374,6 +1589,8 @@ class ScheduleRepository extends ChangeNotifier {
         _vipEmergencyBypass = oldVipEmergencyBypass;
         _defaultScheduleMode = oldDefaultScheduleMode;
         _use24HourFormat = oldUse24HourFormat;
+        _overnightStartMinutes = oldOvernightStartMinutes;
+        _overnightEndMinutes = oldOvernightEndMinutes;
         try {
           await _persist();
           await prefs.setBool(
@@ -1386,6 +1603,14 @@ class ScheduleRepository extends ChangeNotifier {
             oldDefaultScheduleMode,
           );
           await prefs.setBool(_keyUse24HourFormat, oldUse24HourFormat);
+          await prefs.setInt(
+            prefOvernightStartMinutesKey,
+            oldOvernightStartMinutes,
+          );
+          await prefs.setInt(
+            prefOvernightEndMinutesKey,
+            oldOvernightEndMinutes,
+          );
         } catch (rollbackError) {
           throw StateError(
             'Restore failed ($error), and configuration rollback failed ($rollbackError).',
@@ -1702,6 +1927,23 @@ class ScheduleRepository extends ChangeNotifier {
       }
       if (decoded.containsKey('use24HourFormat')) {
         _use24HourFormat = decoded['use24HourFormat'] as bool? ?? false;
+      }
+      final rawOvernightStart = decoded['overnightStartMinutes'];
+      final rawOvernightEnd = decoded['overnightEndMinutes'];
+      if (rawOvernightStart is num && rawOvernightEnd is num) {
+        final s = rawOvernightStart.toInt();
+        final e = rawOvernightEnd.toInt();
+        if (s >= 0 &&
+            s < 24 * 60 &&
+            e >= 0 &&
+            e < 24 * 60 &&
+            isValidOvernightGap(s, e)) {
+          _overnightStartMinutes = s;
+          _overnightEndMinutes = e;
+          final prefs = await SharedPreferences.getInstance();
+          await prefs.setInt(prefOvernightStartMinutesKey, s);
+          await prefs.setInt(prefOvernightEndMinutesKey, e);
+        }
       }
 
       await _persist();

@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter/services.dart';
 
 import '../domain/models/digest_window.dart';
+import '../domain/models/dual_app_detection.dart';
 import '../domain/models/insights.dart';
 import '../domain/models/managed_app.dart';
 import '../domain/models/schedule_rule.dart';
@@ -540,6 +541,37 @@ class AndroidNotificationPlatform
       return launched ?? false;
     } on Exception {
       return false;
+    }
+  }
+
+  /// Fetches detected cloned / dual-profile apps from the native Android layer.
+  static Future<List<DetectedDualApp>> getDetectedDualApps() async {
+    try {
+      final String? raw = await _channel.invokeMethod<String>(
+        'getDetectedDualApps',
+      );
+      if (raw == null || raw.isEmpty) return [];
+      final List<dynamic> decoded = jsonDecode(raw) as List<dynamic>;
+      return decoded
+          .map(
+            (e) =>
+                DetectedDualApp.fromJson(Map<String, dynamic>.from(e as Map)),
+          )
+          .toList();
+    } on Exception {
+      return [];
+    }
+  }
+
+  /// Marks a detected dual-app prompt as dismissed so it won't re-prompt.
+  static Future<void> dismissDualAppPrompt(String appKey) async {
+    if (appKey.isEmpty) return;
+    try {
+      await _channel.invokeMethod<void>('dismissDualAppPrompt', {
+        'appKey': appKey,
+      });
+    } on Exception {
+      // No-op when running in tests or non-Android platform
     }
   }
 

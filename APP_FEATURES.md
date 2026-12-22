@@ -278,11 +278,11 @@ flowchart TD
     - **Allowed Notifications Card**: Counter with `Icons.notifications_active_rounded`.
   * **Quick Mute · All apps** (`QuickMuteAllCard`, `lib/presentation/widgets/quick_mute_card.dart`, phone and tablet). Replaced the old Quick Session Overrides (phone) and Overrides / Mute All (tablet) sections.
     - Header "QUICK MUTE · ALL APPS"; the subtitle explains that call ringing is not controlled.
-    - Idle: three presets `15m` / `30m` / `1h`. They set the shared `global_mute` override, which silences every app (Rules apps and apps you haven't added). Only paused apps still ring through.
+    - Idle: four Dashboard presets `15m` / `30m` / `1h` / **Overnight** (the compact 3×1 home-screen widget stays `15m` / `30m`). They set the shared `global_mute` override, which silences every app (Rules apps and apps you haven't added). Only paused apps still ring through. Tapping **Overnight** inside the configured window (default `9:00 PM`–`6:00 AM`) mutes immediately until end time; tapping during the day schedules it for tonight with a **Cancel** banner. Long-pressing **Overnight** jumps directly to **Settings → Notifications & Behavior → Overnight Quick Mute**.
     - Active: the presets become a status card *"All apps muted · N min left · until HH:MM"* (refreshed every 15 s) with **+15m** (extends the end time, `ScheduleRepository.extendTemporaryMute`) and **End now** (clears it).
     - Recognized call notifications are left untouched. Call ringing and repeat callers are not controlled; not all calling apps provide recognizable metadata.
   * **Active Monitoring Cards (Managed Apps List)**:
-    - Lists all apps currently monitored.
+    - Lists all apps currently monitored, including separately configured Dual/Cloned apps (`(packageName, userId)` keying). When a detected clone's original app is managed, a startup bottom sheet offers **Apply same rules** or **Not now** while keeping unconfigured clones unmanaged by default.
     - App icon, display name, and current status chip (`SCHEDULED`, `MUTED`, or `ALWAYS ALLOWED`).
     - **Master Switch**: Custom toggle switch to pause/resume monitoring per app.
     - Tap card to open `AppDetailsScreen`.
@@ -331,7 +331,7 @@ flowchart TD
     - `15m Mute`, `30m Mute`, `1h Mute`, `Today 24h` buttons with instant override clearing.
   * **Assigned Schedule Rules List**:
     - Visual cards for all rules configured for this app.
-    - Shows rule mode (`BLOCK MODE` in amber or `ALLOW MODE` in green), formatted 12h time range (`09:00 AM — 05:00 PM`), and overnight badges.
+    - Shows rule mode (`BLOCK MODE` in amber or `ALLOW MODE` in green, plus **Permanent** all-day blocking), formatted 12h/24h time range, and overnight badges. Shows an informational note when active rules cover 24/7.
     - Quick toggle switch to activate or deactivate individual rules.
     - Delete button to remove rules.
   * **Add Rule FAB (`+ Add Schedule`)**: Navigates to `ScheduleEditorScreen`.
@@ -346,7 +346,7 @@ flowchart TD
 * **Visual & Functional Elements**:
   * **Rule Name Input**: Text field to assign custom labels (e.g., *"Focus Hours"*, *"Sleep Shield"*).
   * **Interception Behavior (Mode Toggle)**:
-    - **BLOCK Mode (Silence alerts)**: Notifications arriving in this interval are silenced.
+    - **BLOCK Mode (Silence alerts)**: Notifications arriving in this interval are silenced. Includes an **All day, every day (Permanent)** toggle (`allDayBlock`) that hides time/day pickers and cancels notifications immediately without endless Digest windows.
     - **ALLOW Mode (Pass through)**: Notifications arriving in this interval pass through; silenced outside.
   * **Time Range Selector**:
     - Interactive Start Time and End Time pickers supporting 12h AM/PM and 24h formats.
@@ -374,7 +374,7 @@ flowchart TD
     - App icon, notification title, timestamp, and action badge (`SILENCED` in amber/coral, `ALLOWED` in green).
     - History-only events show a single **History** status pill in the same position as **Silenced** / **Allowed**, replacing rather than adding to that delivery-status pill. Quick Mute can still silence these events; All / History / Silenced share the same stored notification, not copies. Stopping recording or adding rules does not relabel old events.
     - Triage reasoning tag: e.g. *"Blocked by 'Work Focus' rule"*, *"Allowed: Outside schedule"*, *"Muted by quick override"*.
-    - **Conversation grouping**: back-to-back messages from the same app and person/chat with the same status and capture source, each within 30 minutes of the previous one, share one card showing *"time · N messages"* and the latest message. The arrow next to the sender expands the card in place to show every message; tapping the card opens the details sheet. Filter chips count messages; *"N Events"* counts cards.
+    - **Conversation grouping**: back-to-back messages from the same app and person/chat with the same status and capture source, each within 30 minutes of the previous one, share one card showing *"time · N messages"* and the latest message. The arrow next to the sender expands the card in place to show every message; tapping the card opens the details sheet, and tapping to open launches the exact original notification from the in-memory `PendingIntentCache` when available in the current session (falling back to the app's home screen).
     - Group-summary copies of a message and the user's own replies are not logged.
     - The log shows immediately; app names and icons come from the shared installed-apps list, and only icons of apps in the log are fetched.
     - Entries from apps that are no longer installed are greyed out and labelled *"Uninstalled"*.
@@ -395,6 +395,7 @@ flowchart TD
   2. **Notifications & Behavior** (shows a live summary subtitle and an error-colored attention dot when either summary notification toggle is active without `POST_NOTIFICATIONS` permission):
      - **Triage & Automation Preferences**: **Keep Unmanaged Apps Untouched** and **24-Hour Time Format** toggles.
      - **Catch-up Digest**: **Daily Catch-up Summary** toggle (shows `NEEDS PERMISSION` only when permission is missing), customizable **Morning** (default `7:00 AM`) and **Evening** (default `7:00 PM`) time pickers (`>= 1 hour` apart, formatted in 12h/24h), one reset control that restores both defaults, and **Allow Notiflow Notifications** when needed.
+     - **Overnight Quick Mute**: Customizable **Start** (default `9:00 PM`) and **End** (default `6:00 AM`) time pickers (`>= 1 hour` apart, formatted in 12h/24h) with one reset control restoring defaults; directly reachable by long-pressing **Overnight** on the Dashboard.
      - **Weekly Insights**: **Collect Insights** toggle and **Sunday Insights Summary** toggle (Sunday `9:00 AM` / `09:00` weekly recap; disabled when **Collect Insights** is off; shows `NEEDS PERMISSION` and **Allow Notiflow Notifications** only when permission is missing and Daily Catch-up Summary is off; no `ALLOWED` badge).
   3. **Backup & Data**:
      - **Rules Backup & Portability**: **Export Rules** / **Export Rules Backup** (opens selective export sheet before the system save picker), **Import Rules** / **Import Rules Backup** (opens system file picker and selective restore flow, then **Import complete** summary sheet), and **Dormant Vault** (`N APPS` / `N APP` pill opening the vaulted uninstalled-apps sheet).
