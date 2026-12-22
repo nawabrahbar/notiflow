@@ -203,16 +203,20 @@ class _ScheduleEditorScreenState extends State<ScheduleEditorScreen> {
     });
   }
 
+  String? _draftRuleId;
+
   Future<void> _handleSave() async {
     if (_isEditingTemplate) return _handleSaveTemplate();
     setState(() => _isSaving = true);
     final now = DateTime.now();
     final trimmedName = _nameController.text.trim();
+    final ruleId =
+        widget.existingRule?.id ??
+        (_draftRuleId ??=
+            'rule_${_effectiveApp.id}_${now.millisecondsSinceEpoch}');
 
     final rule = ScheduleRule(
-      id:
-          widget.existingRule?.id ??
-          'rule_${widget.existingRule?.appId ?? _effectiveApp.id}_${now.millisecondsSinceEpoch}',
+      id: ruleId,
       appId: widget.existingRule?.appId ?? _effectiveApp.id,
       name: trimmedName.isNotEmpty ? trimmedName : 'Focus Schedule',
       enabled: widget.existingRule?.enabled ?? true,
@@ -230,7 +234,20 @@ class _ScheduleEditorScreenState extends State<ScheduleEditorScreen> {
         rule,
         autoSaveTemplate: true,
         newApp: widget.newApp,
+        ensureApp: widget.newApp == null ? (widget.app ?? widget.targetApp) : null,
       );
+    } on NativeSyncException catch (error, stack) {
+      debugPrint('Schedule saved locally but native sync failed: $error\n$stack');
+      if (mounted) {
+        setState(() => _isSaving = false);
+        AppToast.show(
+          context,
+          message:
+              'Saved locally, but could not sync to the notification service. Tap Save to retry.',
+          type: AppToastType.warning,
+        );
+      }
+      return;
     } catch (error, stack) {
       debugPrint('Could not save schedule: $error\n$stack');
       if (mounted) {
@@ -246,7 +263,7 @@ class _ScheduleEditorScreenState extends State<ScheduleEditorScreen> {
     if (mounted) {
       setState(() => _isSaving = false);
       AppToast.show(context, message: 'Schedule rule saved successfully!');
-      Navigator.pop(context);
+      Navigator.pop(context, true);
     }
   }
 

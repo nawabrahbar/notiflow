@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:ui' show PlatformDispatcher;
 
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -22,6 +23,16 @@ import '../../platform/notification_platform_interface.dart';
 import '../../platform/platform_factory.dart';
 import '../../platform/quick_mute_platform.dart';
 
+/// Thrown when schedule changes were persisted locally in preferences,
+/// but syncing them to the native notification service failed.
+class NativeSyncException implements Exception {
+  final Object cause;
+  const NativeSyncException(this.cause);
+
+  @override
+  String toString() => 'NativeSyncException: $cause';
+}
+
 /// Central repository managing active applications, schedules, saved templates, and overrides.
 /// Extends [ChangeNotifier] for reactive Flutter UI state updates.
 class ScheduleRepository extends ChangeNotifier {
@@ -37,6 +48,7 @@ class ScheduleRepository extends ChangeNotifier {
 
   final NotificationPlatformInterface _platformService;
   final ScheduleEvaluator _evaluator;
+  final bool Function()? _system24HourFormatProvider;
 
   List<ManagedApp> _managedApps = [];
   List<ScheduleRule> _schedules = [];
@@ -140,8 +152,21 @@ class ScheduleRepository extends ChangeNotifier {
   ScheduleRepository({
     NotificationPlatformInterface? platformService,
     this._evaluator = const ScheduleEvaluator(),
+    bool Function()? system24HourFormatProvider,
   }) : _platformService =
-           platformService ?? PlatformFactory.createPlatformService();
+           platformService ?? PlatformFactory.createPlatformService(),
+       _system24HourFormatProvider = system24HourFormatProvider;
+
+  bool _defaultUse24HourFormat() {
+    if (_system24HourFormatProvider != null) {
+      return _system24HourFormatProvider();
+    }
+    try {
+      return PlatformDispatcher.instance.alwaysUse24HourFormat;
+    } catch (_) {
+      return false;
+    }
+  }
 
   bool get isInitialized => _isInitialized;
   bool get unmanagedAppsUntouched => _unmanagedAppsUntouched;
@@ -233,9 +258,14 @@ class ScheduleRepository extends ChangeNotifier {
       _schedules = decoded
           .map((e) => ScheduleRule.fromJson(e as Map<String, dynamic>))
           .toList();
-      if (decoded.any(
-        (entry) => entry is Map && entry.containsKey('silencePhone'),
-      )) {
+      final validAppIds = _managedApps.map((a) => a.id).toSet();
+      final beforeOrphanCleanup = _schedules.length;
+      _schedules.removeWhere((rule) => !validAppIds.contains(rule.appId));
+      final hadOrphans = _schedules.length != beforeOrphanCleanup;
+      if (hadOrphans ||
+          decoded.any(
+            (entry) => entry is Map && entry.containsKey('silencePhone'),
+          )) {
         if (!await prefs.setString(
           _keySchedules,
           jsonEncode(_schedules.map((rule) => rule.toJson()).toList()),
@@ -288,7 +318,8 @@ class ScheduleRepository extends ChangeNotifier {
     _unmanagedAppsUntouched = prefs.getBool(_keyUnmanagedUntouched) ?? true;
     _vipEmergencyBypass = prefs.getBool(_keyVipBypass) ?? true;
     _defaultScheduleMode = prefs.getString(_keyDefaultScheduleMode) ?? 'allow';
-    _use24HourFormat = prefs.getBool(_keyUse24HourFormat) ?? false;
+    _use24HourFormat =
+        prefs.getBool(_keyUse24HourFormat) ?? _defaultUse24HourFormat();
 
     _quickMutePlatform?.addGlobalOverridesListener(_onGlobalOverridesUpdated);
     await refreshGlobalOverrides();
@@ -368,7 +399,7 @@ class ScheduleRepository extends ChangeNotifier {
     _unmanagedAppsUntouched = true;
     _vipEmergencyBypass = true;
     _defaultScheduleMode = 'allow';
-    _use24HourFormat = false;
+    _use24HourFormat = _defaultUse24HourFormat();
     _appCategories.clear();
     notifyListeners();
 
@@ -519,14 +550,21 @@ class ScheduleRepository extends ChangeNotifier {
   }
 
   /// Adds or updates a schedule rule, and automatically evaluates caching it as a saved template.
+  ///
+  /// When [ensureApp] is provided and no managed app currently exists for
+  /// [rule.appId] (for example after deleting an app's last rule while still
+  /// on AppDetailsScreen), the app is atomically restored or remapped to an
+  /// existing entry for the same package so orphaned schedules cannot occur.
   Future<void> saveRule(
     ScheduleRule rule, {
     bool autoSaveTemplate = true,
     ManagedApp? newApp,
+    ManagedApp? ensureApp,
   }) async {
+    var effectiveRule = rule;
     if (newApp != null) {
       final existing = _managedAppForPackage(newApp.packageName);
-      if (newApp.id != rule.appId ||
+      if (newApp.id != effectiveRule.appId ||
           (existing != null && existing.id != newApp.id) ||
           _managedApps.any(
             (app) =>
@@ -535,17 +573,32 @@ class ScheduleRepository extends ChangeNotifier {
         throw StateError('The selected app configuration has changed.');
       }
       if (existing == null) _managedApps.add(newApp);
+    } else if (ensureApp != null &&
+        !_managedApps.any((app) => app.id == effectiveRule.appId)) {
+      final existingByPackage = _managedAppForPackage(ensureApp.packageName);
+      if (existingByPackage != null) {
+        effectiveRule = effectiveRule.copyWith(appId: existingByPackage.id);
+      } else {
+        _managedApps.add(
+          ensureApp.copyWith(
+            id: effectiveRule.appId,
+            isHistoryOnly: false,
+            isDormantVault: false,
+            updatedAt: DateTime.now(),
+          ),
+        );
+      }
     }
-    _promoteHistoryApp(rule.appId);
-    final index = _schedules.indexWhere((r) => r.id == rule.id);
+    _promoteHistoryApp(effectiveRule.appId);
+    final index = _schedules.indexWhere((r) => r.id == effectiveRule.id);
     if (index != -1) {
-      _schedules[index] = rule;
+      _schedules[index] = effectiveRule;
     } else {
-      _schedules.add(rule);
+      _schedules.add(effectiveRule);
     }
 
     if (autoSaveTemplate) {
-      _maybeCacheRuleAsTemplate(rule);
+      _maybeCacheRuleAsTemplate(effectiveRule);
     }
 
     await _persist();
@@ -1747,7 +1800,11 @@ class ScheduleRepository extends ChangeNotifier {
     await prefs.setString(_keyOverrides, overridesJson);
 
     notifyListeners();
-    await _syncToNative();
+    try {
+      await _syncToNative();
+    } catch (error) {
+      throw NativeSyncException(error);
+    }
   }
 
   Future<void> _syncToNative() async {

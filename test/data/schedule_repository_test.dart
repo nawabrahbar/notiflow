@@ -18,6 +18,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 class MockPlatformService implements NotificationPlatformInterface {
   bool syncCalled = false;
   bool failBackupRestore = false;
+  bool failSync = false;
   List<ManagedApp> lastSyncedApps = [];
   List<ScheduleRule> lastSyncedRules = [];
 
@@ -69,6 +70,7 @@ class MockPlatformService implements NotificationPlatformInterface {
     bool unmanagedAppsUntouched = true,
     bool vipEmergencyBypass = true,
   }) async {
+    if (failSync) throw StateError('native sync failed');
     syncCalled = true;
     lastSyncedApps = managedApps;
     lastSyncedRules = schedules;
@@ -1479,6 +1481,133 @@ void main() {
       );
       expect(repository.managedApps.single.id, 'app_slack');
       expect(repository.schedules, isEmpty);
+    });
+  });
+
+  group('Phase 1 regressions (NF-019, NF-020)', () {
+    test('delete last rule then save new rule with ensureApp restores app without orphans', () async {
+      SharedPreferences.setMockInitialValues({});
+      final platform = MockPlatformService();
+      final repo = ScheduleRepository(platformService: platform);
+      await repo.initialize();
+
+      final app = ManagedApp(
+        id: 'app_twitch',
+        packageName: 'tv.twitch.android.app',
+        displayName: 'Twitch',
+        createdAt: DateTime(2026),
+        updatedAt: DateTime(2026),
+      );
+      final firstRule = ScheduleRule(
+        id: 'rule_1',
+        appId: app.id,
+        name: 'Evening',
+        mode: ScheduleMode.blockDuring,
+        startTime: const TimeOfDayValue(hour: 18, minute: 0),
+        endTime: const TimeOfDayValue(hour: 23, minute: 0),
+        daysOfWeek: {1, 2, 3, 4, 5, 6, 7},
+        createdAt: DateTime(2026),
+        updatedAt: DateTime(2026),
+      );
+      await repo.saveRule(firstRule, newApp: app);
+      expect(repo.managedApps.map((a) => a.id), ['app_twitch']);
+
+      // Deleting last rule removes ManagedApp (NF-006).
+      await repo.deleteRule('rule_1');
+      expect(repo.managedApps, isEmpty);
+
+      // Adding a new rule from the still-open AppDetailsScreen restores the app.
+      final replacement = firstRule.copyWith(id: 'rule_2', name: 'All Night');
+      await repo.saveRule(replacement, ensureApp: app);
+
+      expect(repo.managedApps.map((a) => a.packageName), ['tv.twitch.android.app']);
+      expect(repo.schedules.map((r) => r.id), ['rule_2']);
+      expect(platform.lastSyncedApps.map((a) => a.packageName), ['tv.twitch.android.app']);
+      expect(platform.lastSyncedRules.map((r) => r.id), ['rule_2']);
+    });
+
+    test('initialize cleans up orphaned schedules with no matching ManagedApp', () async {
+      final orphan = ScheduleRule(
+        id: 'orphan_rule',
+        appId: 'missing_app_id',
+        name: 'Orphan',
+        mode: ScheduleMode.blockDuring,
+        startTime: const TimeOfDayValue(hour: 9, minute: 0),
+        endTime: const TimeOfDayValue(hour: 17, minute: 0),
+        daysOfWeek: {1, 2, 3, 4, 5},
+        createdAt: DateTime(2026),
+        updatedAt: DateTime(2026),
+      );
+      SharedPreferences.setMockInitialValues({
+        'pref_managed_apps': jsonEncode([]),
+        'pref_schedule_rules': jsonEncode([orphan.toJson()]),
+      });
+      final repo = ScheduleRepository(platformService: MockPlatformService());
+      await repo.initialize();
+
+      expect(repo.schedules, isEmpty);
+    });
+
+    test('saveRule throws NativeSyncException on sync failure and retry is idempotent', () async {
+      SharedPreferences.setMockInitialValues({});
+      final platform = MockPlatformService()..failSync = true;
+      final repo = ScheduleRepository(platformService: platform);
+      await repo.initialize();
+
+      final app = ManagedApp(
+        id: 'app_wa',
+        packageName: 'com.whatsapp',
+        displayName: 'WhatsApp',
+        createdAt: DateTime(2026),
+        updatedAt: DateTime(2026),
+      );
+      final rule = ScheduleRule(
+        id: 'stable_rule_id',
+        appId: app.id,
+        name: 'Work',
+        mode: ScheduleMode.blockDuring,
+        startTime: const TimeOfDayValue(hour: 9, minute: 0),
+        endTime: const TimeOfDayValue(hour: 17, minute: 0),
+        daysOfWeek: {1, 2, 3, 4, 5},
+        createdAt: DateTime(2026),
+        updatedAt: DateTime(2026),
+      );
+
+      await expectLater(
+        () => repo.saveRule(rule, newApp: app),
+        throwsA(isA<NativeSyncException>()),
+      );
+
+      // Retry with the same stable ID and newApp after sync recovers: no duplicate rule.
+      platform.failSync = false;
+      await repo.saveRule(rule, newApp: app);
+      expect(repo.schedules.length, 1);
+      expect(repo.schedules.single.id, 'stable_rule_id');
+    });
+
+    test('24-hour time format defaults to device locale and respects explicit override + Reset All', () async {
+      SharedPreferences.setMockInitialValues({});
+      final repo = ScheduleRepository(
+        platformService: MockPlatformService(),
+        system24HourFormatProvider: () => true,
+      );
+      await repo.initialize();
+      expect(repo.use24HourFormat, isTrue);
+
+      await repo.setUse24HourFormat(false);
+      expect(repo.use24HourFormat, isFalse);
+
+      // Persists explicit override across reload.
+      final reloaded = ScheduleRepository(
+        platformService: MockPlatformService(),
+        system24HourFormatProvider: () => true,
+      );
+      await reloaded.initialize();
+      expect(reloaded.use24HourFormat, isFalse);
+
+      // Reset All restores system locale default.
+      await reloaded.resetAllData();
+      expect(reloaded.use24HourFormat, isTrue);
     });
   });
 }

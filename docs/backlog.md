@@ -517,3 +517,117 @@ TalkBack and manual device interaction were not exercised in this pass.
   decide how editing and deletion should work before implementation. Assess
   persistence, Reset All, backup behavior, accessibility and category filters
   across Add Apps and Apply Rules.
+
+## Rules, editor and time format
+
+### NF-019: Fix app disappearing after deleting last rule and adding a new one
+
+- **Status:** Done
+- **Priority:** High
+- **Request:** Fix the bug where deleting an app's only rule and then adding a
+  new rule from App Details leaves the schedule orphaned and removes the app
+  from the Apps list; also make schedule saving idempotent on retry and
+  distinguish local-save vs native-sync failures.
+- **Confirmed behavior:** Preserve NF-006 behavior (deleting the last rule
+  removes `ManagedApp`), and make `ScheduleRepository.saveRule` atomically
+  upsert `ManagedApp` when saving a rule for an app not currently in
+  `_managedApps`. Clean up orphaned schedules on load. Use a stable rule ID per
+  editor session so retrying after a sync failure never creates duplicates.
+- **Implementation:** Implemented in `schedule_repository.dart` (`ensureApp`
+  upsert, orphan cleanup in `initialize()`, `NativeSyncException`) and
+  `schedule_editor_screen.dart` (stable `_draftRuleId`, distinct sync-retry
+  warning). Automated tests added in `schedule_repository_test.dart`; local
+  execution pending user run.
+
+### NF-020: Default 24-hour time format to device locale
+
+- **Status:** Done
+- **Priority:** High
+- **Request:** Default Notiflow's 24-hour time format to the device's system
+  24-hour preference when the user has not explicitly chosen a setting in
+  Settings → Notifications & Behavior.
+- **Confirmed behavior:** Preserve explicit user overrides stored in
+  `SharedPreferences`. On Reset All, clear the override so the app falls back
+  to the system 24-hour format again.
+- **Implementation:** Implemented in `schedule_repository.dart`
+  (`_defaultUse24HourFormat()` via `PlatformDispatcher.instance.alwaysUse24HourFormat`
+  with injectable provider for tests). Automated tests added; local execution
+  pending user run.
+
+### NF-021: Stay in App Details after adding an app's first rule
+
+- **Status:** Done
+- **Priority:** High
+- **Request:** When adding a new app from Add Apps and saving its first rule,
+  open that app's App Details screen instead of closing back to Add Apps, so
+  the user can immediately add a second rule or tap Done.
+- **Confirmed behavior:** Navigate to `AppDetailsScreen` for the newly saved
+  app; canceling the editor without saving still leaves the app untracked.
+- **Implementation:** `ScheduleEditorScreen._handleSave` pops with `true`, and
+  `AddAppsScreen._addApp` opens `AppDetailsScreen` for the saved app when
+  `saved == true`.
+
+### NF-022: Permanent / Always Block mode and 24/7 snooze-pile protection
+
+- **Status:** To do
+- **Priority:** High
+- **Request:** Support per-app Permanent / Always Block without requiring a
+  time range, handle `00:00–00:00` gracefully, and protect against unbounded
+  snooze piles on `held_notifications`.
+- **Confirmed behavior:** Add an **All day, every day (Permanent)** toggle in
+  the Schedule Rule Editor under Block mode (hiding time/day pickers) and
+  surface a one-tap hint/switch when `00:00–00:00` Everyday is chosen.
+  Permanently blocked notifications are cancelled immediately and recorded in
+  Activity (`All` & `Silenced`) and Insights, without creating endless Digest
+  windows. Add `held_notifications` caps (max 200 total / 50 per app) and a
+  clear UI note when an app's rules cover 24/7.
+
+## Notification interception and Activity actions
+
+### NF-023: Heads-up pop-up fast-path and exact-open PendingIntent cache
+
+- **Status:** To do
+- **Priority:** High
+- **Request:** Shrink the heads-up pop-up race window for blocked notifications
+  (e.g., Twitch) by deciding and hiding synchronously from memory before
+  running extras extraction, app-name lookup and SQLite writes; also allow
+  tapping an Activity/Digest entry to open the exact original notification in
+  the same session.
+- **Confirmed behavior:** Split `onNotificationPosted` into fast-path
+  decide-and-hide first, background worker recording second, and extend
+  `checkHeldAfterConnect` to adopt unknown snoozed keys after process death.
+  Maintain a bounded in-memory LRU `PendingIntent` cache (max 200) for
+  same-session exact open, falling back to `openApp(packageName)` after
+  restart; clear on Reset All / Clear Log / swipe-delete.
+
+## Quick Mute and Dual Apps
+
+### NF-024: Overnight Quick Mute with customizable Settings and long-press shortcut
+
+- **Status:** To do
+- **Priority:** Medium
+- **Request:** Add an **Overnight** preset to Dashboard Quick Mute (leaving the
+  3×1 home-screen widget unchanged at `15m`/`30m`), with customizable start/end
+  times (default `9:00 PM` – `6:00 AM`) under Settings → Notifications &
+  Behavior, and long-pressing the Overnight button jumping straight to that
+  setting.
+- **Confirmed behavior:** Tapping Overnight during the window (`9:00 PM – 5:59
+  AM`) mutes immediately until end time; tapping during the day schedules it
+  for tonight's window with a Cancel action on Dashboard. Times must be at
+  least 1 hour apart, respect 12h/24h format, reset to `9:00 PM`–`6:00 AM` on
+  Reset All, and export/import with Settings.
+
+### NF-025: Dual Apps separate settings and clone-detection sheet
+
+- **Status:** To do
+- **Priority:** Medium
+- **Request:** Support separate rules, Activity/Digest attribution and
+  History-only tracking for Dual/Cloned apps (e.g., Xiaomi 2× WhatsApp).
+- **Confirmed behavior:** Key rules by `(packageName, userId)` with `userId = 0`
+  default for backwards compatibility. Detect cloned apps via
+  `LauncherApps.getProfiles()` and non-zero `sbn.user`. Unconfigured cloned
+  apps remain unmanaged (allowed) by default. When a detected clone's original
+  app is managed in Notiflow, present a bottom sheet conforming to
+  `docs/bottom-sheet-protocol.md` and `docs/ui-design-protocol.md` showing the
+  original app's rules with **Apply same rules** and **Not now** actions.
+

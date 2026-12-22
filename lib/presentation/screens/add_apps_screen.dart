@@ -205,10 +205,11 @@ class _AddAppsScreenState extends State<AddAppsScreen> {
     } catch (error, stack) {
       debugPrint('App action failed for $packageName: $error\n$stack');
       if (!mounted) return;
+      final cause = error is NativeSyncException ? error.cause : error;
       AppToast.show(
         context,
-        message: error is PlatformException
-            ? error.message ?? 'Could not update this app. Please try again.'
+        message: cause is PlatformException
+            ? cause.message ?? 'Could not update this app. Please try again.'
             : 'Could not update this app. Please try again.',
         type: AppToastType.error,
       );
@@ -242,7 +243,7 @@ class _AddAppsScreenState extends State<AddAppsScreen> {
       createdAt: now,
       updatedAt: now,
     );
-    await Navigator.of(context).push(
+    final saved = await Navigator.of(context).push<bool>(
       MaterialPageRoute(
         builder: (_) => ScheduleEditorScreen(
           repository: widget.repository,
@@ -251,6 +252,21 @@ class _AddAppsScreenState extends State<AddAppsScreen> {
         ),
       ),
     );
+    if (saved == true && mounted) {
+      final savedApp = widget.repository.managedApps
+          .where((a) => a.packageName == app.packageName)
+          .firstOrNull;
+      if (savedApp != null) {
+        await Navigator.of(context).push(
+          MaterialPageRoute(
+            builder: (_) => AppDetailsScreen(
+              app: savedApp,
+              repository: widget.repository,
+            ),
+          ),
+        );
+      }
+    }
   }
 
   @override

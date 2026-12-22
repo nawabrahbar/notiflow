@@ -4338,6 +4338,9 @@ void main() {
     await flushFontsAndSettle(tester);
     expect(repository.managedApps.single.displayName, 'New App');
     expect(repository.schedules.single.appId, repository.managedApps.single.id);
+    expect(find.byType(AppDetailsScreen), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('app-details-done-fab')));
+    await flushFontsAndSettle(tester);
     await tester.tap(find.byKey(const ValueKey('add-app-com.history')));
     await flushFontsAndSettle(tester);
     expect(repository.historyApps.single.id, historyId);
@@ -4346,6 +4349,7 @@ void main() {
     expect(repository.historyApps, isEmpty);
     expect(repository.managedApps.where((a) => a.id == historyId), hasLength(1));
     expect(repository.schedules.where((rule) => rule.appId == historyId), hasLength(1));
+    expect(find.byType(AppDetailsScreen), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

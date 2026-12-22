@@ -71,6 +71,10 @@ App rating prompt preferences (`pref_rate_*`: `pref_rate_first_active_ms`,
 including the 7-day active-session tenure and prompt history—must be re-earned
 after a reset.
 
+The explicit 24-hour format override (`pref_use_24_hour_format`) is cleared by
+Reset All so 24-Hour Time Format reverts to the device's system 24-hour
+preference (`PlatformDispatcher.instance.alwaysUse24HourFormat`).
+
 ## Maintenance
 
 Whenever a feature adds or changes stored user data, settings, caches containing
