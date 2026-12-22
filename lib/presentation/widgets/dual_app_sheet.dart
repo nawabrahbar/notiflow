@@ -42,19 +42,25 @@ Future<bool?> showDualAppRulesSheet(
           ),
         ),
         child: SafeArea(
-          key: const ValueKey('dual-app-sheet'),
           top: false,
           child: Center(
             heightFactor: 1,
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(24, 8, 24, 24),
-              child: SizedBox(
-                width: double.infinity,
-                child: _DualAppRulesSheetContent(
-                  dualApp: dualApp,
-                  originalApp: originalApp,
-                  originalRules: originalRules,
-                  use24HourFormat: use24HourFormat,
+            child: ConstrainedBox(
+              key: const ValueKey('dual-app-sheet'),
+              constraints: BoxConstraints(
+                maxWidth: 640,
+                maxHeight: MediaQuery.sizeOf(sheetContext).height * 0.85,
+              ),
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(24, 8, 24, 24),
+                child: SizedBox(
+                  width: double.infinity,
+                  child: _DualAppRulesSheetContent(
+                    dualApp: dualApp,
+                    originalApp: originalApp,
+                    originalRules: originalRules,
+                    use24HourFormat: use24HourFormat,
+                  ),
                 ),
               ),
             ),

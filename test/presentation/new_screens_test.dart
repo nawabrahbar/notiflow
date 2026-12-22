@@ -11504,9 +11504,11 @@ void main() {
             findsNothing,
           );
 
-          await tester.tap(
-            find.byKey(const ValueKey('schedule-permanent-switch')),
+          final permSwitch = find.byKey(
+            const ValueKey('schedule-permanent-switch'),
           );
+          await tester.ensureVisible(permSwitch);
+          await tester.tap(permSwitch);
           await flushFontsAndSettle(tester);
 
           expect(find.text('TIME WINDOW · DAILY SCHEDULE'), findsNothing);
@@ -11521,6 +11523,8 @@ void main() {
           );
 
           await tester.tap(find.byKey(const ValueKey('schedule-save-fab')));
+          await tester.pump();
+          await tester.runAsync(() => GoogleFonts.pendingFonts());
           await pumpFor(tester, const Duration(milliseconds: 600));
 
           final savedRules = repository.getRulesForApp(app.id);
@@ -11566,9 +11570,8 @@ void main() {
             findsOneWidget,
           );
 
-          await tester.tap(
-            find.byKey(const ValueKey('schedule-permanent-switch')),
-          );
+          await tester.ensureVisible(permSwitch);
+          await tester.tap(permSwitch);
           await flushFontsAndSettle(tester);
 
           expect(find.text('TIME WINDOW · DAILY SCHEDULE'), findsOneWidget);
