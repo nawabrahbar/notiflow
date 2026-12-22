@@ -3769,6 +3769,23 @@ void main() {
       );
       await tester.tap(find.byKey(const ValueKey('whats-new-close')));
       await flushFontsAndSettle(tester);
+      version = '1.6.10';
+      buildNumber = '20';
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpWidget(shell());
+      await flushFontsAndSettle(tester);
+      expect(find.text('Version 1.6.10'), findsOneWidget);
+      expect(find.text('Permanent block mode'), findsOneWidget);
+      expect(find.text('Overnight Quick Mute'), findsOneWidget);
+      expect(find.text('Dual Apps & exact-open'), findsOneWidget);
+      expect(find.text('Previous highlights · 1.6.7'), findsOneWidget);
+      expect(prefs.getString(whatsNewSeenVersionKey), '1.6.10');
+      expect(
+        find.text('Release notes are not available for this version.'),
+        findsNothing,
+      );
+      await tester.tap(find.byKey(const ValueKey('whats-new-close')));
+      await flushFontsAndSettle(tester);
       version = '1.7.0';
       await tester.pumpWidget(const SizedBox());
       await tester.pumpWidget(shell());

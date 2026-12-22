@@ -86,6 +86,7 @@ class _WhatsNewSheetState extends State<_WhatsNewSheet> {
         : AppTheme.lightOnSurfaceVariant;
     final accent = dark ? AppTheme.darkPrimary : AppTheme.lightPrimary;
     final version = widget.version;
+    final current1610 = version == '1.6.10';
     final current169 = version == '1.6.9';
     final current168 = version == '1.6.8';
     final current167 = version == '1.6.7';
@@ -143,8 +144,32 @@ class _WhatsNewSheetState extends State<_WhatsNewSheet> {
                   ),
                 ),
                 const SizedBox(height: 16),
-                if (current169 || current168) ...[
-                  if (current169)
+                if (current1610 || current169 || current168) ...[
+                  if (current1610) ...[
+                    _item(
+                      context,
+                      Icons.all_inclusive_rounded,
+                      'Permanent block mode',
+                      'Mute an app all day, every day without setting time pickers. Permanently blocked notifications are cancelled immediately and saved in Activity.',
+                      action: 'Open Apps',
+                      destination: WhatsNewDestination.rules,
+                    ),
+                    _item(
+                      context,
+                      Icons.bedtime_outlined,
+                      'Overnight Quick Mute',
+                      'One tap on Dashboard mutes overnight (default 9 PM – 6 AM) or schedules tonight\'s window; hold the button to customize your hours.',
+                      action: 'Open Dashboard',
+                      destination: WhatsNewDestination.dashboard,
+                    ),
+                    _item(
+                      context,
+                      Icons.copy_all_rounded,
+                      'Dual Apps & exact-open',
+                      'Manage cloned apps separately with their own rules, and tap recent Activity or Digest entries to open the original notification directly.',
+                    ),
+                  ],
+                  if (current1610 || current169)
                     _item(
                       context,
                       Icons.privacy_tip_outlined,

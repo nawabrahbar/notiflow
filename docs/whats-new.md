@@ -2,7 +2,7 @@
 
 **Status:** Implemented.
 The app version is declared in `pubspec.yaml`; the current release is
-**1.6.9+19** (version name 1.6.9, build 19). App pages read installed Android
+**1.6.10+20** (version name 1.6.10, build 20). App pages read installed Android
 package metadata rather than maintaining their own version values.
 
 ## Goal
@@ -49,13 +49,16 @@ safe areas, larger text sizes and reduced motion.
 ## Release content and destinations
 
 The user confirmed **1.6.7** is the last version published on Google Play.
-Version **1.6.8** was being prepared and its publication is not confirmed.
-The two sections below are the maintenance reference for the 1.6.9 sheet.
+Version **1.6.8** and **1.6.9** were prepared and their publication is not confirmed.
+The two sections below are the maintenance reference for the 1.6.10 sheet.
 
-### Current release: 1.6.9
+### Current release: 1.6.10 (plus 1.6.9 items since Play 1.6.7)
 
 | Change | Explanation | Action |
 | --- | --- | --- |
+| Permanent block mode | Mute an app all day, every day without setting time pickers; cancelled immediately and saved in Activity. | **Open Apps** → Apps. |
+| Overnight Quick Mute | One tap on Dashboard mutes overnight (default 9 PM – 6 AM) or schedules tonight's window; hold to customize hours. | **Open Dashboard** → Dashboard. |
+| Dual Apps & exact-open | Manage cloned apps separately with their own rules, and tap recent Activity/Digest entries to open the original notification directly. | Informational. |
 | Privacy information in Settings | Read about sensitive content, Activity retention and backup privacy, and open the Privacy Policy from About & Updates. | Informational. |
 | Encrypted local database | Activity, Digest and Insights database records are encrypted on this device; existing records migrate automatically. | Informational. |
 | Separate Rules and History apps | Manage rule-based and History-only apps in separate tabs with simpler add flows. | **Open Apps** → Apps. |
