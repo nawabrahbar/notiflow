@@ -282,6 +282,7 @@ class ActivityScreenState extends State<ActivityScreen>
         'notifMessage': (raw['message'] as String?)?.trim() ?? '',
         'subText': (raw['subText'] as String?)?.trim() ?? '',
         'conversationKey': (raw['conversationKey'] as String?)?.trim() ?? '',
+        'notificationKey': (raw['notificationKey'] as String?)?.trim() ?? '',
         'time': _formatShortTime(dt),
         'fullDateTime': _formatFullDateTime(dt),
         'timestampMs': tsMs,
@@ -964,6 +965,10 @@ class ActivityScreenState extends State<ActivityScreen>
         evt['fullDateTime'] as String? ?? (evt['time'] as String? ?? '');
     final bool isBlocked = evt['isBlocked'] as bool? ?? false;
     final bool isHistoryOnly = evt['isHistoryOnly'] == true;
+    final bool isUninstalled = evt['isUninstalled'] == true;
+    final String packageName = (evt['packageName'] as String? ?? '').trim();
+    final String notificationKey =
+        (evt['notificationKey'] as String? ?? '').trim();
     final String reason = evt['reason'] as String? ?? '';
     final List<Map<String, dynamic>> groupEvents =
         (evt['groupEvents'] as List?)?.cast<Map<String, dynamic>>() ?? [evt];
@@ -1204,40 +1209,83 @@ class ActivityScreenState extends State<ActivityScreen>
                         ),
                       ],
                     ),
-                    if (_eventIds(evt).isNotEmpty) ...[
+                    if (_eventIds(evt).isNotEmpty ||
+                        (packageName.isNotEmpty && !isUninstalled)) ...[
                       const SizedBox(height: 14),
-                      SizedBox(
-                        width: double.infinity,
-                        child: OutlinedButton.icon(
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: isDark
-                                ? AppTheme.darkError
-                                : AppTheme.lightError,
-                            side: BorderSide(
-                              color:
-                                  (isDark
-                                          ? AppTheme.darkError
-                                          : AppTheme.lightError)
-                                      .withValues(alpha: 0.5),
+                      Row(
+                        children: [
+                          if (packageName.isNotEmpty && !isUninstalled) ...[
+                            Expanded(
+                              flex: 2,
+                              child: FilledButton.tonalIcon(
+                                key: const ValueKey(
+                                  'activity-detail-open-button',
+                                ),
+                                style: FilledButton.styleFrom(
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                ),
+                                onPressed: () {
+                                  Navigator.pop(ctx);
+                                  AndroidNotificationPlatform.openNotification(
+                                    notificationKey: notificationKey.isNotEmpty
+                                        ? notificationKey
+                                        : null,
+                                    packageName: packageName,
+                                  );
+                                },
+                                icon: const Icon(
+                                  Icons.open_in_new_rounded,
+                                  size: 18,
+                                ),
+                                label: const Text(
+                                  'Open',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
                             ),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(12),
+                            if (_eventIds(evt).isNotEmpty)
+                              const SizedBox(width: 10),
+                          ],
+                          if (_eventIds(evt).isNotEmpty)
+                            Expanded(
+                              flex: groupEvents.length > 1 ? 3 : 2,
+                              child: OutlinedButton.icon(
+                                style: OutlinedButton.styleFrom(
+                                  foregroundColor: isDark
+                                      ? AppTheme.darkError
+                                      : AppTheme.lightError,
+                                  side: BorderSide(
+                                    color:
+                                        (isDark
+                                                ? AppTheme.darkError
+                                                : AppTheme.lightError)
+                                            .withValues(alpha: 0.5),
+                                  ),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                ),
+                                onPressed: () {
+                                  Navigator.pop(ctx);
+                                  _deleteLogCard(evt);
+                                },
+                                icon: const Icon(
+                                  Icons.delete_outline_rounded,
+                                  size: 18,
+                                ),
+                                label: Text(
+                                  groupEvents.length > 1
+                                      ? 'Delete ${groupEvents.length} messages'
+                                      : 'Delete',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
                             ),
-                          ),
-                          onPressed: () {
-                            Navigator.pop(ctx);
-                            _deleteLogCard(evt);
-                          },
-                          icon: const Icon(
-                            Icons.delete_outline_rounded,
-                            size: 18,
-                          ),
-                          label: Text(
-                            groupEvents.length > 1
-                                ? 'Delete ${groupEvents.length} messages'
-                                : 'Delete',
-                          ),
-                        ),
+                        ],
                       ),
                     ],
                   ],
@@ -2193,8 +2241,12 @@ class ActivityScreenState extends State<ActivityScreen>
   ) {
     final title = (evt['notifTitle'] as String? ?? '').trim();
     final message = (evt['notifMessage'] as String? ?? '').trim();
+    final notificationKey = (evt['notificationKey'] as String? ?? '').trim();
     return InkWell(
-      onTap: () => AndroidNotificationPlatform.openApp(window.packageName),
+      onTap: () => AndroidNotificationPlatform.openNotification(
+        notificationKey: notificationKey.isNotEmpty ? notificationKey : null,
+        packageName: window.packageName,
+      ),
       child: Padding(
         padding: const EdgeInsets.fromLTRB(60, 10, 16, 4),
         child: Row(

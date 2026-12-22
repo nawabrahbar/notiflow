@@ -522,6 +522,27 @@ class AndroidNotificationPlatform
     }
   }
 
+  /// Opens the exact notification destination via its cached PendingIntent when
+  /// available, falling back to launching [packageName].
+  static Future<bool> openNotification({
+    String? notificationKey,
+    required String packageName,
+  }) async {
+    try {
+      final bool? launched = await _channel.invokeMethod<bool>(
+        'openNotification',
+        {
+          if (notificationKey != null && notificationKey.isNotEmpty)
+            'notificationKey': notificationKey,
+          'packageName': packageName,
+        },
+      );
+      return launched ?? false;
+    } on Exception {
+      return false;
+    }
+  }
+
   /// Fetches the triage activity log JSON from the native Android store.
   static Future<List<Map<String, dynamic>>> fetchNativeActivityLog({
     bool throwOnError = false,

@@ -699,12 +699,21 @@ class AndroidNotificationBridge(
                             }
                             "clearInsights" -> { db.clearInsights(); null }
                             "deleteAllActivityDetails" -> {
-                                db.deleteAllActivityDetails(scope)
+                                val removedKeys = db.deleteAllActivityDetails(scope)
+                                if (scope == "all") {
+                                    PendingIntentCache.clear()
+                                } else {
+                                    PendingIntentCache.removeByKeys(removedKeys)
+                                }
                                 DigestNotifier.onReviewed(context)
                                 null
                             }
                             else -> {
-                                db.deleteActivityForApps(packages!!, scope)
+                                val removedKeys = db.deleteActivityForApps(packages!!, scope)
+                                if (scope == "all") {
+                                    packages.forEach(PendingIntentCache::removeByPackage)
+                                }
+                                PendingIntentCache.removeByKeys(removedKeys)
                                 DigestNotifier.onReviewed(context)
                                 null
                             }
@@ -828,28 +837,38 @@ class AndroidNotificationBridge(
                     result.error("PRIVACY_POLICY_UNAVAILABLE", "The privacy policy could not be opened.", null)
                 }
             }
-            "openApp" -> {
+            "openNotification" -> {
+                val notificationKey = call.argument<String>("notificationKey")
                 val pkg = call.argument<String>("packageName")
-                if (pkg.isNullOrBlank()) {
-                    result.success(false)
+                if (PendingIntentCache.tryOpen(notificationKey)) {
+                    result.success(true)
                     return
                 }
-                try {
-                    val launchIntent = context.packageManager.getLaunchIntentForPackage(pkg)
-                    if (launchIntent != null) {
-                        launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        context.startActivity(launchIntent)
-                        result.success(true)
-                    } else {
-                        result.success(false)
-                    }
-                } catch (_: Exception) {
-                    result.success(false)
-                }
+                result.success(launchPackage(pkg))
+            }
+            "openApp" -> {
+                val pkg = call.argument<String>("packageName")
+                result.success(launchPackage(pkg))
             }
             else -> {
                 result.notImplemented()
             }
+        }
+    }
+
+    private fun launchPackage(pkg: String?): Boolean {
+        if (pkg.isNullOrBlank()) return false
+        return try {
+            val launchIntent = context.packageManager.getLaunchIntentForPackage(pkg)
+            if (launchIntent != null) {
+                launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                context.startActivity(launchIntent)
+                true
+            } else {
+                false
+            }
+        } catch (_: Exception) {
+            false
         }
     }
 

@@ -46,6 +46,8 @@ class NotiflowDatabase private constructor(context: Context, prepared: PreparedD
         const val DELIVERY_REMOVED = "removed"
         const val DIGEST_SHOWN = 1
         const val DIGEST_SKIPPED = 2
+        const val MAX_HELD_TOTAL = 200
+        const val MAX_HELD_PER_PACKAGE = 50
         val ACTIVITY_CLEAR_SCOPES = setOf("all", "digest", "history", "silenced", "allowed")
 
         fun isPriority(category: String, conversationKey: String): Boolean =
@@ -862,24 +864,28 @@ class NotiflowDatabase private constructor(context: Context, prepared: PreparedD
      * real message sits next to it, so summaries left without one are deleted too.
      */
     @Synchronized
-    fun deleteEvents(ids: List<Long>) {
-        if (ids.isEmpty()) return
+    fun deleteEvents(ids: List<Long>): List<String> {
+        if (ids.isEmpty()) return emptyList()
+        val removedKeys = mutableListOf<String>()
         val db = writableDatabase
         db.beginTransaction()
         try {
             for (id in ids) {
                 var packageName: String? = null
                 var postTimeMs = 0L
+                var notificationKey: String? = null
                 db.rawQuery(
-                    "SELECT package_name, post_time_ms FROM notification_events WHERE id = ?",
+                    "SELECT package_name, post_time_ms, notification_key FROM notification_events WHERE id = ?",
                     arrayOf(id.toString())
                 ).use { c ->
                     if (c.moveToFirst()) {
                         packageName = c.getString(0)
                         postTimeMs = c.getLong(1)
+                        notificationKey = c.getString(2)
                     }
                 }
                 val pkg = packageName ?: continue
+                notificationKey?.takeIf { it.isNotBlank() }?.let(removedKeys::add)
                 db.delete("notification_events", "id = ?", arrayOf(id.toString()))
                 db.execSQL(
                     "DELETE FROM notification_events WHERE is_group_summary = 1 AND package_name = ? " +
@@ -897,11 +903,12 @@ class NotiflowDatabase private constructor(context: Context, prepared: PreparedD
         } finally {
             db.endTransaction()
         }
+        return removedKeys
     }
 
     /** Deletes everything a digest window silenced; the window row stays so a running rule keeps it. */
     @Synchronized
-    fun deleteWindowEvents(windowIds: List<Long>) {
+    fun deleteWindowEvents(windowIds: List<Long>): List<String> {
         val ids = mutableListOf<Long>()
         for (windowId in windowIds) {
             readableDatabase.rawQuery(
@@ -909,7 +916,7 @@ class NotiflowDatabase private constructor(context: Context, prepared: PreparedD
                 arrayOf(windowId.toString())
             ).use { c -> while (c.moveToNext()) ids.add(c.getLong(0)) }
         }
-        deleteEvents(ids)
+        return deleteEvents(ids)
     }
 
     @Synchronized
@@ -982,13 +989,13 @@ class NotiflowDatabase private constructor(context: Context, prepared: PreparedD
 
     /** Deletes History-source entries without touching this app's scheduled activity. */
     @Synchronized
-    fun deleteHistoryForApp(packageName: String) {
+    fun deleteHistoryForApp(packageName: String): List<String> {
         val ids = mutableListOf<Long>()
         readableDatabase.rawQuery(
             "SELECT id FROM notification_events WHERE package_name = ? AND history_only = 1",
             arrayOf(packageName)
         ).use { c -> while (c.moveToNext()) ids.add(c.getLong(0)) }
-        deleteEvents(ids)
+        return deleteEvents(ids)
     }
 
     /** Deletes activity rows matching [scope] (and [packages] when scoped per-app). */
@@ -997,9 +1004,9 @@ class NotiflowDatabase private constructor(context: Context, prepared: PreparedD
         packages: List<String>,
         scope: String = "all",
         nowMs: Long = System.currentTimeMillis()
-    ) {
+    ): List<String> {
         require(packages.isNotEmpty()) { "At least one package is required" }
-        deleteScopedActivity(packages, scope)
+        return deleteScopedActivity(packages, scope)
     }
 
     /** Deletes activity rows matching [scope] across all apps. */
@@ -1007,19 +1014,19 @@ class NotiflowDatabase private constructor(context: Context, prepared: PreparedD
     fun deleteAllActivityDetails(
         scope: String = "all",
         nowMs: Long = System.currentTimeMillis()
-    ) {
-        deleteScopedActivity(null, scope)
+    ): List<String> {
+        return deleteScopedActivity(null, scope)
     }
 
-    private fun deleteScopedActivity(packages: List<String>?, scope: String) {
+    private fun deleteScopedActivity(packages: List<String>?, scope: String): List<String> {
         require(scope in ACTIVITY_CLEAR_SCOPES) { "Unsupported activity clear scope: $scope" }
         if (scope == "all" && packages == null) {
             writableDatabase.delete("notification_events", null, null)
-            return
+            return emptyList()
         }
         if (scope == "digest") {
             clearDigest(packages)
-            return
+            return emptyList()
         }
         val predicates = mutableListOf<String>()
         val args = mutableListOf<String>()
@@ -1039,7 +1046,7 @@ class NotiflowDatabase private constructor(context: Context, prepared: PreparedD
             "SELECT id FROM notification_events$whereClause",
             args.toTypedArray()
         ).use { c -> while (c.moveToNext()) ids.add(c.getLong(0)) }
-        deleteEvents(ids)
+        return deleteEvents(ids)
     }
 
     private fun clearDigest(packages: List<String>?) {
@@ -1073,7 +1080,7 @@ class NotiflowDatabase private constructor(context: Context, prepared: PreparedD
         val result = JSONArray()
         readableDatabase.rawQuery(
             "SELECT id, package_name, app_name, title, message, sub_text, category, post_time_ms, action, " +
-                "reason, rule_name, time_window, window_id, delivery, conversation_key, history_only FROM notification_events e " +
+                "reason, rule_name, time_window, window_id, delivery, conversation_key, history_only, notification_key FROM notification_events e " +
                 "WHERE post_time_ms >= ? AND NOT (is_group_summary = 1 AND EXISTS (" +
                 "SELECT 1 FROM notification_events s WHERE s.package_name = e.package_name AND s.is_group_summary = 0 " +
                 "AND s.post_time_ms BETWEEN e.post_time_ms - ? AND e.post_time_ms + ?)) " +
@@ -1105,6 +1112,8 @@ class NotiflowDatabase private constructor(context: Context, prepared: PreparedD
         if (deliveryIdx >= 0) c.getString(deliveryIdx)?.let { put("delivery", it) }
         val conversationIdx = c.getColumnIndex("conversation_key")
         if (conversationIdx >= 0) c.getString(conversationIdx)?.takeIf { it.isNotBlank() }?.let { put("conversationKey", it) }
+        val keyIdx = c.getColumnIndex("notification_key")
+        if (keyIdx >= 0) c.getString(keyIdx)?.takeIf { it.isNotBlank() }?.let { put("notificationKey", it) }
     }
 
     /**
@@ -1127,7 +1136,7 @@ class NotiflowDatabase private constructor(context: Context, prepared: PreparedD
                 var unreadCount = 0
                 db.rawQuery(
                     "SELECT id, package_name, app_name, title, message, sub_text, category, post_time_ms, action, " +
-                        "reason, rule_name, time_window, window_id, conversation_key, delivery, history_only, digest_revision, digest_read FROM notification_events " +
+                        "reason, rule_name, time_window, window_id, conversation_key, delivery, history_only, digest_revision, digest_read, notification_key FROM notification_events " +
                         "WHERE window_id = ? AND is_group_summary = 0 ORDER BY post_time_ms DESC, id DESC",
                     arrayOf(windowId.toString())
                 ).use { ec ->
@@ -1221,22 +1230,94 @@ class NotiflowDatabase private constructor(context: Context, prepared: PreparedD
         val busiestAppName: String?
     )
 
-    /** Records that [key] is snoozed until [releaseAtMs] and marks its event "snoozed". */
+    /**
+     * Records that [key] is snoozed until [releaseAtMs] and marks its event "snoozed".
+     * Enforces snooze-pile caps ([MAX_HELD_PER_PACKAGE] per package, [MAX_HELD_TOTAL] total)
+     * by evicting the oldest held row(s) and returning their notification keys so the listener
+     * can cancel them instead of letting snoozed notifications pile up unbounded.
+     */
     @Synchronized
-    fun holdNotification(key: String, packageName: String, windowId: Long?, releaseAtMs: Long) {
+    fun holdNotification(key: String, packageName: String, windowId: Long?, releaseAtMs: Long): List<String> {
         val db = writableDatabase
-        db.insertWithOnConflict("held_notifications", null, ContentValues().apply {
-            put("notification_key", key)
-            put("package_name", packageName)
-            if (windowId != null) put("window_id", windowId) else putNull("window_id")
-            put("release_at_ms", releaseAtMs)
-        }, SQLiteDatabase.CONFLICT_REPLACE)
+        val evictedKeys = mutableListOf<String>()
+        db.beginTransaction()
+        try {
+            db.insertWithOnConflict("held_notifications", null, ContentValues().apply {
+                put("notification_key", key)
+                put("package_name", packageName)
+                if (windowId != null) put("window_id", windowId) else putNull("window_id")
+                put("release_at_ms", releaseAtMs)
+            }, SQLiteDatabase.CONFLICT_REPLACE)
+            if (windowId != null) {
+                db.update(
+                    "notification_events",
+                    ContentValues().apply { put("delivery", DELIVERY_SNOOZED) },
+                    "notification_key = ? AND window_id = ?",
+                    arrayOf(key, windowId.toString())
+                )
+            }
+
+            // 1. Per-package cap (max 50)
+            val pkgCount = db.rawQuery(
+                "SELECT COUNT(*) FROM held_notifications WHERE package_name = ?",
+                arrayOf(packageName)
+            ).use { c -> if (c.moveToFirst()) c.getInt(0) else 0 }
+            if (pkgCount > MAX_HELD_PER_PACKAGE) {
+                val excess = pkgCount - MAX_HELD_PER_PACKAGE
+                val toEvict = mutableListOf<Pair<String, Long?>>()
+                db.rawQuery(
+                    "SELECT notification_key, window_id FROM held_notifications " +
+                        "WHERE package_name = ? AND notification_key != ? ORDER BY rowid ASC LIMIT ?",
+                    arrayOf(packageName, key, excess.toString())
+                ).use { c ->
+                    while (c.moveToNext()) {
+                        toEvict.add(c.getString(0) to if (c.isNull(1)) null else c.getLong(1))
+                    }
+                }
+                for ((evictedKey, evictedWindowId) in toEvict) {
+                    evictHeldRowInTransaction(db, evictedKey, evictedWindowId)
+                    evictedKeys.add(evictedKey)
+                }
+            }
+
+            // 2. Global total cap (max 200)
+            val totalCount = db.rawQuery(
+                "SELECT COUNT(*) FROM held_notifications",
+                null
+            ).use { c -> if (c.moveToFirst()) c.getInt(0) else 0 }
+            if (totalCount > MAX_HELD_TOTAL) {
+                val excess = totalCount - MAX_HELD_TOTAL
+                val toEvict = mutableListOf<Pair<String, Long?>>()
+                db.rawQuery(
+                    "SELECT notification_key, window_id FROM held_notifications " +
+                        "WHERE notification_key != ? ORDER BY rowid ASC LIMIT ?",
+                    arrayOf(key, excess.toString())
+                ).use { c ->
+                    while (c.moveToNext()) {
+                        toEvict.add(c.getString(0) to if (c.isNull(1)) null else c.getLong(1))
+                    }
+                }
+                for ((evictedKey, evictedWindowId) in toEvict) {
+                    evictHeldRowInTransaction(db, evictedKey, evictedWindowId)
+                    evictedKeys.add(evictedKey)
+                }
+            }
+
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+        return evictedKeys
+    }
+
+    private fun evictHeldRowInTransaction(db: SQLiteDatabase, evictedKey: String, windowId: Long?) {
+        db.delete("held_notifications", "notification_key = ?", arrayOf(evictedKey))
         if (windowId != null) {
             db.update(
                 "notification_events",
-                ContentValues().apply { put("delivery", DELIVERY_SNOOZED) },
-                "notification_key = ? AND window_id = ?",
-                arrayOf(key, windowId.toString())
+                ContentValues().apply { put("delivery", DELIVERY_REMOVED) },
+                "notification_key = ? AND (window_id = ? OR window_id IS NULL) AND delivery = ?",
+                arrayOf(evictedKey, windowId.toString(), DELIVERY_SNOOZED)
             )
         }
     }
