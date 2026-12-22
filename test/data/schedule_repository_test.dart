@@ -288,6 +288,15 @@ void main() {
     final legacyTemplate = RuleTemplate.defaultWorkFocus.toJson()
       ..['silencePhone'] = true;
     SharedPreferences.setMockInitialValues({
+      'pref_managed_apps': jsonEncode([
+        ManagedApp(
+          id: 'legacy-app',
+          packageName: 'com.legacy',
+          displayName: 'Legacy',
+          createdAt: now,
+          updatedAt: now,
+        ).toJson(),
+      ]),
       'pref_schedule_rules': jsonEncode([legacyRule]),
       'pref_rule_templates': jsonEncode([legacyTemplate]),
     });
