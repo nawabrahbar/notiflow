@@ -11595,6 +11595,7 @@ void main() {
               darkTheme: AppTheme.darkTheme,
               themeMode: scenario.mode,
               home: ScheduleEditorScreen(
+                key: const ValueKey('midnight-editor'),
                 repository: repository,
                 targetApp: app,
                 existingRule: midnightRule,

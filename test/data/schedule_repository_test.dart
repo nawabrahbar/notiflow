@@ -1559,9 +1559,10 @@ void main() {
 
     test('saveRule throws NativeSyncException on sync failure and retry is idempotent', () async {
       SharedPreferences.setMockInitialValues({});
-      final platform = MockPlatformService()..failSync = true;
+      final platform = MockPlatformService();
       final repo = ScheduleRepository(platformService: platform);
       await repo.initialize();
+      platform.failSync = true;
 
       final app = ManagedApp(
         id: 'app_wa',
