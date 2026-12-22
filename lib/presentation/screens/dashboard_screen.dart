@@ -1766,6 +1766,9 @@ class DashboardScreenState extends State<DashboardScreen>
           rule.mode == ScheduleMode.blockDuring ||
           rule.mode == ScheduleMode.allDayBlock;
       final mode = isBlockRule ? 'Block' : 'Allow';
+      final isPermanentBlock =
+          rule.mode == ScheduleMode.allDayBlock &&
+          rule.daysOfWeek.length == 7;
       final isAllDay =
           rule.mode == ScheduleMode.allDayBlock ||
           rule.mode == ScheduleMode.allDayAllow;
@@ -1775,7 +1778,9 @@ class DashboardScreenState extends State<DashboardScreen>
       final extraCount = allRules.length > 1
           ? ' (+${allRules.length - 1} more)'
           : '';
-      detailText = '$mode · $windowStr$extraCount';
+      detailText = isPermanentBlock
+          ? 'Permanent · All day$extraCount'
+          : '$mode · $windowStr$extraCount';
     } else {
       detailText = 'No active schedule rule';
     }

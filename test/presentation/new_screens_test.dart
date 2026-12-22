@@ -11302,4 +11302,368 @@ void main() {
       );
     }
   });
+
+  group('Permanent Block (NF-022)', () {
+    test('isCovered24x7ByBlockRules detects 24/7 continuous coverage', () {
+      final now = DateTime(2026, 12, 22);
+      ScheduleRule makeRule({
+        required String id,
+        required ScheduleMode mode,
+        int startH = 0,
+        int startM = 0,
+        int endH = 0,
+        int endM = 0,
+        Set<int> days = const {1, 2, 3, 4, 5, 6, 7},
+        bool enabled = true,
+      }) {
+        return ScheduleRule(
+          id: id,
+          appId: 'app_1',
+          enabled: enabled,
+          mode: mode,
+          startTime: TimeOfDayValue(hour: startH, minute: startM),
+          endTime: TimeOfDayValue(hour: endH, minute: endM),
+          daysOfWeek: days,
+          createdAt: now,
+          updatedAt: now,
+        );
+      }
+
+      expect(isCovered24x7ByBlockRules(const []), isFalse);
+      expect(
+        isCovered24x7ByBlockRules([
+          makeRule(id: 'r1', mode: ScheduleMode.allDayBlock),
+        ]),
+        isTrue,
+      );
+      expect(
+        isCovered24x7ByBlockRules([
+          makeRule(id: 'r1', mode: ScheduleMode.allDayBlock, enabled: false),
+        ]),
+        isFalse,
+      );
+      expect(
+        isCovered24x7ByBlockRules([
+          makeRule(
+            id: 'r1',
+            mode: ScheduleMode.allDayBlock,
+            days: const {1, 2, 3, 4, 5},
+          ),
+        ]),
+        isFalse,
+      );
+      expect(
+        isCovered24x7ByBlockRules([
+          makeRule(
+            id: 'r1',
+            mode: ScheduleMode.blockDuring,
+            startH: 0,
+            startM: 0,
+            endH: 12,
+            endM: 0,
+          ),
+          makeRule(
+            id: 'r2',
+            mode: ScheduleMode.blockDuring,
+            startH: 12,
+            startM: 0,
+            endH: 23,
+            endM: 59,
+          ),
+        ]),
+        isTrue,
+      );
+      expect(
+        isCovered24x7ByBlockRules([
+          makeRule(
+            id: 'r1',
+            mode: ScheduleMode.blockDuring,
+            startH: 9,
+            startM: 0,
+            endH: 21,
+            endM: 0,
+          ),
+          makeRule(
+            id: 'r2',
+            mode: ScheduleMode.blockDuring,
+            startH: 21,
+            startM: 0,
+            endH: 9,
+            endM: 0,
+          ),
+        ]),
+        isTrue,
+      );
+      expect(
+        isCovered24x7ByBlockRules([
+          makeRule(
+            id: 'r1',
+            mode: ScheduleMode.blockDuring,
+            startH: 9,
+            startM: 0,
+            endH: 17,
+            endM: 0,
+          ),
+        ]),
+        isFalse,
+      );
+    });
+
+    test('savedRuleSummary labels 7-day allDayBlock as Permanent', () {
+      final now = DateTime(2026, 12, 22);
+      final permanent = RuleTemplate(
+        id: 't_perm',
+        name: 'Always Block',
+        mode: ScheduleMode.allDayBlock,
+        startTime: const TimeOfDayValue(hour: 0, minute: 0),
+        endTime: const TimeOfDayValue(hour: 0, minute: 0),
+        daysOfWeek: const {1, 2, 3, 4, 5, 6, 7},
+        createdAt: now,
+      );
+      expect(
+        savedRuleSummary(repository, permanent),
+        'Permanent · All day, every day',
+      );
+    });
+
+    for (final scenario in [
+      (size: const Size(390, 844), mode: ThemeMode.light),
+      (size: const Size(390, 844), mode: ThemeMode.dark),
+      (size: const Size(1024, 1100), mode: ThemeMode.light),
+      (size: const Size(1024, 1100), mode: ThemeMode.dark),
+    ]) {
+      testWidgets(
+        'ScheduleEditorScreen Permanent toggle hides pickers, saves allDayBlock, and handles 00:00-00:00 ($scenario)',
+        (tester) async {
+          tester.view.physicalSize = scenario.size;
+          tester.view.devicePixelRatio = 1;
+          addTearDown(() {
+            tester.view.resetPhysicalSize();
+            tester.view.resetDevicePixelRatio();
+          });
+
+          final now = DateTime.now();
+          final app = ManagedApp(
+            id: 'app_perm_editor',
+            packageName: 'com.example.noisy',
+            displayName: 'Noisy App',
+            createdAt: now,
+            updatedAt: now,
+          );
+          await repository.addApp(app);
+
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: AppTheme.lightTheme,
+              darkTheme: AppTheme.darkTheme,
+              themeMode: scenario.mode,
+              home: Builder(
+                builder: (ctx) => Scaffold(
+                  body: TextButton(
+                    onPressed: () {
+                      Navigator.of(ctx).push(
+                        MaterialPageRoute<bool>(
+                          builder: (_) => ScheduleEditorScreen(
+                            repository: repository,
+                            targetApp: app,
+                          ),
+                        ),
+                      );
+                    },
+                    child: const Text('Open editor'),
+                  ),
+                ),
+              ),
+            ),
+          );
+          await tester.tap(find.text('Open editor'));
+          await flushFontsAndSettle(tester);
+
+          expect(find.text('All day, every day (Permanent)'), findsOneWidget);
+          expect(find.text('TIME WINDOW · DAILY SCHEDULE'), findsOneWidget);
+          expect(find.text('RECURRENCE DAYS'), findsOneWidget);
+          expect(
+            find.byKey(const ValueKey('schedule-permanent-info-note')),
+            findsNothing,
+          );
+
+          await tester.tap(
+            find.byKey(const ValueKey('schedule-permanent-switch')),
+          );
+          await flushFontsAndSettle(tester);
+
+          expect(find.text('TIME WINDOW · DAILY SCHEDULE'), findsNothing);
+          expect(find.text('RECURRENCE DAYS'), findsNothing);
+          expect(
+            find.byKey(const ValueKey('schedule-permanent-info-note')),
+            findsOneWidget,
+          );
+          expect(
+            find.textContaining('recorded in Activity (All & Silenced)'),
+            findsOneWidget,
+          );
+
+          await tester.tap(find.byKey(const ValueKey('schedule-save-fab')));
+          await pumpFor(tester, const Duration(milliseconds: 600));
+
+          final savedRules = repository.getRulesForApp(app.id);
+          expect(savedRules, hasLength(1));
+          expect(savedRules.first.mode, ScheduleMode.allDayBlock);
+          expect(
+            savedRules.first.startTime,
+            const TimeOfDayValue(hour: 0, minute: 0),
+          );
+          expect(
+            savedRules.first.endTime,
+            const TimeOfDayValue(hour: 0, minute: 0),
+          );
+          expect(savedRules.first.daysOfWeek, const {1, 2, 3, 4, 5, 6, 7});
+          await pumpFor(tester, const Duration(seconds: 4));
+
+          // Re-opening existing allDayBlock rule initializes Permanent toggle ON
+          // and toggling OFF restores blockDuring with pickers visible.
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: AppTheme.lightTheme,
+              darkTheme: AppTheme.darkTheme,
+              themeMode: scenario.mode,
+              home: ScheduleEditorScreen(
+                repository: repository,
+                targetApp: app,
+                existingRule: savedRules.first,
+              ),
+            ),
+          );
+          await flushFontsAndSettle(tester);
+
+          expect(
+            tester
+                .widget<StitchSwitch>(
+                  find.byKey(const ValueKey('schedule-permanent-switch')),
+                )
+                .value,
+            isTrue,
+          );
+          expect(
+            find.byKey(const ValueKey('schedule-permanent-info-note')),
+            findsOneWidget,
+          );
+
+          await tester.tap(
+            find.byKey(const ValueKey('schedule-permanent-switch')),
+          );
+          await flushFontsAndSettle(tester);
+
+          expect(find.text('TIME WINDOW · DAILY SCHEDULE'), findsOneWidget);
+          expect(find.text('RECURRENCE DAYS'), findsOneWidget);
+
+          // Existing 00:00 - 00:00 blockDuring rule shows inline hint and switches to Permanent.
+          final midnightRule = ScheduleRule(
+            id: 'rule_midnight',
+            appId: app.id,
+            name: 'Midnight Window',
+            mode: ScheduleMode.blockDuring,
+            startTime: const TimeOfDayValue(hour: 0, minute: 0),
+            endTime: const TimeOfDayValue(hour: 0, minute: 0),
+            daysOfWeek: const {1, 2, 3, 4, 5, 6, 7},
+            createdAt: now,
+            updatedAt: now,
+          );
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: AppTheme.lightTheme,
+              darkTheme: AppTheme.darkTheme,
+              themeMode: scenario.mode,
+              home: ScheduleEditorScreen(
+                repository: repository,
+                targetApp: app,
+                existingRule: midnightRule,
+              ),
+            ),
+          );
+          await flushFontsAndSettle(tester);
+
+          final switchBtn = find.byKey(
+            const ValueKey('schedule-switch-to-permanent-btn'),
+          );
+          expect(
+            find.byKey(const ValueKey('schedule-midnight-permanent-hint')),
+            findsOneWidget,
+          );
+          await tester.ensureVisible(switchBtn);
+          await tester.tap(switchBtn);
+          await flushFontsAndSettle(tester);
+
+          expect(
+            find.byKey(const ValueKey('schedule-permanent-info-note')),
+            findsOneWidget,
+          );
+          expect(tester.takeException(), isNull);
+        },
+      );
+    }
+
+    for (final scenario in [
+      (size: const Size(390, 844), mode: ThemeMode.light),
+      (size: const Size(1024, 1100), mode: ThemeMode.dark),
+    ]) {
+      testWidgets(
+        'AppDetailsScreen shows PERMANENT label and 24/7 info note ($scenario)',
+        (tester) async {
+          tester.view.physicalSize = scenario.size;
+          tester.view.devicePixelRatio = 1;
+          addTearDown(() {
+            tester.view.resetPhysicalSize();
+            tester.view.resetDevicePixelRatio();
+          });
+
+          final now = DateTime.now();
+          final app = ManagedApp(
+            id: 'app_perm_details',
+            packageName: 'com.example.social',
+            displayName: 'Social Stream',
+            createdAt: now,
+            updatedAt: now,
+          );
+          await repository.addApp(app);
+          await repository.saveRule(
+            ScheduleRule(
+              id: 'rule_perm_1',
+              appId: app.id,
+              name: 'Always Silenced',
+              mode: ScheduleMode.allDayBlock,
+              startTime: const TimeOfDayValue(hour: 0, minute: 0),
+              endTime: const TimeOfDayValue(hour: 0, minute: 0),
+              daysOfWeek: const {1, 2, 3, 4, 5, 6, 7},
+              createdAt: now,
+              updatedAt: now,
+            ),
+          );
+
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: AppTheme.lightTheme,
+              darkTheme: AppTheme.darkTheme,
+              themeMode: scenario.mode,
+              home: AppDetailsScreen(repository: repository, app: app),
+            ),
+          );
+          await flushFontsAndSettle(tester);
+
+          expect(find.text('PERMANENT'), findsOneWidget);
+          expect(find.text('All day · Every day'), findsOneWidget);
+          expect(find.text('12:00 AM → 12:00 AM'), findsNothing);
+          expect(
+            find.byKey(const ValueKey('app-details-24-7-info-note')),
+            findsOneWidget,
+          );
+          expect(
+            find.textContaining('saved to Activity rather than held for Catch-up Digest'),
+            findsOneWidget,
+          );
+          expect(tester.takeException(), isNull);
+        },
+      );
+    }
+  });
 }

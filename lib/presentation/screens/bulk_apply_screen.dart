@@ -28,7 +28,10 @@ String savedRuleSummary(ScheduleRepository repo, RuleTemplate t) {
     final d => '${d.length} days/wk',
   };
   return switch (t.mode) {
-    ScheduleMode.allDayBlock => 'Block all day · $days',
+    ScheduleMode.allDayBlock =>
+      t.daysOfWeek.length == 7
+          ? 'Permanent · All day, every day'
+          : 'Block all day · $days',
     ScheduleMode.allDayAllow => 'Allow all day · $days',
     ScheduleMode.blockDuring =>
       'Block · ${repo.formatTime(t.startTime)} - ${repo.formatTime(t.endTime)} · $days',

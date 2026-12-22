@@ -7,6 +7,7 @@ import '../../domain/models/rule_template.dart';
 import '../../domain/models/schedule_rule.dart';
 import '../theme/app_theme.dart';
 import '../widgets/stitch_header.dart';
+import '../widgets/stitch_switch.dart';
 import '../widgets/app_toast.dart';
 import '../widgets/app_dialog.dart';
 
@@ -55,11 +56,31 @@ class _ScheduleEditorScreenState extends State<ScheduleEditorScreen> {
   late int _endMinute;
   late Set<int> _daysOfWeek;
   late bool _allowUrgent;
+  int _savedStartHour = 9;
+  int _savedStartMinute = 0;
+  int _savedEndHour = 17;
+  int _savedEndMinute = 0;
+  Set<int> _savedDaysOfWeek = {1, 2, 3, 4, 5};
   String? _selectedTemplateId;
   bool _isSaving = false;
 
   bool get _isEditingTemplate =>
       widget.editingTemplate != null || widget.createTemplate;
+
+  bool get _isBlockMode =>
+      _mode == ScheduleMode.blockDuring || _mode == ScheduleMode.allDayBlock;
+
+  bool get _isAllowMode =>
+      _mode == ScheduleMode.allowDuring || _mode == ScheduleMode.allDayAllow;
+
+  bool get _isPermanentBlock => _mode == ScheduleMode.allDayBlock;
+
+  bool get _isMidnightToMidnight =>
+      _mode == ScheduleMode.blockDuring &&
+      _startHour == 0 &&
+      _startMinute == 0 &&
+      _endHour == 0 &&
+      _endMinute == 0;
 
   ManagedApp get _effectiveApp {
     final explicit = widget.app ?? widget.targetApp ?? widget.newApp;
@@ -115,12 +136,59 @@ class _ScheduleEditorScreenState extends State<ScheduleEditorScreen> {
       _daysOfWeek = {1, 2, 3, 4, 5};
       _allowUrgent = true;
     }
+    if (_mode != ScheduleMode.allDayBlock &&
+        !(_startHour == 0 &&
+            _startMinute == 0 &&
+            _endHour == 0 &&
+            _endMinute == 0)) {
+      _savedStartHour = _startHour;
+      _savedStartMinute = _startMinute;
+      _savedEndHour = _endHour;
+      _savedEndMinute = _endMinute;
+      _savedDaysOfWeek = Set<int>.from(_daysOfWeek);
+    }
   }
 
   @override
   void dispose() {
     _nameController.dispose();
     super.dispose();
+  }
+
+  void _restoreSavedSchedule() {
+    _startHour = _savedStartHour;
+    _startMinute = _savedStartMinute;
+    _endHour = _savedEndHour;
+    _endMinute = _savedEndMinute;
+    _daysOfWeek = Set<int>.from(_savedDaysOfWeek);
+  }
+
+  void _setPermanentBlock(bool enabled) {
+    setState(() {
+      _selectedTemplateId = null;
+      if (enabled) {
+        if (_mode != ScheduleMode.allDayBlock &&
+            !(_startHour == 0 &&
+                _startMinute == 0 &&
+                _endHour == 0 &&
+                _endMinute == 0)) {
+          _savedStartHour = _startHour;
+          _savedStartMinute = _startMinute;
+          _savedEndHour = _endHour;
+          _savedEndMinute = _endMinute;
+          _savedDaysOfWeek = Set<int>.from(_daysOfWeek);
+        }
+        _mode = ScheduleMode.allDayBlock;
+        _startHour = 0;
+        _startMinute = 0;
+        _endHour = 0;
+        _endMinute = 0;
+        _daysOfWeek = {1, 2, 3, 4, 5, 6, 7};
+      } else {
+        _mode = ScheduleMode.blockDuring;
+        _restoreSavedSchedule();
+      }
+    });
   }
 
   void _onTemplateSelected(RuleTemplate template) {
@@ -134,6 +202,17 @@ class _ScheduleEditorScreenState extends State<ScheduleEditorScreen> {
       _endMinute = template.endTime.minute;
       _daysOfWeek = Set<int>.from(template.daysOfWeek);
       _allowUrgent = template.allowVipContacts;
+      if (template.mode != ScheduleMode.allDayBlock &&
+          !(_startHour == 0 &&
+              _startMinute == 0 &&
+              _endHour == 0 &&
+              _endMinute == 0)) {
+        _savedStartHour = _startHour;
+        _savedStartMinute = _startMinute;
+        _savedEndHour = _endHour;
+        _savedEndMinute = _endMinute;
+        _savedDaysOfWeek = Set<int>.from(_daysOfWeek);
+      }
     });
   }
 
@@ -546,7 +625,13 @@ class _ScheduleEditorScreenState extends State<ScheduleEditorScreen> {
                                   ),
                                   const SizedBox(width: 8),
                                   Text(
-                                    '${widget.repository.formatTime(tmpl.startTime)} - ${widget.repository.formatTime(tmpl.endTime)}',
+                                    tmpl.mode == ScheduleMode.allDayBlock
+                                        ? (tmpl.daysOfWeek.length == 7
+                                              ? 'Permanent'
+                                              : 'All day')
+                                        : tmpl.mode == ScheduleMode.allDayAllow
+                                        ? 'All day'
+                                        : '${widget.repository.formatTime(tmpl.startTime)} - ${widget.repository.formatTime(tmpl.endTime)}',
                                     style: GoogleFonts.plusJakartaSans(
                                       fontSize: 12,
                                       color: textMuted,
@@ -728,6 +813,7 @@ class _ScheduleEditorScreenState extends State<ScheduleEditorScreen> {
                     Expanded(
                       child: GestureDetector(
                         onTap: () {
+                          if (_isBlockMode) return;
                           setState(() {
                             _mode = ScheduleMode.blockDuring;
                             _selectedTemplateId = null;
@@ -738,7 +824,7 @@ class _ScheduleEditorScreenState extends State<ScheduleEditorScreen> {
                           duration: const Duration(milliseconds: 200),
                           padding: const EdgeInsets.all(14),
                           decoration: BoxDecoration(
-                            color: _mode == ScheduleMode.blockDuring
+                            color: _isBlockMode
                                 ? (isDark
                                       ? primaryContainerCol.withValues(
                                           alpha: 0.25,
@@ -749,12 +835,8 @@ class _ScheduleEditorScreenState extends State<ScheduleEditorScreen> {
                                 : cardBg,
                             borderRadius: BorderRadius.circular(14),
                             border: Border.all(
-                              color: _mode == ScheduleMode.blockDuring
-                                  ? primaryCol
-                                  : borderCol,
-                              width: _mode == ScheduleMode.blockDuring
-                                  ? 1.8
-                                  : 1.0,
+                              color: _isBlockMode ? primaryCol : borderCol,
+                              width: _isBlockMode ? 1.8 : 1.0,
                             ),
                             boxShadow: [
                               BoxShadow(
@@ -786,7 +868,7 @@ class _ScheduleEditorScreenState extends State<ScheduleEditorScreen> {
                                       size: 18,
                                     ),
                                   ),
-                                  if (_mode == ScheduleMode.blockDuring)
+                                  if (_isBlockMode)
                                     Icon(
                                       Icons.check_circle_rounded,
                                       color: primaryCol,
@@ -825,6 +907,9 @@ class _ScheduleEditorScreenState extends State<ScheduleEditorScreen> {
                       child: GestureDetector(
                         onTap: () {
                           setState(() {
+                            if (_mode == ScheduleMode.allDayBlock) {
+                              _restoreSavedSchedule();
+                            }
                             _mode = ScheduleMode.allowDuring;
                             _selectedTemplateId = null;
                           });
@@ -834,7 +919,7 @@ class _ScheduleEditorScreenState extends State<ScheduleEditorScreen> {
                           duration: const Duration(milliseconds: 200),
                           padding: const EdgeInsets.all(14),
                           decoration: BoxDecoration(
-                            color: _mode == ScheduleMode.allowDuring
+                            color: _isAllowMode
                                 ? (isDark
                                       ? primaryContainerCol.withValues(
                                           alpha: 0.25,
@@ -845,12 +930,8 @@ class _ScheduleEditorScreenState extends State<ScheduleEditorScreen> {
                                 : cardBg,
                             borderRadius: BorderRadius.circular(14),
                             border: Border.all(
-                              color: _mode == ScheduleMode.allowDuring
-                                  ? primaryCol
-                                  : borderCol,
-                              width: _mode == ScheduleMode.allowDuring
-                                  ? 1.8
-                                  : 1.0,
+                              color: _isAllowMode ? primaryCol : borderCol,
+                              width: _isAllowMode ? 1.8 : 1.0,
                             ),
                             boxShadow: [
                               BoxShadow(
@@ -888,7 +969,7 @@ class _ScheduleEditorScreenState extends State<ScheduleEditorScreen> {
                                       size: 18,
                                     ),
                                   ),
-                                  if (_mode == ScheduleMode.allowDuring)
+                                  if (_isAllowMode)
                                     Icon(
                                       Icons.check_circle_rounded,
                                       color: primaryCol,
@@ -922,7 +1003,91 @@ class _ScheduleEditorScreenState extends State<ScheduleEditorScreen> {
                   ],
                 ),
 
-                const SizedBox(height: 22),
+                if (_isBlockMode) ...[
+                  const SizedBox(height: 14),
+                  GestureDetector(
+                    key: const ValueKey('schedule-permanent-toggle-card'),
+                    onTap: () => _setPermanentBlock(!_isPermanentBlock),
+                    behavior: HitTestBehavior.opaque,
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 200),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 12,
+                      ),
+                      decoration: BoxDecoration(
+                        color: _isPermanentBlock
+                            ? (isDark
+                                  ? primaryContainerCol.withValues(alpha: 0.2)
+                                  : primaryContainerCol.withValues(alpha: 0.16))
+                            : cardBg,
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(
+                          color: _isPermanentBlock ? primaryCol : borderCol,
+                          width: _isPermanentBlock ? 1.5 : 1.0,
+                        ),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withValues(
+                              alpha: isDark ? 0.2 : 0.03,
+                            ),
+                            blurRadius: 4,
+                            offset: const Offset(0, 1),
+                          ),
+                        ],
+                      ),
+                      child: Row(
+                        children: [
+                          Container(
+                            width: 34,
+                            height: 34,
+                            decoration: BoxDecoration(
+                              color: primaryCol.withValues(alpha: 0.15),
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: Icon(
+                              Icons.all_inclusive_rounded,
+                              color: primaryCol,
+                              size: 18,
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'All day, every day (Permanent)',
+                                  style: GoogleFonts.plusJakartaSans(
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: textMain,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  'Block notifications continuously without a daily window',
+                                  style: GoogleFonts.plusJakartaSans(
+                                    fontSize: 12,
+                                    color: textMuted,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          StitchSwitch(
+                            key: const ValueKey('schedule-permanent-switch'),
+                            value: _isPermanentBlock,
+                            onChanged: _setPermanentBlock,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+
+                const SizedBox(height: 18),
                 Text(
                   'Call ringing is not controlled by notification rules.',
                   style: GoogleFonts.plusJakartaSans(
@@ -933,350 +1098,501 @@ class _ScheduleEditorScreenState extends State<ScheduleEditorScreen> {
               ],
             );
 
-            final timingAndRecurrenceColumn = Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                // Time Window · Daily Schedule
-                Text(
-                  'TIME WINDOW · DAILY SCHEDULE',
-                  style: GoogleFonts.plusJakartaSans(
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: 0.8,
-                    color: textMuted,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                // Duration & Overnight Indicators
-                Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 3,
-                      ),
-                      decoration: BoxDecoration(
-                        color: cardBgHighest,
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                      child: Text(
-                        'Duration: $spanHours hrs',
+            final timingAndRecurrenceColumn = _isPermanentBlock
+                ? Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Text(
+                        'PERMANENT BLOCK',
                         style: GoogleFonts.plusJakartaSans(
                           fontSize: 11.5,
-                          fontWeight: FontWeight.w600,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: 0.8,
                           color: textMuted,
                         ),
                       ),
-                    ),
-                    if (_isOvernight) ...[
-                      const SizedBox(width: 8),
+                      const SizedBox(height: 10),
                       Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 3,
-                        ),
+                        key: const ValueKey('schedule-permanent-info-note'),
+                        padding: const EdgeInsets.all(16),
                         decoration: BoxDecoration(
-                          color: primaryCol.withValues(alpha: 0.15),
-                          borderRadius: BorderRadius.circular(6),
+                          color: isDark
+                              ? AppTheme.darkSurfaceContainerHigh
+                              : AppTheme.lightSurfaceContainerHigh,
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(
+                            color: primaryCol.withValues(alpha: 0.4),
+                          ),
                         ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Icon(
-                              Icons.bedtime_rounded,
-                              size: 12,
-                              color: primaryCol,
+                            Row(
+                              children: [
+                                Container(
+                                  width: 32,
+                                  height: 32,
+                                  decoration: BoxDecoration(
+                                    color: primaryCol.withValues(alpha: 0.15),
+                                    borderRadius: BorderRadius.circular(10),
+                                  ),
+                                  child: Icon(
+                                    Icons.info_outline_rounded,
+                                    color: primaryCol,
+                                    size: 18,
+                                  ),
+                                ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Text(
+                                    'All day, every day (24/7)',
+                                    style: GoogleFonts.plusJakartaSans(
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w700,
+                                      color: textMain,
+                                    ),
+                                  ),
+                                ),
+                              ],
                             ),
-                            const SizedBox(width: 4),
+                            const SizedBox(height: 10),
                             Text(
-                              '+1 DAY OVERNIGHT',
+                              'Notifications are cancelled immediately and still recorded in Activity (All & Silenced), rather than held for Catch-up Digest.',
                               style: GoogleFonts.plusJakartaSans(
-                                fontSize: 10.5,
-                                fontWeight: FontWeight.w700,
-                                letterSpacing: 0.5,
-                                color: primaryCol,
+                                fontSize: 13,
+                                height: 1.45,
+                                color: textMuted,
                               ),
                             ),
                           ],
                         ),
                       ),
                     ],
-                  ],
-                ),
-                const SizedBox(height: 12),
-                Row(
-                  children: [
-                    // Starts At Card
-                    Expanded(
-                      child: GestureDetector(
-                        onTap: () => _pickTime(isStart: true),
-                        behavior: HitTestBehavior.opaque,
-                        child: Container(
+                  )
+                : Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      // Time Window · Daily Schedule
+                      Text(
+                        'TIME WINDOW · DAILY SCHEDULE',
+                        style: GoogleFonts.plusJakartaSans(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: 0.8,
+                          color: textMuted,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      // Duration & Overnight Indicators
+                      Row(
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 3,
+                            ),
+                            decoration: BoxDecoration(
+                              color: cardBgHighest,
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: Text(
+                              'Duration: $spanHours hrs',
+                              style: GoogleFonts.plusJakartaSans(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w600,
+                                color: textMuted,
+                              ),
+                            ),
+                          ),
+                          if (_isOvernight) ...[
+                            const SizedBox(width: 8),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 3,
+                              ),
+                              decoration: BoxDecoration(
+                                color: primaryCol.withValues(alpha: 0.15),
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    Icons.bedtime_rounded,
+                                    size: 12,
+                                    color: primaryCol,
+                                  ),
+                                  const SizedBox(width: 4),
+                                  Text(
+                                    '+1 DAY OVERNIGHT',
+                                    style: GoogleFonts.plusJakartaSans(
+                                      fontSize: 10.5,
+                                      fontWeight: FontWeight.w700,
+                                      letterSpacing: 0.5,
+                                      color: primaryCol,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      Row(
+                        children: [
+                          // Starts At Card
+                          Expanded(
+                            child: GestureDetector(
+                              onTap: () => _pickTime(isStart: true),
+                              behavior: HitTestBehavior.opaque,
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 14,
+                                  vertical: 12,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: cardBg,
+                                  borderRadius: BorderRadius.circular(14),
+                                  border: Border.all(color: borderCol),
+                                  boxShadow: [
+                                    BoxShadow(
+                                      color: Colors.black.withValues(
+                                        alpha: isDark ? 0.2 : 0.03,
+                                      ),
+                                      blurRadius: 4,
+                                      offset: const Offset(0, 1),
+                                    ),
+                                  ],
+                                ),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      'STARTS AT',
+                                      style: GoogleFonts.plusJakartaSans(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w700,
+                                        letterSpacing: 0.5,
+                                        color: textMuted,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 4),
+                                    Text(
+                                      _formatTimeDisplay(
+                                        _startHour,
+                                        _startMinute,
+                                      ),
+                                      style: GoogleFonts.newsreader(
+                                        fontSize: 28,
+                                        fontWeight: FontWeight.w600,
+                                        color: textMain,
+                                        letterSpacing: -0.5,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+
+                          // Center Arrow Indicator
+                          Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 10),
+                            child: Container(
+                              width: 32,
+                              height: 32,
+                              decoration: BoxDecoration(
+                                color: cardBgHighest,
+                                shape: BoxShape.circle,
+                              ),
+                              child: Icon(
+                                Icons.arrow_forward_rounded,
+                                size: 16,
+                                color: primaryCol,
+                              ),
+                            ),
+                          ),
+
+                          // Ends At Card
+                          Expanded(
+                            child: GestureDetector(
+                              onTap: () => _pickTime(isStart: false),
+                              behavior: HitTestBehavior.opaque,
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 14,
+                                  vertical: 12,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: cardBg,
+                                  borderRadius: BorderRadius.circular(14),
+                                  border: Border.all(color: borderCol),
+                                  boxShadow: [
+                                    BoxShadow(
+                                      color: Colors.black.withValues(
+                                        alpha: isDark ? 0.2 : 0.03,
+                                      ),
+                                      blurRadius: 4,
+                                      offset: const Offset(0, 1),
+                                    ),
+                                  ],
+                                ),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      'ENDS AT',
+                                      style: GoogleFonts.plusJakartaSans(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w700,
+                                        letterSpacing: 0.5,
+                                        color: textMuted,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 4),
+                                    Text(
+                                      _formatTimeDisplay(_endHour, _endMinute),
+                                      style: GoogleFonts.newsreader(
+                                        fontSize: 28,
+                                        fontWeight: FontWeight.w600,
+                                        color: textMain,
+                                        letterSpacing: -0.5,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+
+                      if (_isMidnightToMidnight) ...[
+                        const SizedBox(height: 12),
+                        Container(
+                          key: const ValueKey(
+                            'schedule-midnight-permanent-hint',
+                          ),
                           padding: const EdgeInsets.symmetric(
                             horizontal: 14,
-                            vertical: 12,
+                            vertical: 10,
                           ),
                           decoration: BoxDecoration(
-                            color: cardBg,
-                            borderRadius: BorderRadius.circular(14),
-                            border: Border.all(color: borderCol),
-                            boxShadow: [
-                              BoxShadow(
-                                color: Colors.black.withValues(
-                                  alpha: isDark ? 0.2 : 0.03,
-                                ),
-                                blurRadius: 4,
-                                offset: const Offset(0, 1),
-                              ),
-                            ],
+                            color: isDark
+                                ? AppTheme.darkSurfaceContainerHigh
+                                : AppTheme.lightSurfaceContainerHigh,
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(
+                              color: primaryCol.withValues(alpha: 0.4),
+                            ),
                           ),
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text(
-                                'STARTS AT',
-                                style: GoogleFonts.plusJakartaSans(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w700,
-                                  letterSpacing: 0.5,
-                                  color: textMuted,
-                                ),
+                              Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Padding(
+                                    padding: const EdgeInsets.only(top: 2),
+                                    child: Icon(
+                                      Icons.all_inclusive_rounded,
+                                      size: 18,
+                                      color: primaryCol,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: Text(
+                                      'Want to block all day, every day? Switch to Permanent.',
+                                      style: GoogleFonts.plusJakartaSans(
+                                        fontSize: 12.5,
+                                        color: textMain,
+                                      ),
+                                    ),
+                                  ),
+                                ],
                               ),
-                              const SizedBox(height: 4),
-                              Text(
-                                _formatTimeDisplay(_startHour, _startMinute),
-                                style: GoogleFonts.newsreader(
-                                  fontSize: 28,
-                                  fontWeight: FontWeight.w600,
-                                  color: textMain,
-                                  letterSpacing: -0.5,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-
-                    // Center Arrow Indicator
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 10),
-                      child: Container(
-                        width: 32,
-                        height: 32,
-                        decoration: BoxDecoration(
-                          color: cardBgHighest,
-                          shape: BoxShape.circle,
-                        ),
-                        child: Icon(
-                          Icons.arrow_forward_rounded,
-                          size: 16,
-                          color: primaryCol,
-                        ),
-                      ),
-                    ),
-
-                    // Ends At Card
-                    Expanded(
-                      child: GestureDetector(
-                        onTap: () => _pickTime(isStart: false),
-                        behavior: HitTestBehavior.opaque,
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 14,
-                            vertical: 12,
-                          ),
-                          decoration: BoxDecoration(
-                            color: cardBg,
-                            borderRadius: BorderRadius.circular(14),
-                            border: Border.all(color: borderCol),
-                            boxShadow: [
-                              BoxShadow(
-                                color: Colors.black.withValues(
-                                  alpha: isDark ? 0.2 : 0.03,
-                                ),
-                                blurRadius: 4,
-                                offset: const Offset(0, 1),
-                              ),
-                            ],
-                          ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'ENDS AT',
-                                style: GoogleFonts.plusJakartaSans(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w700,
-                                  letterSpacing: 0.5,
-                                  color: textMuted,
-                                ),
-                              ),
-                              const SizedBox(height: 4),
-                              Text(
-                                _formatTimeDisplay(_endHour, _endMinute),
-                                style: GoogleFonts.newsreader(
-                                  fontSize: 28,
-                                  fontWeight: FontWeight.w600,
-                                  color: textMain,
-                                  letterSpacing: -0.5,
+                              const SizedBox(height: 6),
+                              Align(
+                                alignment: AlignmentDirectional.centerEnd,
+                                child: TextButton(
+                                  key: const ValueKey(
+                                    'schedule-switch-to-permanent-btn',
+                                  ),
+                                  onPressed: () => _setPermanentBlock(true),
+                                  style: TextButton.styleFrom(
+                                    foregroundColor: primaryCol,
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 10,
+                                      vertical: 6,
+                                    ),
+                                    minimumSize: Size.zero,
+                                    tapTargetSize:
+                                        MaterialTapTargetSize.shrinkWrap,
+                                  ),
+                                  child: Text(
+                                    'Use Permanent',
+                                    style: GoogleFonts.plusJakartaSans(
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
                                 ),
                               ),
                             ],
                           ),
                         ),
+                      ],
+
+                      const SizedBox(height: 24),
+
+                      // Recurrence Days
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(
+                            'RECURRENCE DAYS',
+                            style: GoogleFonts.plusJakartaSans(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: 0.8,
+                              color: textMuted,
+                            ),
+                          ),
+                          Text(
+                            '${_daysOfWeek.length} days / week',
+                            style: GoogleFonts.plusJakartaSans(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              color: primaryCol,
+                            ),
+                          ),
+                        ],
                       ),
-                    ),
-                  ],
-                ),
+                      const SizedBox(height: 10),
 
-                const SizedBox(height: 24),
-
-                // Recurrence Days
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text(
-                      'RECURRENCE DAYS',
-                      style: GoogleFonts.plusJakartaSans(
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: 0.8,
-                        color: textMuted,
+                      // Day Presets
+                      Row(
+                        children: [
+                          _buildPresetButton(
+                            label: 'Everyday',
+                            isActive: _daysOfWeek.length == 7,
+                            onTap: () => _applyDayPreset('everyday'),
+                            primaryCol: primaryCol,
+                            cardBg: cardBg,
+                            borderCol: borderCol,
+                            textMain: textMain,
+                            textMuted: textMuted,
+                          ),
+                          const SizedBox(width: 8),
+                          _buildPresetButton(
+                            label: 'Weekdays',
+                            isActive:
+                                _daysOfWeek.length == 5 &&
+                                _daysOfWeek.contains(1) &&
+                                _daysOfWeek.contains(2) &&
+                                _daysOfWeek.contains(3) &&
+                                _daysOfWeek.contains(4) &&
+                                _daysOfWeek.contains(5),
+                            onTap: () => _applyDayPreset('weekdays'),
+                            primaryCol: primaryCol,
+                            cardBg: cardBg,
+                            borderCol: borderCol,
+                            textMain: textMain,
+                            textMuted: textMuted,
+                          ),
+                          const SizedBox(width: 8),
+                          _buildPresetButton(
+                            label: 'Weekends',
+                            isActive:
+                                _daysOfWeek.length == 2 &&
+                                _daysOfWeek.contains(6) &&
+                                _daysOfWeek.contains(7),
+                            onTap: () => _applyDayPreset('weekends'),
+                            primaryCol: primaryCol,
+                            cardBg: cardBg,
+                            borderCol: borderCol,
+                            textMain: textMain,
+                            textMuted: textMuted,
+                          ),
+                        ],
                       ),
-                    ),
-                    Text(
-                      '${_daysOfWeek.length} days / week',
-                      style: GoogleFonts.plusJakartaSans(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
-                        color: primaryCol,
+
+                      const SizedBox(height: 12),
+
+                      // 7 Day Toggle Squircle Buttons
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          _buildDayButton(
+                            1,
+                            'M',
+                            primaryCol,
+                            cardBg,
+                            borderCol,
+                            textMain,
+                            textMuted,
+                          ),
+                          _buildDayButton(
+                            2,
+                            'T',
+                            primaryCol,
+                            cardBg,
+                            borderCol,
+                            textMain,
+                            textMuted,
+                          ),
+                          _buildDayButton(
+                            3,
+                            'W',
+                            primaryCol,
+                            cardBg,
+                            borderCol,
+                            textMain,
+                            textMuted,
+                          ),
+                          _buildDayButton(
+                            4,
+                            'T',
+                            primaryCol,
+                            cardBg,
+                            borderCol,
+                            textMain,
+                            textMuted,
+                          ),
+                          _buildDayButton(
+                            5,
+                            'F',
+                            primaryCol,
+                            cardBg,
+                            borderCol,
+                            textMain,
+                            textMuted,
+                          ),
+                          _buildDayButton(
+                            6,
+                            'S',
+                            primaryCol,
+                            cardBg,
+                            borderCol,
+                            textMain,
+                            textMuted,
+                          ),
+                          _buildDayButton(
+                            7,
+                            'S',
+                            primaryCol,
+                            cardBg,
+                            borderCol,
+                            textMain,
+                            textMuted,
+                          ),
+                        ],
                       ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 10),
-
-                // Day Presets
-                Row(
-                  children: [
-                    _buildPresetButton(
-                      label: 'Everyday',
-                      isActive: _daysOfWeek.length == 7,
-                      onTap: () => _applyDayPreset('everyday'),
-                      primaryCol: primaryCol,
-                      cardBg: cardBg,
-                      borderCol: borderCol,
-                      textMain: textMain,
-                      textMuted: textMuted,
-                    ),
-                    const SizedBox(width: 8),
-                    _buildPresetButton(
-                      label: 'Weekdays',
-                      isActive:
-                          _daysOfWeek.length == 5 &&
-                          _daysOfWeek.contains(1) &&
-                          _daysOfWeek.contains(2) &&
-                          _daysOfWeek.contains(3) &&
-                          _daysOfWeek.contains(4) &&
-                          _daysOfWeek.contains(5),
-                      onTap: () => _applyDayPreset('weekdays'),
-                      primaryCol: primaryCol,
-                      cardBg: cardBg,
-                      borderCol: borderCol,
-                      textMain: textMain,
-                      textMuted: textMuted,
-                    ),
-                    const SizedBox(width: 8),
-                    _buildPresetButton(
-                      label: 'Weekends',
-                      isActive:
-                          _daysOfWeek.length == 2 &&
-                          _daysOfWeek.contains(6) &&
-                          _daysOfWeek.contains(7),
-                      onTap: () => _applyDayPreset('weekends'),
-                      primaryCol: primaryCol,
-                      cardBg: cardBg,
-                      borderCol: borderCol,
-                      textMain: textMain,
-                      textMuted: textMuted,
-                    ),
-                  ],
-                ),
-
-                const SizedBox(height: 12),
-
-                // 7 Day Toggle Squircle Buttons
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    _buildDayButton(
-                      1,
-                      'M',
-                      primaryCol,
-                      cardBg,
-                      borderCol,
-                      textMain,
-                      textMuted,
-                    ),
-                    _buildDayButton(
-                      2,
-                      'T',
-                      primaryCol,
-                      cardBg,
-                      borderCol,
-                      textMain,
-                      textMuted,
-                    ),
-                    _buildDayButton(
-                      3,
-                      'W',
-                      primaryCol,
-                      cardBg,
-                      borderCol,
-                      textMain,
-                      textMuted,
-                    ),
-                    _buildDayButton(
-                      4,
-                      'T',
-                      primaryCol,
-                      cardBg,
-                      borderCol,
-                      textMain,
-                      textMuted,
-                    ),
-                    _buildDayButton(
-                      5,
-                      'F',
-                      primaryCol,
-                      cardBg,
-                      borderCol,
-                      textMain,
-                      textMuted,
-                    ),
-                    _buildDayButton(
-                      6,
-                      'S',
-                      primaryCol,
-                      cardBg,
-                      borderCol,
-                      textMain,
-                      textMuted,
-                    ),
-                    _buildDayButton(
-                      7,
-                      'S',
-                      primaryCol,
-                      cardBg,
-                      borderCol,
-                      textMain,
-                      textMuted,
-                    ),
-                  ],
-                ),
-              ],
-            );
+                    ],
+                  );
 
             final savedRuleNote = _isEditingTemplate
                 ? Padding(
