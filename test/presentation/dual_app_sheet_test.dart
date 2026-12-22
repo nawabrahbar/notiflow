@@ -136,6 +136,12 @@ void main() {
   });
 
   group('showDualAppRulesSheet', () {
+    Future<void> flushFontsAndSettle(WidgetTester tester) async {
+      await tester.pump();
+      await tester.runAsync(() => GoogleFonts.pendingFonts());
+      await tester.pumpAndSettle();
+    }
+
     Future<void> pumpSheetHost(
       WidgetTester tester, {
       required Size size,
@@ -187,7 +193,7 @@ void main() {
           ),
         ),
       );
-      await tester.pumpAndSettle();
+      await flushFontsAndSettle(tester);
     }
 
     for (final mode in [ThemeMode.light, ThemeMode.dark]) {
@@ -212,7 +218,7 @@ void main() {
             );
 
             await tester.tap(find.byKey(const ValueKey('open-dual-sheet')));
-            await tester.pumpAndSettle();
+            await flushFontsAndSettle(tester);
             expect(tester.takeException(), isNull);
 
             expect(find.text('Cloned app detected'), findsOneWidget);
@@ -244,30 +250,33 @@ void main() {
             expect(find.textContaining('com.whatsapp'), findsNothing);
 
             // Verify bottom-sheet height <= 85% and tablet width <= 640.
-            final sheetRect = tester.getRect(find.byType(BottomSheet));
-            expect(sheetRect.height, lessThanOrEqualTo(size.height * 0.85 + 0.5));
+            final outerSheetRect = tester.getRect(find.byType(BottomSheet));
+            final innerSheetRect = tester.getRect(
+              find.byKey(const ValueKey('dual-app-sheet')),
+            );
+            expect(outerSheetRect.height, lessThanOrEqualTo(size.height * 0.85 + 0.5));
             if (size.width > 640) {
-              expect(sheetRect.width, lessThanOrEqualTo(640.5));
+              expect(innerSheetRect.width, lessThanOrEqualTo(640.5));
             }
 
             // Tap Apply same rules -> returns true.
             await tester.tap(find.byKey(const ValueKey('dual-app-apply')));
-            await tester.pumpAndSettle();
+            await flushFontsAndSettle(tester);
             expect(sheetResult, isTrue);
             expect(find.text('Cloned app detected'), findsNothing);
 
             // Re-open and tap Not now -> returns false.
             await tester.tap(find.byKey(const ValueKey('open-dual-sheet')));
-            await tester.pumpAndSettle();
+            await flushFontsAndSettle(tester);
             await tester.tap(find.byKey(const ValueKey('dual-app-not-now')));
-            await tester.pumpAndSettle();
+            await flushFontsAndSettle(tester);
             expect(sheetResult, isFalse);
 
             // Re-open and dismiss via barrier -> returns null.
             await tester.tap(find.byKey(const ValueKey('open-dual-sheet')));
-            await tester.pumpAndSettle();
+            await flushFontsAndSettle(tester);
             await tester.tapAt(const Offset(10, 10));
-            await tester.pumpAndSettle();
+            await flushFontsAndSettle(tester);
             expect(sheetResult, isNull);
             expect(tester.takeException(), isNull);
           },
@@ -291,7 +300,7 @@ void main() {
       );
 
       await tester.tap(find.byKey(const ValueKey('open-dual-sheet')));
-      await tester.pumpAndSettle();
+      await flushFontsAndSettle(tester);
       expect(tester.takeException(), isNull);
 
       expect(find.text('22:00 – 07:00 · Every day'), findsOneWidget);
@@ -315,7 +324,7 @@ void main() {
       );
 
       await tester.tap(find.byKey(const ValueKey('open-dual-sheet')));
-      await tester.pumpAndSettle();
+      await flushFontsAndSettle(tester);
       expect(tester.takeException(), isNull);
 
       expect(find.text('History-only recording will be enabled'), findsOneWidget);

@@ -42,6 +42,7 @@ Future<bool?> showDualAppRulesSheet(
           ),
         ),
         child: SafeArea(
+          key: const ValueKey('dual-app-sheet'),
           top: false,
           child: Center(
             heightFactor: 1,
