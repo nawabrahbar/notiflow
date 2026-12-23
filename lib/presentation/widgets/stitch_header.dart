@@ -11,7 +11,6 @@ import '../theme/app_theme.dart';
 /// - Adaptive Light (Botanical Sanctuary) and Dark (Botanical Nocturne) mode styling:
 ///   - Dark mode: Deep forest canvas (#101412), #E0E3E0 high-contrast text, #FCBC76 accent
 ///   - Light mode: Warm sanctuary canvas (#FEF8F6), #1D1B1A high-contrast text, #7D562D accent
-/// - Integrated interactive Theme Switch on the header across every page
 class StitchHeader extends StatelessWidget implements PreferredSizeWidget {
   final String title;
   final VoidCallback? onProfileTap;
@@ -96,10 +95,6 @@ class StitchHeader extends StatelessWidget implements PreferredSizeWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               ...?actions,
-              if (showThemeToggle) ...[
-                if (actions != null && actions!.isNotEmpty) const SizedBox(width: 6),
-                const StitchThemeSwitch(),
-              ],
             ],
           ),
         ],

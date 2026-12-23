@@ -39,6 +39,274 @@ class NotiflowDatabaseTest {
             key, "", true, "Scheduled", "Work", null, false
         )
 
+    private fun activityVersion(row: org.json.JSONObject): NotiflowDatabase.ActivityEventVersion {
+        val summaries = row.getJSONArray("hiddenSummaryVersions")
+        return NotiflowDatabase.ActivityEventVersion(
+            row.getLong("id"), row.getLong("activityRevision"),
+            (0 until summaries.length()).map {
+                val summary = summaries.getJSONObject(it)
+                NotiflowDatabase.ActivitySummaryVersion(summary.getLong("id"), summary.getLong("revision"))
+            }
+        )
+    }
+
+    @Test
+    fun legacyDeletionCleansOrphanSummaryButPreservesOtherProfile() {
+        val now = System.currentTimeMillis()
+        assertTrue(database.recordEvent(event("summary", now, "Summary").copy(isGroupSummary = true), null, 2000))
+        assertTrue(database.recordEvent(event("message", now + 10, "Message"), null, 2000))
+        assertTrue(database.recordEvent(event("clone-summary", now, "Clone summary").copy(isGroupSummary = true, userId = 999), null, 2000))
+        assertTrue(database.recordEvent(event("clone-message", now + 10, "Clone message").copy(userId = 999), null, 2000))
+        val events = JSONArray(database.getEventsJson(0))
+        val selected = (0 until events.length()).map { events.getJSONObject(it) }
+            .single { it.getString("title") == "Message" }
+
+        database.deleteEvents(listOf(selected.getLong("id")))
+
+        database.readableDatabase.rawQuery("SELECT user_id FROM notification_events WHERE is_group_summary = 1", null).use {
+            assertTrue(it.moveToFirst())
+            assertEquals(999, it.getInt(0))
+            assertFalse(it.moveToNext())
+        }
+    }
+
+    @Test
+    fun versionedDeletionPreservesButDoesNotRevealTheCapturedSummary() {
+        val now = System.currentTimeMillis()
+        assertTrue(database.recordEvent(event("summary", now, "Summary").copy(isGroupSummary = true), null, 2000))
+        assertTrue(database.recordEvent(event("message", now + 10, "Message"), null, 2000))
+        val before = JSONArray(database.getEventsJson(0))
+        assertEquals(1, before.length())
+        val message = before.getJSONObject(0)
+        assertEquals(1, message.getJSONArray("hiddenSummaryVersions").length())
+        val result = database.deleteActivityEventVersions(listOf(activityVersion(message)))
+        assertEquals(listOf(message.getLong("id")), result.deletedIds)
+        assertEquals(0, JSONArray(database.getEventsJson(0)).length())
+        database.close()
+        database = NotiflowDatabase(context, name)
+        assertEquals(0, JSONArray(database.getEventsJson(0)).length())
+        database.writableDatabase.rawQuery("SELECT COUNT(*) FROM notification_events WHERE is_group_summary = 1", null).use {
+            assertTrue(it.moveToFirst())
+            assertEquals(1, it.getInt(0))
+        }
+        database.writableDatabase.execSQL("UPDATE notification_events SET title = 'Updated summary' WHERE is_group_summary = 1")
+        assertEquals("Updated summary", JSONArray(database.getEventsJson(0)).getJSONObject(0).getString("title"))
+        database.resetAllData()
+        assertTrue(database.recordEvent(event("after-reset", now + 100, "After reset").copy(isGroupSummary = true), null, 2000))
+        assertEquals("After reset", JSONArray(database.getEventsJson(0)).getJSONObject(0).getString("title"))
+    }
+
+    @Test
+    fun deletionDoesNotSuppressUpdatedOrNewSummaryVersions() {
+        val now = System.currentTimeMillis()
+        val window = database.upsertWindow("com.example.chat", "Chat", "Work", now - 1000, now + 60000)
+        assertTrue(database.recordEvent(event("summary", now, "Summary").copy(isGroupSummary = true), window, 2000))
+        assertTrue(database.recordEvent(event("message", now + 10, "Message"), window, 2000))
+        val activity = JSONArray(database.getEventsJson(0)).getJSONObject(0)
+        val digest = JSONArray(database.getDigestJson(now)).getJSONObject(0).getJSONArray("events").getJSONObject(0)
+        assertEquals(activity.getJSONArray("hiddenSummaryVersions").toString(), digest.getJSONArray("hiddenSummaryVersions").toString())
+        database.writableDatabase.execSQL("UPDATE notification_events SET title = 'Changed summary' WHERE is_group_summary = 1")
+        database.writableDatabase.execSQL(
+            "INSERT INTO notification_events(package_name, user_id, title, post_time_ms, action, is_group_summary, backup_id) VALUES(?, ?, ?, ?, ?, ?, ?)",
+            arrayOf<Any>("com.example.chat", 0, "New summary", now + 20, "silenced", 1, "new-summary")
+        )
+        database.deleteActivityEventVersions(listOf(activityVersion(digest)))
+        val remaining = JSONArray(database.getEventsJson(0))
+        assertEquals(setOf("Changed summary", "New summary"), (0 until remaining.length()).map { remaining.getJSONObject(it).getString("title") }.toSet())
+    }
+
+    @Test
+    fun summaryMarkerWaitsUntilNoUnselectedSiblingRemains() {
+        val now = System.currentTimeMillis()
+        assertTrue(database.recordEvent(event("summary", now, "Summary").copy(isGroupSummary = true), null, 2000))
+        assertTrue(database.recordEvent(event("one", now + 10, "One"), null, 2000))
+        val first = activityVersion(JSONArray(database.getEventsJson(0)).getJSONObject(0))
+        assertTrue(database.recordEvent(event("two", now + 20, "Two"), null, 2000))
+        database.deleteActivityEventVersions(listOf(first))
+        database.readableDatabase.rawQuery("SELECT suppressed_summary_revision FROM notification_events WHERE is_group_summary = 1", null).use {
+            assertTrue(it.moveToFirst())
+            assertTrue(it.isNull(0))
+        }
+        val remaining = JSONArray(database.getEventsJson(0))
+        assertEquals(1, remaining.length())
+        assertEquals("Two", remaining.getJSONObject(0).getString("title"))
+        database.deleteActivityEventVersions(listOf(activityVersion(remaining.getJSONObject(0))))
+        assertEquals(0, JSONArray(database.getEventsJson(0)).length())
+    }
+
+    @Test
+    fun deletionOnlySuppressesRelatedSummariesForDeletedVersions() {
+        val now = System.currentTimeMillis()
+        assertTrue(database.recordEvent(event("summary", now, "Summary").copy(isGroupSummary = true), null, 2000))
+        assertTrue(database.recordEvent(event("message", now + 10, "Message"), null, 2000))
+        assertTrue(database.recordEvent(event("other-summary", now, "Other summary").copy(isGroupSummary = true, userId = 999), null, 2000))
+        val rows = JSONArray(database.getEventsJson(0))
+        val message = (0 until rows.length()).map { rows.getJSONObject(it) }.single { it.getString("title") == "Message" }
+        val other = (0 until rows.length()).map { rows.getJSONObject(it) }.single { it.getString("title") == "Other summary" }
+        val snapshot = activityVersion(message)
+        val forged = NotiflowDatabase.ActivitySummaryVersion(other.getLong("id"), other.getLong("activityRevision"))
+        val stale = snapshot.copy(revision = snapshot.revision + 1, hiddenSummaries = snapshot.hiddenSummaries + forged)
+        assertEquals(listOf(stale.id), database.deleteActivityEventVersions(listOf(stale)).staleIds)
+        database.deleteActivityEventVersions(listOf(snapshot.copy(hiddenSummaries = snapshot.hiddenSummaries + forged)))
+        val remaining = JSONArray(database.getEventsJson(0))
+        assertEquals(1, remaining.length())
+        assertEquals("Other summary", remaining.getJSONObject(0).getString("title"))
+    }
+
+    @Test
+    fun summaryMarkerFailureRollsBackSelectedDeletion() {
+        val now = System.currentTimeMillis()
+        assertTrue(database.recordEvent(event("summary", now, "Summary").copy(isGroupSummary = true), null, 2000))
+        assertTrue(database.recordEvent(event("message", now + 10, "Message"), null, 2000))
+        val snapshot = activityVersion(JSONArray(database.getEventsJson(0)).getJSONObject(0))
+        database.writableDatabase.execSQL(
+            "CREATE TRIGGER fail_summary_marker BEFORE UPDATE OF suppressed_summary_revision ON notification_events BEGIN SELECT RAISE(ABORT, 'test failure'); END"
+        )
+        try {
+            database.deleteActivityEventVersions(listOf(snapshot))
+            fail("Deletion and marker must roll back together")
+        } catch (_: android.database.sqlite.SQLiteException) {
+            val rows = JSONArray(database.getEventsJson(0))
+            assertEquals(1, rows.length())
+            assertEquals("Message", rows.getJSONObject(0).getString("title"))
+        }
+    }
+
+    @Test
+    fun snapshotDeletionPreservesChangedNewHiddenAndOtherProfileRows() {
+        val now = System.currentTimeMillis()
+        val original = database.upsertWindow("com.example.chat", "Chat", "Work", now - 1000, now + 60000)
+        val clone = database.upsertWindow("com.example.chat", "Chat (Dual)", "Work", now - 1000, now + 60000, 999)
+        assertTrue(database.recordEvent(event("summary", now).copy(isGroupSummary = true), original, 2000))
+        assertTrue(database.recordEvent(event("selected", now + 10, "Selected"), original, 2000))
+        assertTrue(database.recordEvent(event("changed", now + 20, "Changed"), original, 2000))
+        assertTrue(database.recordEvent(event("clone", now + 30, "Clone").copy(userId = 999), clone, 2000))
+        database.holdNotification("selected", "com.example.chat", original, now + 60000)
+        fun insightCount(): Int =
+            database.readableDatabase.rawQuery("SELECT COALESCE(SUM(allowed + silenced), 0) FROM insight_hours", null).use {
+                it.moveToFirst()
+                it.getInt(0)
+            }
+        val digestEvents = JSONArray(database.getDigestJson(now)).let { windows ->
+            (0 until windows.length()).map { windows.getJSONObject(it) }
+                .first { it.getLong("id") == original }.getJSONArray("events")
+        }
+        val snapshot = (0 until digestEvents.length()).map { digestEvents.getJSONObject(it) }
+        val selected = snapshot.first { it.getString("title") == "Selected" }
+        val changed = snapshot.first { it.getString("title") == "Changed" }
+        val activity = JSONArray(database.getEventsJson(0))
+        val selectedInActivity = (0 until activity.length()).map { activity.getJSONObject(it) }
+            .first { it.getString("id") == selected.getString("id") }
+        assertEquals(selected.getLong("activityRevision"), selectedInActivity.getLong("activityRevision"))
+        assertEquals(selected.getJSONArray("hiddenSummaryVersions").toString(), selectedInActivity.getJSONArray("hiddenSummaryVersions").toString())
+        assertTrue(database.recordEvent(event("changed", now + 3000, "Updated"), original, 2000))
+        assertTrue(database.recordEvent(event("new", now + 4000, "New"), original, 2000))
+        val insightsBeforeDelete = insightCount()
+
+        fun version(row: org.json.JSONObject) = NotiflowDatabase.ActivityEventVersion(
+            row.getLong("id"), row.getLong("activityRevision")
+        )
+        val result = database.deleteActivityEventVersions(listOf(version(selected), version(changed)))
+        assertEquals(listOf(selected.getLong("id")), result.deletedIds)
+        assertEquals(listOf(changed.getLong("id")), result.staleIds)
+        assertTrue(result.removedKeys.isEmpty()) // The selected notification is still held.
+        assertNotNull(database.getHeld("selected"))
+        assertEquals(insightsBeforeDelete, insightCount())
+        val remaining = JSONArray(database.getDigestJson(now)).let { windows ->
+            (0 until windows.length()).flatMap { index ->
+                val events = windows.getJSONObject(index).getJSONArray("events")
+                (0 until events.length()).map { events.getJSONObject(it).getString("title") }
+            }.toSet()
+        }
+        assertEquals(setOf("Updated", "New", "Clone"), remaining)
+        val db = database.readableDatabase
+        db.rawQuery("SELECT COUNT(*) FROM notification_events WHERE is_group_summary = 1", null).use {
+            assertTrue(it.moveToFirst())
+            assertEquals(1, it.getInt(0))
+        }
+        assertEquals(2, database.getOpenWindows(now).size)
+    }
+
+    @Test
+    fun snapshotDeletionRetainsCacheKeysStillUsedByOtherRows() {
+        val now = System.currentTimeMillis()
+        assertTrue(database.recordEvent(event("shared", now, "First"), null, 2000))
+        assertTrue(database.recordEvent(event("shared", now + 3000, "Second"), null, 2000))
+        val rows = JSONArray(database.getEventsJson(0))
+        val first = rows.getJSONObject(0)
+        val result = database.deleteActivityEventVersions(listOf(
+            NotiflowDatabase.ActivityEventVersion(first.getLong("id"), first.getLong("activityRevision"))
+        ))
+        assertTrue(result.removedKeys.isEmpty())
+        assertEquals(1, JSONArray(database.getEventsJson(0)).length())
+    }
+
+    @Test
+    fun snapshotDeletionDetectsReviewChangesAndRollsBackOnFailure() {
+        val now = System.currentTimeMillis()
+        val window = database.upsertWindow("com.example.chat", "Chat", "Work", now - 1000, now + 60000)
+        database.recordEvent(event("one", now, "One"), window, 2000)
+        database.recordEvent(event("two", now + 10, "Two"), window, 2000)
+        fun rows(): List<org.json.JSONObject> {
+            val array = JSONArray(database.getDigestJson(now)).getJSONObject(0).getJSONArray("events")
+            return (0 until array.length()).map { array.getJSONObject(it) }
+        }
+        fun version(row: org.json.JSONObject) = NotiflowDatabase.ActivityEventVersion(
+            row.getLong("id"), row.getLong("activityRevision")
+        )
+        val before = rows()
+        database.markDigestEventsReviewed(window, listOf(NotiflowDatabase.DigestEventVersion(
+            before[0].getLong("id"), before[0].getLong("digestRevision")
+        )))
+        assertEquals(listOf(before[0].getLong("id")), database.deleteActivityEventVersions(listOf(version(before[0]))).staleIds)
+
+        val fresh = rows().map(::version)
+        database.writableDatabase.execSQL(
+            "CREATE TRIGGER fail_activity_delete BEFORE DELETE ON notification_events WHEN OLD.id = ${fresh[1].id} BEGIN SELECT RAISE(ABORT, 'test failure'); END"
+        )
+        try {
+            database.deleteActivityEventVersions(fresh)
+            fail("Deletion should roll back")
+        } catch (_: android.database.sqlite.SQLiteException) {
+            assertEquals(2, rows().size)
+        }
+    }
+
+    @Test
+    fun cloneWindowsEventsAndHeldNotificationsKeepTheirProfileIdentity() {
+        val now = System.currentTimeMillis()
+        val original = database.upsertWindow("com.example.chat", "Chat", "Original", now - 1000, now + 60000)
+        val clone = database.upsertWindow("com.example.chat", "Chat (Dual)", "Clone", now - 1000, now + 60000, 999)
+        assertNotEquals(original, clone)
+        assertTrue(database.recordEvent(event("original", now), original, 2000))
+        assertTrue(database.recordEvent(event("clone", now).copy(userId = 999), clone, 2000))
+        database.holdNotification("clone", "com.example.chat", clone, now + 60000, 999)
+
+        assertEquals(999, database.getHeld("clone")!!.userId)
+        assertEquals(setOf(0, 999), database.getOpenWindows(now).map { it.userId }.toSet())
+        val events = JSONArray(database.getEventsJson(0))
+        assertEquals(setOf(0, 999), (0 until events.length()).map { events.getJSONObject(it).getInt("userId") }.toSet())
+        val digest = JSONArray(database.getDigestJson(now))
+        assertEquals(setOf(0, 999), (0 until digest.length()).map { digest.getJSONObject(it).getInt("userId") }.toSet())
+        val activity = org.json.JSONObject(database.getBackupSnapshot(setOf("silenced", "digest"), false, now + 120000))
+            .getJSONObject("activity")
+        for (field in listOf("events", "windows")) {
+            val entries = activity.getJSONArray(field)
+            assertEquals(setOf(0, 999), (0 until entries.length()).map { entries.getJSONObject(it).getInt("userId") }.toSet())
+        }
+
+        database.close()
+        database = NotiflowDatabase(context, name)
+        assertEquals(999, database.getHeld("clone")!!.userId)
+        assertEquals(2, JSONArray(database.getDigestJson(now)).length())
+        database.resetAllData()
+        database.close()
+        database = NotiflowDatabase(context, name)
+        assertTrue(database.getAllHeld().isEmpty())
+        assertEquals(0, JSONArray(database.getEventsJson(0)).length())
+        assertEquals(0, JSONArray(database.getDigestJson(now)).length())
+    }
+
     @Test
     fun sensitiveNewEventsAreHiddenWithoutChangingExistingOrImportedContent() {
         database.recordEvent(event("old", 1000, "Before"), null, 2000)
@@ -192,6 +460,7 @@ class NotiflowDatabaseTest {
     @Test
     fun versionTwoUpgradeKeepsExistingRowsWithoutHistoryClassification() {
         database.close()
+        context.deleteDatabase("$name.encrypted")
         context.openOrCreateDatabase(name, Context.MODE_PRIVATE, null).use { db ->
             db.execSQL("""
                 CREATE TABLE notification_events (
@@ -226,7 +495,13 @@ class NotiflowDatabaseTest {
         val events = JSONArray(database.getEventsJson(0))
         assertEquals(1, events.length())
         assertEquals("Before upgrade", events.getJSONObject(0).getString("title"))
+        assertEquals(0, events.getJSONObject(0).getInt("userId"))
         assertFalse(events.getJSONObject(0).getBoolean("isHistoryOnly"))
+        assertEquals(1L, events.getJSONObject(0).getLong("activityRevision"))
+        database.readableDatabase.rawQuery("SELECT suppressed_summary_revision FROM notification_events", null).use {
+            assertTrue(it.moveToFirst())
+            assertTrue(it.isNull(0))
+        }
         assertTrue(JSONArray(database.getDigestJson(100000)).getJSONObject(0).getBoolean("reviewed"))
         fun backupId(table: String): String =
             database.readableDatabase.rawQuery("SELECT backup_id FROM $table", null).use {
@@ -244,6 +519,7 @@ class NotiflowDatabaseTest {
     @Test
     fun versionFiveUpgradePreservesReviewedAndUnreadDigestEvents() {
         database.close()
+        context.deleteDatabase("$name.encrypted")
         context.openOrCreateDatabase(name, Context.MODE_PRIVATE, null).use { db ->
             db.execSQL("""
                 CREATE TABLE notification_events (

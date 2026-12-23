@@ -6,15 +6,22 @@ import android.content.Intent
 import android.content.SharedPreferences
 import android.app.AlarmManager
 import android.app.PendingIntent
+import androidx.core.app.NotificationManagerCompat
 import org.json.JSONObject
 import java.util.Calendar
+
+internal fun appKeyFor(packageName: String, userId: Int = 0): String =
+    if (userId == 0) packageName else "$packageName#$userId"
 
 data class NativeManagedApp(
     val id: String,
     val packageName: String,
     val enabled: Boolean,
-    val isHistoryOnly: Boolean = false
-)
+    val isHistoryOnly: Boolean = false,
+    val userId: Int = 0
+) {
+    val appKey: String get() = appKeyFor(packageName, userId)
+}
 
 data class NativeTimeOfDay(
     val hour: Int,
@@ -116,9 +123,10 @@ class NativeScheduleEvaluator {
                     id = obj.getString("id"),
                     packageName = obj.getString("packageName"),
                     enabled = obj.optBoolean("enabled", true),
-                    isHistoryOnly = obj.optBoolean("isHistoryOnly", false)
+                    isHistoryOnly = obj.optBoolean("isHistoryOnly", false),
+                    userId = obj.optInt("userId", 0)
                 )
-                appsMap[app.packageName] = app
+                appsMap[app.appKey] = app
             }
             cachedApps = appsMap
 
@@ -175,13 +183,14 @@ class NativeScheduleEvaluator {
                 )
                 overridesMap[ov.appId] = ov
 
-                // Also map packageName <-> appId for per-app overrides so lookups succeed either way
+                // Also map appKey <-> appId for per-app overrides so lookups succeed either way
                 val matchingApp = appsMap.values.firstOrNull {
                     it.id.equals(ov.appId, ignoreCase = true) ||
-                        it.packageName.equals(ov.appId, ignoreCase = true)
+                        it.appKey.equals(ov.appId, ignoreCase = true) ||
+                        (it.userId == 0 && it.packageName.equals(ov.appId, ignoreCase = true))
                 }
                 if (matchingApp != null) {
-                    overridesMap[matchingApp.packageName] = ov
+                    overridesMap[matchingApp.appKey] = ov
                     overridesMap[matchingApp.id] = ov
                 }
             }
@@ -250,16 +259,18 @@ class NativeScheduleEvaluator {
         return false
     }
 
-    private fun findManagedApp(packageName: String): NativeManagedApp? {
-        return cachedApps[packageName]
-            ?: cachedApps.entries.firstOrNull { it.key.equals(packageName, ignoreCase = true) }?.value
+    private fun findManagedApp(packageName: String, userId: Int = 0): NativeManagedApp? {
+        val key = appKeyFor(packageName, userId)
+        return cachedApps[key]
+            ?: cachedApps.entries.firstOrNull { it.key.equals(key, ignoreCase = true) }?.value
     }
 
     fun evaluateNotification(
         packageName: String,
         postTimeMs: Long,
         category: String = "",
-        title: String = ""
+        title: String = "",
+        userId: Int = 0
     ): NativeEvaluationDecision {
         // Keep the legacy repeat-caller implementation below dormant for future research.
         if (isCallNotification(category, false)) {
@@ -269,9 +280,10 @@ class NativeScheduleEvaluator {
                 reason = "Call notification left untouched"
             )
         }
-        val app = findManagedApp(packageName)
-        val appOverride = (if (app != null) cachedOverrides[app.id] ?: cachedOverrides[app.packageName] else null)
-            ?: cachedOverrides[packageName]
+        val appKey = appKeyFor(packageName, userId)
+        val app = findManagedApp(packageName, userId)
+        val appOverride = (if (app != null) cachedOverrides[app.id] ?: cachedOverrides[app.appKey] else null)
+            ?: cachedOverrides[appKey]
 
         // 0. A paused (disabled) app always lets notifications through, even while a temporary mute is running
         if (app != null && !app.enabled) {
@@ -451,13 +463,15 @@ class NativeScheduleEvaluator {
         packageName: String,
         postTimeMs: Long,
         category: String = "",
-        title: String = ""
+        title: String = "",
+        userId: Int = 0
     ): Boolean {
         return evaluateNotification(
             packageName = packageName,
             postTimeMs = postTimeMs,
             category = category,
-            title = title
+            title = title,
+            userId = userId
         ).shouldBlock
     }
 
@@ -473,9 +487,10 @@ class NativeScheduleEvaluator {
     fun findSilencedWindow(
         packageName: String,
         timeMs: Long,
-        maxScanDays: Int = 8
+        maxScanDays: Int = 8,
+        userId: Int = 0
     ): Pair<Long, Long>? {
-        if (!evaluateNotification(packageName, timeMs).shouldBlock) return null
+        if (!evaluateNotification(packageName, timeMs, userId = userId).shouldBlock) return null
         val minuteMs = 60_000L
         val maxSteps = maxScanDays * 24 * 60
         val baseMinute = timeMs - Math.floorMod(timeMs, minuteMs)
@@ -484,7 +499,7 @@ class NativeScheduleEvaluator {
         var probe = baseMinute
         for (i in 0 until maxSteps) {
             val next = probe + minuteMs
-            if (!evaluateNotification(packageName, next).shouldBlock) {
+            if (!evaluateNotification(packageName, next, userId = userId).shouldBlock) {
                 end = probe
                 break
             }
@@ -496,7 +511,7 @@ class NativeScheduleEvaluator {
         probe = baseMinute
         for (i in 0 until maxSteps) {
             val prev = probe - minuteMs
-            if (!evaluateNotification(packageName, prev).shouldBlock) {
+            if (!evaluateNotification(packageName, prev, userId = userId).shouldBlock) {
                 start = probe
                 break
             }
@@ -506,13 +521,13 @@ class NativeScheduleEvaluator {
         return Pair(start, end)
     }
 
-    fun isManagedPackage(packageName: String): Boolean {
-        val app = findManagedApp(packageName) ?: return false
+    fun isManagedPackage(packageName: String, userId: Int = 0): Boolean {
+        val app = findManagedApp(packageName, userId) ?: return false
         return app.enabled
     }
 
-    fun isHistoryOnlyPackage(packageName: String): Boolean =
-        findManagedApp(packageName)?.isHistoryOnly == true
+    fun isHistoryOnlyPackage(packageName: String, userId: Int = 0): Boolean =
+        findManagedApp(packageName, userId)?.isHistoryOnly == true
 
     private fun formatRuleWindow(rule: NativeScheduleRule): String {
         if (rule.mode == "allDayAllow" || rule.mode == "allDayBlock") {
@@ -567,6 +582,16 @@ class NativeScheduleStore(context: Context) {
             "com.notificationhandler.notification_handler.PhoneSilenceReceiver"
         val resetLock = Any()
 
+        // Shared across listener and bridge NativeScheduleStore instances so rule edits
+        // and resets keep the listener's fast-path held index consistent.
+        internal val heldKeys = java.util.concurrent.ConcurrentHashMap<String, Long>()
+        internal val pendingHeldKeys = mutableMapOf<String, Long>()
+        internal var resetGeneration = 0L
+
+        @Volatile
+        var isHeldKeysLoaded: Boolean = false
+            internal set
+
         @Volatile
         var onActivityUpdatedListener: (() -> Unit)? = null
         @Volatile
@@ -587,6 +612,17 @@ class NativeScheduleStore(context: Context) {
 
     // Last computed silenced window per package, valid while the payload is unchanged.
     private val windowCache = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, Long>>()
+
+    enum class FastHideOutcome { NONE, SNOOZED, CANCELLED }
+
+    data class FastPathDecision(
+        val decision: NativeEvaluationDecision,
+        val snoozeDurationMs: Long? = null,
+        val releaseAtMs: Long? = null,
+        val isKnownHeld: Boolean = false,
+        val payloadSnapshot: String? = null,
+        val resetGeneration: Long = NativeScheduleStore.resetGeneration
+    )
 
     init {
         cleanupLegacyPhoneSound()
@@ -727,6 +763,309 @@ class NativeScheduleStore(context: Context) {
         ).shouldBlock
     }
 
+    /**
+     * Pure in-memory evaluation for the heads-up pop-up fast-path.
+     * Performs no SQLite I/O, no PackageManager lookups, and no DigestNotifier scheduling.
+     */
+    fun evaluateFast(
+        packageName: String,
+        evaluationTimeMs: Long,
+        category: String = "",
+        notificationKey: String = "",
+        canSnooze: Boolean = false,
+        userId: Int = 0
+    ): FastPathDecision {
+        reloadIfChanged()
+        val snapshot = lastLoadedPayload
+        val decision = evaluator.evaluateNotification(
+            packageName = packageName,
+            postTimeMs = evaluationTimeMs,
+            category = category,
+            userId = userId
+        )
+        val heldRelease = if (notificationKey.isNotBlank()) heldKeys[notificationKey] else null
+        val isKnownHeld = heldRelease != null &&
+            heldRelease + 2 * DigestPlanner.MINUTE_MS >= evaluationTimeMs
+        if (!decision.shouldBlock) {
+            return FastPathDecision(
+                decision = decision,
+                isKnownHeld = isKnownHeld,
+                payloadSnapshot = snapshot
+            )
+        }
+        val window = silencedWindowFor(packageName, evaluationTimeMs, userId = userId)
+        val action = DigestPlanner.holdAction(
+            shouldBlock = true,
+            canSnooze = canSnooze && notificationKey.isNotBlank(),
+            window = window,
+            nowMs = evaluationTimeMs
+        )
+        return if (action is DigestPlanner.HoldAction.Snooze) {
+            FastPathDecision(
+                decision = decision.copy(snoozeDurationMs = action.durationMs),
+                snoozeDurationMs = action.durationMs,
+                releaseAtMs = action.releaseAtMs,
+                isKnownHeld = isKnownHeld,
+                payloadSnapshot = snapshot
+            )
+        } else {
+            FastPathDecision(
+                decision = decision,
+                isKnownHeld = isKnownHeld,
+                payloadSnapshot = snapshot
+            )
+        }
+    }
+
+    /**
+     * Persists triage activity, held-notification tracking, snooze-pile eviction, and digest
+     * scheduling off the listener binder thread after [evaluateFast] has already hidden the popup.
+     */
+    fun recordFastPathNotification(
+        packageName: String,
+        postTimeMs: Long,
+        appName: String = "",
+        title: String = "",
+        message: String = "",
+        subText: String = "",
+        category: String = "",
+        isGroupSummary: Boolean = false,
+        notificationKey: String = "",
+        conversationKey: String = "",
+        evaluationTimeMs: Long = postTimeMs,
+        isSelfMessage: Boolean = false,
+        fast: FastPathDecision,
+        hiddenAction: FastHideOutcome,
+        controller: HeldNotificationController? = null,
+        userId: Int = 0
+    ) = synchronized(resetLock) {
+        if (fast.resetGeneration != resetGeneration) return@synchronized
+        reloadIfChanged()
+        var effectiveDecision = fast.decision
+        var effectiveHiddenAction = hiddenAction
+        var effectiveReleaseAtMs = fast.releaseAtMs
+        val payloadChanged = lastLoadedPayload != fast.payloadSnapshot
+
+        // If rules changed while this worker task was queued, re-evaluate an in-flight snooze
+        // for both returning originals (held != null) and new posts (held == null) so this
+        // notification stays aligned with the latest rules even if reconcileHeld already ran.
+        if (payloadChanged &&
+            hiddenAction == FastHideOutcome.SNOOZED &&
+            notificationKey.isNotBlank()
+        ) {
+            val nowMs = System.currentTimeMillis()
+            val latestDecision = evaluator.evaluateNotification(
+                packageName = packageName,
+                postTimeMs = nowMs,
+                category = category,
+                title = title,
+                userId = userId
+            )
+            if (!latestDecision.shouldBlock) {
+                controller?.snooze(notificationKey, DigestPlanner.RELEASE_NOW_MS)
+                effectiveDecision = latestDecision
+                effectiveHiddenAction = FastHideOutcome.NONE
+                effectiveReleaseAtMs = null
+            } else {
+                val latestWindow = silencedWindowFor(packageName, nowMs, userId = userId)
+                val latestAction = DigestPlanner.holdAction(
+                    shouldBlock = true,
+                    canSnooze = true,
+                    window = latestWindow,
+                    nowMs = nowMs
+                )
+                when (latestAction) {
+                    is DigestPlanner.HoldAction.Snooze -> {
+                        if (latestAction.releaseAtMs != fast.releaseAtMs) {
+                            if (controller?.snooze(notificationKey, latestAction.durationMs) == true) {
+                                effectiveReleaseAtMs = latestAction.releaseAtMs
+                            } else {
+                                controller?.cancel(notificationKey)
+                                effectiveHiddenAction = FastHideOutcome.CANCELLED
+                                effectiveReleaseAtMs = null
+                            }
+                        }
+                        effectiveDecision = latestDecision.copy(snoozeDurationMs = latestAction.durationMs)
+                    }
+                    else -> {
+                        controller?.cancel(notificationKey)
+                        effectiveDecision = latestDecision
+                        effectiveHiddenAction = FastHideOutcome.CANCELLED
+                        effectiveReleaseAtMs = null
+                    }
+                }
+            }
+        }
+
+        val held = if (notificationKey.isNotBlank()) heldOrNull(notificationKey, evaluationTimeMs) else null
+        if (held != null) {
+            try {
+                if (!effectiveDecision.shouldBlock) {
+                    database.finishHeld(held.key, NotiflowDatabase.DELIVERY_RELEASED)
+                    heldKeys.remove(held.key)
+                    onActivityUpdatedListener?.invoke()
+                } else if (effectiveHiddenAction == FastHideOutcome.SNOOZED && effectiveReleaseAtMs != null) {
+                    database.updateHeldRelease(held.key, effectiveReleaseAtMs)
+                    heldKeys[held.key] = effectiveReleaseAtMs
+                } else {
+                    database.finishHeld(held.key, NotiflowDatabase.DELIVERY_REMOVED)
+                    heldKeys.remove(held.key)
+                }
+            } catch (_: Exception) {
+            }
+            return@synchronized
+        }
+
+        // If an in-flight snooze was just released because rules unblocked it, let Android's
+        // returning post be evaluated and recorded normally rather than double-logging it here.
+        if (payloadChanged &&
+            hiddenAction == FastHideOutcome.SNOOZED &&
+            !effectiveDecision.shouldBlock
+        ) {
+            return@synchronized
+        }
+
+        val hasContent = title.isNotBlank() || message.isNotBlank()
+        val shouldRecord = (effectiveDecision.shouldBlock || effectiveDecision.isManagedOrOverridden) &&
+            (!isGroupSummary || hasContent) && !isSelfMessage
+
+        var windowId: Long? = null
+        if (shouldRecord) {
+            windowId = recordTriageEvent(
+                packageName = packageName,
+                appName = appName,
+                title = title,
+                message = message,
+                subText = subText,
+                category = category,
+                postTimeMs = postTimeMs,
+                isBlocked = effectiveDecision.shouldBlock,
+                reason = effectiveDecision.reason,
+                ruleName = effectiveDecision.ruleName,
+                timeWindow = effectiveDecision.timeWindow,
+                isGroupSummary = isGroupSummary,
+                notificationKey = notificationKey,
+                conversationKey = conversationKey,
+                isHistoryOnly = evaluator.isHistoryOnlyPackage(packageName, userId),
+                userId = userId
+            )
+        }
+
+        if (effectiveDecision.shouldBlock && effectiveHiddenAction == FastHideOutcome.SNOOZED &&
+            notificationKey.isNotBlank() && effectiveReleaseAtMs != null
+        ) {
+            try {
+                val evicted = database.holdNotification(notificationKey, packageName, windowId, effectiveReleaseAtMs, userId)
+                heldKeys[notificationKey] = effectiveReleaseAtMs
+                cancelEvictedHeld(evicted, controller)
+                DigestNotifier.reschedule(appContext)
+            } catch (_: Exception) {
+                // Fall back to cancelling when the hold cannot be stored.
+                controller?.cancel(notificationKey)
+            }
+        }
+    }
+
+    /**
+     * Adopts a snoozed notification found on reconnect that is not yet in `held_notifications`
+     * (e.g., if the process died between fast-path `snooze()` and the async DB write) when its
+     * package is currently inside a finite blocked window.
+     */
+    fun adoptOrphanedSnoozedNotification(
+        packageName: String,
+        postTimeMs: Long,
+        appName: String,
+        title: String,
+        message: String,
+        subText: String,
+        category: String,
+        isGroupSummary: Boolean,
+        notificationKey: String,
+        conversationKey: String,
+        isSelfMessage: Boolean,
+        controller: HeldNotificationController?,
+        userId: Int = 0
+    ) = synchronized(resetLock) {
+        if (notificationKey.isBlank()) return@synchronized
+        if (database.getHeld(notificationKey) != null) return@synchronized
+        reloadIfChanged()
+        val nowMs = System.currentTimeMillis()
+        val decision = evaluator.evaluateNotification(
+            packageName = packageName,
+            postTimeMs = nowMs,
+            category = category,
+            title = title,
+            userId = userId
+        )
+        if (!decision.shouldBlock) return@synchronized
+        val window = silencedWindowFor(packageName, nowMs, userId = userId) ?: return@synchronized
+        val action = DigestPlanner.holdAction(
+            shouldBlock = true,
+            canSnooze = true,
+            window = window,
+            nowMs = nowMs
+        )
+        if (action !is DigestPlanner.HoldAction.Snooze) return@synchronized
+
+        val hasContent = title.isNotBlank() || message.isNotBlank()
+        val shouldRecord = (!isGroupSummary || hasContent) && !isSelfMessage
+        var windowId: Long? = null
+        if (shouldRecord) {
+            windowId = recordTriageEvent(
+                packageName = packageName,
+                appName = appName,
+                title = title,
+                message = message,
+                subText = subText,
+                category = category,
+                postTimeMs = postTimeMs,
+                isBlocked = true,
+                reason = decision.reason,
+                ruleName = decision.ruleName,
+                timeWindow = decision.timeWindow,
+                isGroupSummary = isGroupSummary,
+                notificationKey = notificationKey,
+                conversationKey = conversationKey,
+                isHistoryOnly = evaluator.isHistoryOnlyPackage(packageName, userId),
+                userId = userId
+            )
+        }
+        try {
+            val evicted = database.holdNotification(notificationKey, packageName, windowId, action.releaseAtMs, userId)
+            heldKeys[notificationKey] = action.releaseAtMs
+            cancelEvictedHeld(evicted, controller)
+        } catch (_: Exception) {
+        }
+    }
+
+    fun syncHeldKeysFromDb() = synchronized(resetLock) {
+        try {
+            val allHeld = database.getAllHeld()
+            val fresh = HashMap<String, Long>(allHeld.size)
+            for (h in allHeld) fresh[h.key] = h.releaseAtMs
+            heldKeys.clear()
+            heldKeys.putAll(fresh)
+            isHeldKeysLoaded = true
+        } catch (_: Exception) {
+        }
+    }
+
+    fun isKeyHeldInDb(key: String): Boolean {
+        return try {
+            database.getHeld(key) != null
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun cancelEvictedHeld(evictedKeys: List<String>, controller: HeldNotificationController?) {
+        if (evictedKeys.isEmpty()) return
+        for (evictedKey in evictedKeys) {
+            heldKeys.remove(evictedKey)
+            controller?.cancel(evictedKey)
+        }
+    }
+
     fun evaluateAndRecordNotification(
         packageName: String,
         postTimeMs: Long,
@@ -791,7 +1130,9 @@ class NativeScheduleStore(context: Context) {
         )
         if (action is DigestPlanner.HoldAction.Snooze) {
             try {
-                database.holdNotification(notificationKey, packageName, windowId, action.releaseAtMs)
+                val evicted = database.holdNotification(notificationKey, packageName, windowId, action.releaseAtMs)
+                heldKeys[notificationKey] = action.releaseAtMs
+                cancelEvictedHeld(evicted, NotificationHandlerListenerService.controller)
                 DigestNotifier.reschedule(appContext)
                 return decision.copy(snoozeDurationMs = action.durationMs)
             } catch (_: Exception) {
@@ -807,6 +1148,7 @@ class NativeScheduleStore(context: Context) {
             val held = database.getHeld(key) ?: return null
             if (held.releaseAtMs + 2 * DigestPlanner.MINUTE_MS < nowMs) {
                 database.finishHeld(key, NotiflowDatabase.DELIVERY_REMOVED)
+                heldKeys.remove(key)
                 null
             } else held
         } catch (_: Exception) {
@@ -827,16 +1169,19 @@ class NativeScheduleStore(context: Context) {
         try {
             if (!decision.shouldBlock) {
                 database.finishHeld(held.key, NotiflowDatabase.DELIVERY_RELEASED)
+                heldKeys.remove(held.key)
                 onActivityUpdatedListener?.invoke()
                 return decision.copy(isReturningOriginal = true)
             }
-            val window = silencedWindowFor(held.packageName, nowMs)
+            val window = silencedWindowFor(held.packageName, nowMs, userId = held.userId)
             val action = DigestPlanner.holdAction(true, canSnooze, window, nowMs)
             if (action is DigestPlanner.HoldAction.Snooze) {
                 database.updateHeldRelease(held.key, action.releaseAtMs)
+                heldKeys[held.key] = action.releaseAtMs
                 return decision.copy(snoozeDurationMs = action.durationMs, isReturningOriginal = true)
             }
             database.finishHeld(held.key, NotiflowDatabase.DELIVERY_REMOVED)
+            heldKeys.remove(held.key)
         } catch (_: Exception) {
         }
         return decision.copy(isReturningOriginal = true)
@@ -845,6 +1190,7 @@ class NativeScheduleStore(context: Context) {
     /** Marks a held notification removed by its source app during the window. */
     fun onHeldNotificationRemoved(key: String) {
         try {
+            heldKeys.remove(key)
             if (database.getHeld(key) != null) {
                 database.finishHeld(key, NotiflowDatabase.DELIVERY_REMOVED)
                 onActivityUpdatedListener?.invoke()
@@ -857,6 +1203,7 @@ class NativeScheduleStore(context: Context) {
     /** A previously held notification returned with call metadata; leave it visible. */
     fun onHeldNotificationReleased(key: String) {
         try {
+            heldKeys.remove(key)
             if (database.getHeld(key) != null) {
                 database.finishHeld(key, NotiflowDatabase.DELIVERY_RELEASED)
                 onActivityUpdatedListener?.invoke()
@@ -873,7 +1220,10 @@ class NativeScheduleStore(context: Context) {
     fun dropLostHeld(presentKeys: Set<String>) {
         try {
             for (held in database.getAllHeld()) {
-                if (held.key !in presentKeys) database.finishHeld(held.key, NotiflowDatabase.DELIVERY_REMOVED)
+                if (held.key !in presentKeys) {
+                    database.finishHeld(held.key, NotiflowDatabase.DELIVERY_REMOVED)
+                    heldKeys.remove(held.key)
+                }
             }
         } catch (_: Exception) {
         }
@@ -888,15 +1238,19 @@ class NativeScheduleStore(context: Context) {
         try {
             val now = System.currentTimeMillis()
             val eval = NativeScheduleEvaluator().apply { parsePayload(prefs.getString(KEY_PAYLOAD, null)) }
-            val windows = HashMap<String, Pair<Long, Long>?>()
-            val blocked = HashMap<String, Boolean>()
-            fun windowFor(pkg: String) = windows.getOrPut(pkg) { eval.findSilencedWindow(pkg, now) }
-            fun blockedFor(pkg: String) = blocked.getOrPut(pkg) { eval.evaluateNotification(pkg, now).shouldBlock }
+            val windows = HashMap<Pair<String, Int>, Pair<Long, Long>?>()
+            val blocked = HashMap<Pair<String, Int>, Boolean>()
+            fun windowFor(pkg: String, userId: Int) = windows.getOrPut(pkg to userId) {
+                eval.findSilencedWindow(pkg, now, userId = userId)
+            }
+            fun blockedFor(pkg: String, userId: Int) = blocked.getOrPut(pkg to userId) {
+                eval.evaluateNotification(pkg, now, userId = userId).shouldBlock
+            }
 
             var changed = false
             val currentMinute = now - Math.floorMod(now, DigestPlanner.MINUTE_MS)
             for (w in database.getOpenWindows(now)) {
-                val current = windowFor(w.packageName)
+                val current = windowFor(w.packageName, w.userId)
                 if (current == null) {
                     database.updateWindowEnd(w.id, maxOf(w.startMs, currentMinute - DigestPlanner.MINUTE_MS))
                     changed = true
@@ -908,12 +1262,14 @@ class NativeScheduleStore(context: Context) {
 
             for (held in database.getAllHeld()) {
                 val action = DigestPlanner.reconcileHeld(
-                    held.releaseAtMs, blockedFor(held.packageName), windowFor(held.packageName), now
+                    held.releaseAtMs, blockedFor(held.packageName, held.userId),
+                    windowFor(held.packageName, held.userId), now
                 )
                 when (action) {
                     is DigestPlanner.HeldAction.Resnooze ->
                         if (controller?.snooze(held.key, action.durationMs) == true) {
                             database.updateHeldRelease(held.key, action.releaseAtMs)
+                            heldKeys[held.key] = action.releaseAtMs
                         } else if (failOnError) {
                             error("Could not extend a held notification")
                         }
@@ -924,6 +1280,7 @@ class NativeScheduleStore(context: Context) {
                     DigestPlanner.HeldAction.Cancel ->
                         if (controller?.cancel(held.key) == true) {
                             database.finishHeld(held.key, NotiflowDatabase.DELIVERY_REMOVED)
+                            heldKeys.remove(held.key)
                         } else if (failOnError) {
                             error("Could not cancel a held notification")
                         }
@@ -939,12 +1296,13 @@ class NativeScheduleStore(context: Context) {
         }
     }
 
-    private fun silencedWindowFor(packageName: String, timeMs: Long): Pair<Long, Long>? {
-        windowCache[packageName]?.let { cached ->
+    private fun silencedWindowFor(packageName: String, timeMs: Long, userId: Int = 0): Pair<Long, Long>? {
+        val cacheKey = appKeyFor(packageName, userId)
+        windowCache[cacheKey]?.let { cached ->
             if (timeMs >= cached.first && timeMs < cached.second + 60_000L) return cached
         }
-        val window = evaluator.findSilencedWindow(packageName, timeMs) ?: return null
-        windowCache[packageName] = window
+        val window = evaluator.findSilencedWindow(packageName, timeMs, userId = userId) ?: return null
+        windowCache[cacheKey] = window
         return window
     }
 
@@ -964,20 +1322,23 @@ class NativeScheduleStore(context: Context) {
         isGroupSummary: Boolean = false,
         notificationKey: String = "",
         conversationKey: String = "",
-        isHistoryOnly: Boolean = false
+        isHistoryOnly: Boolean = false,
+        userId: Int = 0
     ): Long? {
         return try {
+            val displayName = if (userId != 0 && appName.isNotBlank() && appName != packageName &&
+                !appName.endsWith("(Dual)", ignoreCase = true)) "$appName (Dual)" else appName
             val effectiveReason = reason ?: if (isBlocked) "Silenced by schedule rule" else "Allowed by schedule window"
             val windowId = if (isBlocked) {
-                silencedWindowFor(packageName, postTimeMs)?.let { (start, end) ->
-                    database.upsertWindow(packageName, appName, ruleName, start, end)
+                silencedWindowFor(packageName, postTimeMs, userId = userId)?.let { (start, end) ->
+                    database.upsertWindow(packageName, displayName, ruleName, start, end, userId)
                 }
             } else null
 
             val recorded = database.recordEvent(
                 NotiflowDatabase.EventInput(
                     packageName = packageName,
-                    appName = appName,
+                    appName = displayName,
                     title = title,
                     message = message,
                     subText = subText,
@@ -990,7 +1351,8 @@ class NativeScheduleStore(context: Context) {
                     ruleName = ruleName,
                     timeWindow = timeWindow,
                     isGroupSummary = isGroupSummary,
-                    isHistoryOnly = isHistoryOnly
+                    isHistoryOnly = isHistoryOnly,
+                    userId = userId
                 ),
                 windowId,
                 DEDUP_WINDOW_MS
@@ -1017,15 +1379,41 @@ class NativeScheduleStore(context: Context) {
         onActivityUpdatedListener?.invoke()
     }
 
-    fun deleteActivityEvents(ids: List<Long>) = afterDelete { database.deleteEvents(ids) }
+    fun deleteActivityEvents(ids: List<Long>) = afterDelete {
+        PendingIntentCache.removeByKeys(database.deleteEvents(ids))
+    }
+
+    class ActivityReconciliationException(
+        val deletion: NotiflowDatabase.ActivityDeletionResult,
+        cause: Exception
+    ) : Exception("Activity was deleted but notification reconciliation failed", cause)
+
+    fun deleteActivityEventVersions(
+        events: List<NotiflowDatabase.ActivityEventVersion>
+    ): NotiflowDatabase.ActivityDeletionResult {
+        val deletion = database.deleteActivityEventVersions(events)
+        try {
+            PendingIntentCache.removeByKeys(deletion.removedKeys)
+            if (deletion.deletedIds.isNotEmpty()) onActivityUpdatedListener?.invoke()
+            if (database.getShownUnreviewedWindows().isEmpty()) {
+                NotificationManagerCompat.from(appContext).cancel(DigestNotifier.NOTIFICATION_ID)
+            }
+        } catch (e: Exception) {
+            throw ActivityReconciliationException(deletion, e)
+        }
+        return deletion
+    }
 
     fun deleteHistoryForApp(packageName: String) {
-        database.deleteHistoryForApp(packageName)
+        val removedKeys = database.deleteHistoryForApp(packageName)
+        PendingIntentCache.removeByKeys(removedKeys)
         DigestNotifier.onReviewed(appContext)
         onActivityUpdatedListener?.invoke()
     }
 
-    fun deleteDigestWindows(ids: List<Long>) = afterDelete { database.deleteWindowEvents(ids) }
+    fun deleteDigestWindows(ids: List<Long>) = afterDelete {
+        PendingIntentCache.removeByKeys(database.deleteWindowEvents(ids))
+    }
 
     private fun afterDelete(delete: () -> Unit) {
         try {
@@ -1042,15 +1430,18 @@ class NativeScheduleStore(context: Context) {
             database.clearAll()
         } catch (_: Exception) {
         }
+        PendingIntentCache.clear()
         prefs.edit().remove(KEY_ACTIVITY_LOG).apply()
         windowCache.clear()
         onActivityUpdatedListener?.invoke()
     }
 
     fun resetAllData(controller: HeldNotificationController?) = synchronized(resetLock) {
+        resetGeneration++
         cleanupLegacyPhoneSound()
         val held = database.getAllHeld()
-        check(held.isEmpty() || controller != null) {
+        val heldKeysToRelease = held.map { it.key }.toSet() + pendingHeldKeys.keys
+        check(heldKeysToRelease.isEmpty() || controller != null) {
             "Notification access is needed to release held notifications"
         }
         val emptyPayload = """{"managedApps":[],"schedules":[],"overrides":[],"unmanagedAppsUntouched":true,"vipEmergencyBypass":true}"""
@@ -1063,12 +1454,16 @@ class NativeScheduleStore(context: Context) {
         onGlobalOverridesUpdatedListener?.invoke()
         QuickMuteWidgetProvider.refreshAll(appContext)
 
-        for (notification in held) {
-            check(controller!!.snooze(notification.key, DigestPlanner.RELEASE_NOW_MS)) {
+        for (key in heldKeysToRelease) {
+            check(controller!!.snooze(key, DigestPlanner.RELEASE_NOW_MS)) {
                 "Could not release a held notification"
             }
         }
         database.resetAllData()
+        heldKeys.clear()
+        pendingHeldKeys.clear()
+        PendingIntentCache.clear()
+        DualAppDetector.reset(appContext)
         windowCache.clear()
         DigestNotifier.reset(appContext)
     }

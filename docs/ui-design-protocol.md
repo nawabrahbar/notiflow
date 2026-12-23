@@ -14,6 +14,8 @@ not a claim that every existing screen already conforms.
   [component and screen inventory](ui-component-inventory.md), relevant
   feature documentation and UI protocols, then inspect the existing screen,
   related components and applicable design references.
+- Follow the [animation protocol](animation-protocol.md) when adding or
+  changing motion.
 - Treat the current app theme and established component patterns as the
   implementation reference. The design-reference files provide visual context;
   do not introduce a separate palette when the app already has theme tokens.

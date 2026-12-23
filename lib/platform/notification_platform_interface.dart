@@ -79,6 +79,10 @@ class DiscoveredAppInfo {
   final String displayName;
   final Uint8List? iconBytes;
   final bool isSystemApp;
+  final int userId;
+
+  /// Profile-aware identity; primary-profile keys remain package names.
+  String get appKey => userId == 0 ? packageName : '$packageName#$userId';
 
   /// Android's `ApplicationInfo.category` (API 26+); -1 when the app doesn't set one.
   final int androidCategory;
@@ -89,6 +93,7 @@ class DiscoveredAppInfo {
     this.iconBytes,
     this.isSystemApp = false,
     this.androidCategory = -1,
+    this.userId = 0,
   });
 }
 

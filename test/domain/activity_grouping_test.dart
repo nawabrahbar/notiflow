@@ -16,6 +16,15 @@ Map<String, dynamic> e(
 };
 
 void main() {
+  test('keeps original and cloned app conversations separate', () {
+    final cards = groupActivityEvents([
+      {...e(10, 'Alex'), 'userId': 0},
+      {...e(9, 'Alex'), 'userId': 999},
+      {...e(8, 'Alex'), 'userId': 999},
+    ]);
+    expect(cards.map((card) => card['groupCount']), [1, 2]);
+  });
+
   test(
     'hidden events do not group merely because their placeholder matches',
     () {

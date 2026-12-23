@@ -13,6 +13,7 @@ import 'presentation/screens/main_navigation_shell.dart';
 import 'presentation/screens/onboarding_screen.dart';
 import 'presentation/screens/permission_screen.dart';
 import 'presentation/theme/app_theme.dart';
+import 'presentation/theme/presentation_motion.dart';
 import 'presentation/widgets/app_toast.dart';
 
 /// App-wide theme mode controller for real-time switching between
@@ -21,8 +22,8 @@ final ValueNotifier<ThemeMode> themeModeNotifier =
     ValueNotifier<ThemeMode>(ThemeMode.system);
 
 Future<void> updateAppThemeMode(ThemeMode mode) async {
+  final previousMode = themeModeNotifier.value;
   themeModeNotifier.value = mode;
-  final prefs = await SharedPreferences.getInstance();
   final String key;
   switch (mode) {
     case ThemeMode.light:
@@ -35,8 +36,21 @@ Future<void> updateAppThemeMode(ThemeMode mode) async {
       key = 'system';
       break;
   }
-  await prefs.setString('pref_theme_mode', key);
-  await AndroidNotificationPlatform.setAppThemeMode(key);
+  try {
+    final prefs = await SharedPreferences.getInstance();
+    if (!await prefs.setString('pref_theme_mode', key)) {
+      throw StateError('Could not save theme preference');
+    }
+  } catch (_) {
+    themeModeNotifier.value = previousMode;
+    rethrow;
+  }
+  try {
+    await const MethodChannel('com.notificationhandler/bridge')
+        .invokeMethod<void>('setAppThemeMode', {'mode': key});
+  } on MissingPluginException {
+    // Theme synchronization is unavailable on non-Android platforms.
+  }
 }
 
 /// Phones (shortest side under 600dp) stay in portrait; tablets may rotate.
@@ -71,6 +85,7 @@ void main() async {
   GoogleFonts.config.allowRuntimeFetching = false;
 
   final prefs = await SharedPreferences.getInstance();
+  loadPresentationAnimations(prefs);
   final savedTheme = prefs.getString('pref_theme_mode') ?? 'system';
   if (savedTheme == 'light') {
     themeModeNotifier.value = ThemeMode.light;
@@ -127,7 +142,10 @@ class NotificationHandlerApp extends StatelessWidget {
           darkTheme: AppTheme.darkTheme,
           themeMode: currentMode,
           home: home,
-          builder: (context, child) => AppToastHost(child: child!),
+          builder: (context, child) => PresentationMotion(
+            notifier: presentationAnimationsEnabled,
+            child: AppToastHost(child: child!),
+          ),
         );
       },
     );

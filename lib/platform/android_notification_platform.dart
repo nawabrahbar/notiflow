@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter/services.dart';
 
 import '../domain/models/digest_window.dart';
+import '../domain/models/dual_app_detection.dart';
 import '../domain/models/insights.dart';
 import '../domain/models/managed_app.dart';
 import '../domain/models/schedule_rule.dart';
@@ -325,6 +326,7 @@ class AndroidNotificationPlatform
       _channel.invokeMethod<String>('pickBackupFile');
 
   static final Set<VoidCallback> _activityUpdatedListeners = {};
+  static final Set<VoidCallback> _dualAppsChangedListeners = {};
   static final Set<VoidCallback> _globalOverridesListeners = {};
   static final Set<VoidCallback> _openDigestListeners = {};
   static final Set<VoidCallback> _openInsightsListeners = {};
@@ -336,6 +338,7 @@ class AndroidNotificationPlatform
     _channel.setMethodCallHandler((call) async {
       final listeners = switch (call.method) {
         'onActivityUpdated' => _activityUpdatedListeners,
+        'onDualAppsChanged' => _dualAppsChangedListeners,
         'onGlobalOverridesUpdated' => _globalOverridesListeners,
         'openDigest' => _openDigestListeners,
         'openInsights' => _openInsightsListeners,
@@ -356,6 +359,15 @@ class AndroidNotificationPlatform
 
   static void removeActivityUpdatedListener(VoidCallback listener) {
     _activityUpdatedListeners.remove(listener);
+  }
+
+  static void addDualAppsChangedListener(VoidCallback listener) {
+    _dualAppsChangedListeners.add(listener);
+    _ensureMethodCallHandler();
+  }
+
+  static void removeDualAppsChangedListener(VoidCallback listener) {
+    _dualAppsChangedListeners.remove(listener);
   }
 
   /// Registers a listener invoked when the catch-up notification is tapped
@@ -522,6 +534,65 @@ class AndroidNotificationPlatform
     }
   }
 
+  /// Opens the exact notification destination via its cached PendingIntent when
+  /// available, falling back to launching [packageName].
+  static Future<bool> openNotification({
+    String? notificationKey,
+    required String packageName,
+  }) async {
+    try {
+      final bool? launched = await _channel.invokeMethod<bool>(
+        'openNotification',
+        {
+          if (notificationKey != null && notificationKey.isNotEmpty)
+            'notificationKey': notificationKey,
+          'packageName': packageName,
+        },
+      );
+      return launched ?? false;
+    } on Exception {
+      return false;
+    }
+  }
+
+  /// Fetches detected cloned / dual-profile apps from the native Android layer.
+  static Future<List<DetectedDualApp>> getDetectedDualApps({
+    bool includeDismissed = false,
+  }) async {
+    try {
+      final String? raw = await _channel.invokeMethod<String>(
+        'getDetectedDualApps',
+        {'includeDismissed': includeDismissed},
+      );
+      if (raw == null || raw.isEmpty) {
+        throw StateError('Detected dual apps were not returned.');
+      }
+      final List<dynamic> decoded = jsonDecode(raw) as List<dynamic>;
+      return decoded
+          .map(
+            (e) =>
+                DetectedDualApp.fromJson(Map<String, dynamic>.from(e as Map)),
+          )
+          .toList();
+    } on MissingPluginException {
+      return [];
+    }
+  }
+
+  static Future<bool> claimDualAppPrompt(DetectedDualApp app) async =>
+      await _channel.invokeMethod<bool>('claimDualAppPrompt', {
+        'appKey': app.appKey,
+        'resetGeneration': app.resetGeneration,
+      }) ??
+      false;
+
+  static Future<void> releaseDualAppPrompt(DetectedDualApp app) async {
+    await _channel.invokeMethod<bool>('releaseDualAppPrompt', {
+      'appKey': app.appKey,
+      'resetGeneration': app.resetGeneration,
+    });
+  }
+
   /// Fetches the triage activity log JSON from the native Android store.
   static Future<List<Map<String, dynamic>>> fetchNativeActivityLog({
     bool throwOnError = false,
@@ -574,6 +645,58 @@ class AndroidNotificationPlatform
     });
   }
 
+  /// Deletes only unchanged versions of the selected Activity records.
+  static Future<ActivityDeletionResult> deleteActivityEventVersions(
+    List<Map<String, dynamic>> events,
+  ) async {
+    if (events.isEmpty) return const ActivityDeletionResult([], []);
+    Map<String, int> version(Object? idValue, Object? revision) {
+      final id = int.tryParse(idValue.toString());
+      if (id == null || id <= 0 || revision is! int || revision <= 0) {
+        throw const FormatException('Invalid Activity event version');
+      }
+      return {'id': id, 'revision': revision};
+    }
+
+    final versions = events.map((event) {
+      final summaries = event['hiddenSummaryVersions'];
+      if (summaries is! List) {
+        throw const FormatException('Missing hidden summary snapshot');
+      }
+      final hiddenSummaries = summaries.map((summary) {
+        if (summary is! Map) {
+          throw const FormatException('Invalid hidden summary snapshot');
+        }
+        return version(summary['id'], summary['revision']);
+      }).toList();
+      return {
+        ...version(event['id'], event['activityRevision']),
+        'hiddenSummaries': hiddenSummaries,
+      };
+    }).toList();
+    final result = await _channel.invokeMethod<Object?>(
+      'deleteActivityEventVersions',
+      {'events': versions},
+    );
+    if (result is! Map ||
+        result['deletedIds'] is! List ||
+        result['staleIds'] is! List ||
+        !(result['deletedIds'] as List).every((id) => id is String) ||
+        !(result['staleIds'] as List).every((id) => id is String)) {
+      throw const FormatException('Invalid Activity deletion result');
+    }
+    final deleted = List<String>.from(result['deletedIds'] as List);
+    final stale = List<String>.from(result['staleIds'] as List);
+    final expected = versions.map((item) => item['id'].toString()).toSet();
+    final received = [...deleted, ...stale];
+    if (received.length != expected.length ||
+        received.toSet().length != received.length ||
+        !received.every(expected.contains)) {
+      throw const FormatException('Invalid Activity deletion result');
+    }
+    return ActivityDeletionResult(deleted, stale);
+  }
+
   /// Deletes single activity log entries (and their digest copies).
   static Future<void> deleteActivityEvents(List<String> ids) async {
     if (ids.isEmpty) return;
@@ -611,6 +734,13 @@ class AndroidNotificationPlatform
       // No-op when running in tests or non-Android platform
     }
   }
+}
+
+class ActivityDeletionResult {
+  const ActivityDeletionResult(this.deletedIds, this.staleIds);
+
+  final List<String> deletedIds;
+  final List<String> staleIds;
 }
 
 class DigestNotificationSettings {

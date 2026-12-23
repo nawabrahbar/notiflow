@@ -16,6 +16,59 @@ import '../widgets/app_icon_fallback.dart';
 import 'main_navigation_shell.dart';
 import 'schedule_editor_screen.dart';
 
+/// Returns true when the app's enabled block rules continuously cover all
+/// 1440 minutes of every day of the week (Monday through Sunday).
+bool isCovered24x7ByBlockRules(List<ScheduleRule> rules) {
+  final activeBlocks = rules.where(
+    (r) =>
+        r.enabled &&
+        (r.mode == ScheduleMode.allDayBlock ||
+            r.mode == ScheduleMode.blockDuring),
+  );
+  if (activeBlocks.isEmpty) return false;
+
+  for (var day = 1; day <= 7; day++) {
+    final prevDay = day == 1 ? 7 : day - 1;
+    final intervals = <(int, int)>[];
+
+    for (final rule in activeBlocks) {
+      if (rule.mode == ScheduleMode.allDayBlock) {
+        if (rule.daysOfWeek.contains(day)) {
+          intervals.add((0, 1440));
+        }
+        continue;
+      }
+
+      final start = rule.startTime.totalMinutes;
+      final end = rule.endTime.totalMinutes;
+      if (!rule.isOvernight) {
+        if (rule.daysOfWeek.contains(day)) {
+          intervals.add((start, end + 1));
+        }
+      } else {
+        if (rule.daysOfWeek.contains(day)) {
+          intervals.add((start, 1440));
+        }
+        if (rule.daysOfWeek.contains(prevDay)) {
+          intervals.add((0, end + 1));
+        }
+      }
+    }
+
+    if (intervals.isEmpty) return false;
+    intervals.sort((a, b) => a.$1.compareTo(b.$1));
+    var coveredEnd = 0;
+    for (final (s, e) in intervals) {
+      if (s > coveredEnd) return false;
+      if (e > coveredEnd) coveredEnd = e;
+      if (coveredEnd >= 1440) break;
+    }
+    if (coveredEnd < 1440) return false;
+  }
+
+  return true;
+}
+
 /// App Details Screen matching Botanical Sanctuary & Nocturne specifications:
 /// - Seamless header (no bottom border, integrated canvas)
 /// - Top App Profile card with real native app icon from PackageManager
@@ -78,6 +131,7 @@ class AppDetailsScreen extends StatelessWidget {
             : currentApp.category ?? 'Applications';
 
         final rules = repository.getRulesForApp(currentApp.id);
+        final hasFullWeekBlock = isCovered24x7ByBlockRules(rules);
         final override = repository.getOverrideForApp(currentApp.id);
 
         return PopScope(
@@ -148,7 +202,6 @@ class AppDetailsScreen extends StatelessWidget {
                         style: AppTheme.headerTitleStyle(context, textMain),
                       ),
                     ),
-                    const StitchThemeSwitch(),
                   ],
                 ),
               ),
@@ -537,6 +590,25 @@ class AppDetailsScreen extends StatelessWidget {
                         final isBlock =
                             rule.mode == ScheduleMode.blockDuring ||
                             rule.mode == ScheduleMode.allDayBlock;
+                        final isAllDayBlock =
+                            rule.mode == ScheduleMode.allDayBlock;
+                        final isPermanent =
+                            isAllDayBlock && rule.daysOfWeek.length == 7;
+                        final isAllDay =
+                            isAllDayBlock ||
+                            rule.mode == ScheduleMode.allDayAllow;
+                        final scheduleWindowText = isPermanent
+                            ? 'All day · Every day'
+                            : isAllDay
+                            ? 'All day · ${_formatDaysSummary(rule.daysOfWeek)}'
+                            : '${repository.formatTime(rule.startTime)} → ${repository.formatTime(rule.endTime)}';
+                        final badgeLabel = isPermanent
+                            ? 'PERMANENT'
+                            : isAllDayBlock
+                            ? 'All-Day Block'
+                            : isBlock
+                            ? 'Silent Hold'
+                            : 'Allow Window';
 
                         return Container(
                           margin: const EdgeInsets.only(bottom: 12),
@@ -594,7 +666,9 @@ class AppDetailsScreen extends StatelessWidget {
                                               ),
                                             ),
                                             child: Icon(
-                                              rule.isOvernight
+                                              isAllDayBlock
+                                                  ? Icons.all_inclusive_rounded
+                                                  : rule.isOvernight
                                                   ? Icons.nights_stay_rounded
                                                   : Icons.schedule_rounded,
                                               size: 18,
@@ -613,7 +687,9 @@ class AppDetailsScreen extends StatelessWidget {
                                                               .trim()
                                                               .isNotEmpty)
                                                       ? rule.name!.trim()
-                                                      : (isBlock
+                                                      : (isPermanent
+                                                            ? 'Permanent Block'
+                                                            : isBlock
                                                             ? 'Silent Hold Window'
                                                             : 'Allow Window'),
                                                   maxLines: 1,
@@ -631,14 +707,18 @@ class AppDetailsScreen extends StatelessWidget {
                                                 Row(
                                                   children: [
                                                     Icon(
-                                                      Icons.schedule_rounded,
+                                                      isAllDayBlock
+                                                          ? Icons
+                                                                .all_inclusive_rounded
+                                                          : Icons
+                                                                .schedule_rounded,
                                                       size: 13,
                                                       color: textMuted,
                                                     ),
                                                     const SizedBox(width: 4),
                                                     Flexible(
                                                       child: Text(
-                                                        '${repository.formatTime(rule.startTime)} → ${repository.formatTime(rule.endTime)}',
+                                                        scheduleWindowText,
                                                         maxLines: 1,
                                                         overflow: TextOverflow
                                                             .ellipsis,
@@ -652,7 +732,8 @@ class AppDetailsScreen extends StatelessWidget {
                                                             ),
                                                       ),
                                                     ),
-                                                    if (rule.isOvernight) ...[
+                                                    if (!isAllDay &&
+                                                        rule.isOvernight) ...[
                                                       const SizedBox(width: 6),
                                                       Container(
                                                         padding:
@@ -736,9 +817,7 @@ class AppDetailsScreen extends StatelessWidget {
                                               ),
                                               const SizedBox(width: 5),
                                               Text(
-                                                isBlock
-                                                    ? 'Silent Hold'
-                                                    : 'Allow Window',
+                                                badgeLabel,
                                                 style: GoogleFonts.plusJakartaSans(
                                                   fontSize: 11.5,
                                                   fontWeight: FontWeight.w700,
@@ -753,7 +832,11 @@ class AppDetailsScreen extends StatelessWidget {
                                         const SizedBox(width: 8),
                                         Flexible(
                                           child: Text(
-                                            _formatDaysSummary(rule.daysOfWeek),
+                                            isPermanent
+                                                ? '24/7'
+                                                : _formatDaysSummary(
+                                                    rule.daysOfWeek,
+                                                  ),
                                             maxLines: 1,
                                             overflow: TextOverflow.ellipsis,
                                             style: GoogleFonts.plusJakartaSans(
@@ -834,91 +917,164 @@ class AppDetailsScreen extends StatelessWidget {
                       }),
                     ],
 
-                    const SizedBox(height: 12),
-
-                    // Dashed "+ Add Schedule Rule" Card Button
-                    GestureDetector(
-                      onTap: () {
-                        Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (_) => ScheduleEditorScreen(
-                              repository: repository,
-                              targetApp: currentApp,
-                              existingRule: null,
-                            ),
-                          ),
-                        );
-                      },
-                      behavior: HitTestBehavior.opaque,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 16,
-                          vertical: 14,
-                        ),
+                    if (hasFullWeekBlock) ...[
+                      Container(
+                        key: const ValueKey('app-details-24-7-info-note'),
+                        margin: const EdgeInsets.only(bottom: 12),
+                        padding: const EdgeInsets.all(14),
                         decoration: BoxDecoration(
-                          color: cardBg,
-                          borderRadius: BorderRadius.circular(16),
+                          color: isDark
+                              ? AppTheme.darkSurfaceContainerHigh
+                              : AppTheme.lightSurfaceContainerHigh,
+                          borderRadius: BorderRadius.circular(14),
                           border: Border.all(
-                            color: primaryCol.withValues(alpha: 0.5),
-                            style: BorderStyle.solid,
-                            width: 1.5,
+                            color: primaryCol.withValues(alpha: 0.35),
                           ),
-                          boxShadow: [
-                            BoxShadow(
-                              color: Colors.black.withValues(
-                                alpha: isDark ? 0.2 : 0.03,
-                              ),
-                              blurRadius: 4,
-                              offset: const Offset(0, 1),
-                            ),
-                          ],
                         ),
                         child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Container(
-                              width: 40,
-                              height: 40,
-                              decoration: BoxDecoration(
-                                color: primaryCol.withValues(alpha: 0.15),
-                                borderRadius: BorderRadius.circular(12),
-                              ),
+                            Padding(
+                              padding: const EdgeInsets.only(top: 1),
                               child: Icon(
-                                Icons.add_circle_outline_rounded,
+                                Icons.info_outline_rounded,
+                                size: 18,
                                 color: primaryCol,
-                                size: 22,
                               ),
                             ),
-                            const SizedBox(width: 14),
+                            const SizedBox(width: 10),
                             Expanded(
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   Text(
-                                    'Add Schedule Rule',
+                                    '24/7 silencing active',
                                     style: GoogleFonts.plusJakartaSans(
-                                      fontSize: 14.5,
+                                      fontSize: 13,
                                       fontWeight: FontWeight.w700,
                                       color: textMain,
                                     ),
                                   ),
                                   const SizedBox(height: 2),
                                   Text(
-                                    'Define custom quiet hours & focus',
+                                    'Notifications are cancelled immediately and saved to Activity rather than held for Catch-up Digest.',
                                     style: GoogleFonts.plusJakartaSans(
-                                      fontSize: 12,
+                                      fontSize: 12.5,
+                                      height: 1.4,
                                       color: textMuted,
                                     ),
                                   ),
                                 ],
                               ),
                             ),
-                            Icon(
-                              Icons.chevron_right_rounded,
-                              color: textMuted,
-                              size: 20,
-                            ),
                           ],
+                        ),
+                      ),
+                    ],
+
+                    const SizedBox(height: 12),
+
+                    // Dashed "+ Add Schedule Rule" Card Button
+                    Semantics(
+                      button: true,
+                      enabled: !hasFullWeekBlock,
+                      child: GestureDetector(
+                        key: const ValueKey('add-schedule-rule'),
+                        onTap: hasFullWeekBlock ? null : () {
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => ScheduleEditorScreen(
+                                repository: repository,
+                                targetApp: currentApp,
+                                existingRule: null,
+                              ),
+                            ),
+                          );
+                        },
+                        behavior: HitTestBehavior.opaque,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 16,
+                            vertical: 14,
+                          ),
+                          decoration: BoxDecoration(
+                            color: hasFullWeekBlock
+                                ? Color.alphaBlend(
+                                    textMain.withValues(alpha: 0.12),
+                                    cardBg,
+                                  )
+                                : cardBg,
+                            borderRadius: BorderRadius.circular(16),
+                            border: Border.all(
+                              color: hasFullWeekBlock
+                                  ? textMain.withValues(alpha: 0.2)
+                                  : primaryCol.withValues(alpha: 0.5),
+                              style: BorderStyle.solid,
+                              width: 1.5,
+                            ),
+                            boxShadow: [
+                              BoxShadow(
+                                color: Colors.black.withValues(
+                                  alpha: isDark ? 0.2 : 0.03,
+                                ),
+                                blurRadius: 4,
+                                offset: const Offset(0, 1),
+                              ),
+                            ],
+                          ),
+                          child: Row(
+                            children: [
+                              Container(
+                                width: 40,
+                                height: 40,
+                                decoration: BoxDecoration(
+                                  color: hasFullWeekBlock
+                                      ? textMain.withValues(alpha: 0.12)
+                                      : primaryCol.withValues(alpha: 0.15),
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                                child: Icon(
+                                  Icons.add_circle_outline_rounded,
+                                  color: hasFullWeekBlock
+                                      ? textMain.withValues(alpha: 0.6)
+                                      : primaryCol,
+                                  size: 22,
+                                ),
+                              ),
+                              const SizedBox(width: 14),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      'Add Schedule Rule',
+                                      style: GoogleFonts.plusJakartaSans(
+                                        fontSize: 14.5,
+                                        fontWeight: FontWeight.w700,
+                                        color: hasFullWeekBlock
+                                            ? textMain.withValues(alpha: 0.6)
+                                            : textMain,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      'Define custom quiet hours & focus',
+                                      style: GoogleFonts.plusJakartaSans(
+                                        fontSize: 12,
+                                        color: textMuted,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              Icon(
+                                Icons.chevron_right_rounded,
+                                color: textMuted,
+                                size: 20,
+                              ),
+                            ],
+                          ),
                         ),
                       ),
                     ),

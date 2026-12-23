@@ -60,6 +60,13 @@ App update reminder dismissals and check cooldowns are memory-only and are
 cleared for the current Settings session on Reset All. Google Play owns any
 update download, which is not user data and is not cancelled by Reset All.
 
+Reset All returns Appearance to System in both Flutter and Android launch
+settings. It clears `pref_presentation_animations` and restores Animations
+to On immediately and after restart. An in-flight animation preference save
+must finish before reset; on a partial failure, refresh the setting from
+storage and report the failure. It also clears the in-memory Activity app, date and unread filters
+for the current app session; filters are not persisted across restarts.
+
 Manual app-category overrides (`pref_app_categories`) are cleared in memory
 and from preferences by Reset All. Apps then use automatic classification
 again, including after restart. Portable backups do not include these overrides.
@@ -70,6 +77,28 @@ App rating prompt preferences (`pref_rate_*`: `pref_rate_first_active_ms`,
 `ScheduleRepository.resetAllData()`), so automatic rating prompt eligibility—
 including the 7-day active-session tenure and prompt history—must be re-earned
 after a reset.
+
+The explicit 24-hour format override (`pref_use_24_hour_format`) is cleared by
+Reset All so 24-Hour Time Format reverts to the device's system 24-hour
+preference (`PlatformDispatcher.instance.alwaysUse24HourFormat`).
+
+Overnight Quick Mute time preferences (`pref_overnight_start_minutes` and
+`pref_overnight_end_minutes`) are cleared by Reset All and restored to their
+defaults (`9:00 PM` / `6:00 AM`), and the active Settings screen reloads them
+immediately so stale pre-reset times are not shown.
+
+The in-memory exact-open `PendingIntentCache` is cleared by Reset All (as well
+as Clear Log and swipe-delete) so cached notification launch intents do not
+persist past a reset.
+
+Detected Dual/Cloned app records, legacy dismissals and prompt counts are
+cleared natively via `DualAppDetector.reset(context)` during Reset All. Stale
+pre-reset scans and prompt claims must not recreate this state afterward.
+
+Notification work queued before Reset All must not restore cleared Activity,
+Digest, clone detection or cached intents afterward. A snoozed notification
+waiting for its database write is included in the release step; reset and the
+listener's decide-and-hide step share the native reset lock.
 
 ## Maintenance
 

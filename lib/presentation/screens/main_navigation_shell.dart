@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
@@ -7,8 +9,12 @@ import '../../data/repositories/schedule_repository.dart';
 import '../../data/services/app_rating_controller.dart';
 import '../../data/services/installed_apps_cache.dart';
 import '../../data/services/app_update_controller.dart';
+import '../../domain/models/dual_app_detection.dart';
+import '../../domain/models/managed_app.dart';
+import '../../domain/models/schedule_rule.dart';
 import '../theme/app_theme.dart';
 import '../widgets/app_toast.dart';
+import '../widgets/dual_app_sheet.dart';
 import '../widgets/rate_app_dialog.dart';
 import '../widgets/stitch_header.dart';
 import '../widgets/whats_new_sheet.dart';
@@ -58,11 +64,19 @@ class MainNavigationShellState extends State<MainNavigationShell>
   late int _currentIndex;
   static bool _showingWhatsNew = false;
   static bool _showingRateDialog = false;
+  static bool _showingDualAppSheet = false;
   bool _startupReady = false;
+  bool _startupChecksComplete = false;
   bool _updatesReady = false;
   bool _insightsOpen = false;
+  bool _dualAppCheckInProgress = false;
+  late int _dualAppResetGeneration;
+  final Set<String> _presentedDualAppKeys = {};
+  Timer? _dualAppScanTimer;
   final AppUpdateController _updates = AppUpdateController();
   late final AppRatingController _rating;
+  final ValueNotifier<int> _overnightSettingsTrigger = ValueNotifier<int>(0);
+  final ValueNotifier<bool> _activityFilterActive = ValueNotifier<bool>(false);
   final GlobalKey<ActivityScreenState> _activityKey =
       GlobalKey<ActivityScreenState>();
   final GlobalKey<DashboardScreenState> _dashboardKey =
@@ -74,11 +88,17 @@ class MainNavigationShellState extends State<MainNavigationShell>
   void initState() {
     super.initState();
     _currentIndex = widget.initialIndex;
+    _dualAppResetGeneration = widget.repository.resetGeneration;
     _rating = widget.ratingController ?? AppRatingController();
     AndroidNotificationPlatform.addOpenDigestListener(_onOpenDigest);
     AndroidNotificationPlatform.addOpenInsightsListener(_onOpenInsights);
+    AndroidNotificationPlatform.addDualAppsChangedListener(_onDualAppsChanged);
+    _dualAppScanTimer = Timer.periodic(
+      const Duration(seconds: 15),
+      (_) => _maybeShowDualAppPrompt(),
+    );
     WidgetsBinding.instance.addObserver(this);
-    widget.repository.addListener(_checkManagedAppsInstalled);
+    widget.repository.addListener(_onRepositoryChanged);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       // Load the shared app list in the background once the dashboard is visible.
       _warmInstalledApps();
@@ -93,14 +113,24 @@ class MainNavigationShellState extends State<MainNavigationShell>
   void dispose() {
     AndroidNotificationPlatform.removeOpenDigestListener(_onOpenDigest);
     AndroidNotificationPlatform.removeOpenInsightsListener(_onOpenInsights);
+    AndroidNotificationPlatform.removeDualAppsChangedListener(
+      _onDualAppsChanged,
+    );
+    _dualAppScanTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
-    widget.repository.removeListener(_checkManagedAppsInstalled);
+    widget.repository.removeListener(_onRepositoryChanged);
+    _overnightSettingsTrigger.dispose();
+    _activityFilterActive.dispose();
     _updates.dispose();
     super.dispose();
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.paused) {
+      _presentedDualAppKeys.clear();
+    }
     if (state == AppLifecycleState.resumed) {
       widget.repository.refreshGlobalOverrides().catchError((Object error) {
         debugPrint('Could not refresh Quick Mute on resume: $error');
@@ -115,6 +145,15 @@ class MainNavigationShellState extends State<MainNavigationShell>
   Future<void> _warmInstalledApps() async {
     await InstalledAppsCache.instance.ensureLoaded();
     await _checkManagedAppsInstalled();
+  }
+
+  void _onRepositoryChanged() {
+    final generation = widget.repository.resetGeneration;
+    if (_dualAppResetGeneration != generation) {
+      _dualAppResetGeneration = generation;
+      _presentedDualAppKeys.clear();
+    }
+    _checkManagedAppsInstalled();
   }
 
   Future<void> _checkManagedAppsInstalled({bool force = false}) =>
@@ -139,6 +178,9 @@ class MainNavigationShellState extends State<MainNavigationShell>
     await _rating.recordActiveSession();
     if (!mounted) return;
     await _maybeShowRatePrompt();
+    if (!mounted) return;
+    _startupChecksComplete = true;
+    await _maybeShowDualAppPrompt();
   }
 
   bool _canShowDashboardPrompt() {
@@ -146,14 +188,33 @@ class MainNavigationShellState extends State<MainNavigationShell>
         !mounted ||
         _showingWhatsNew ||
         _showingRateDialog ||
+        _showingDualAppSheet ||
         _insightsOpen ||
         _currentIndex != MainNavigationShell.dashboardTab ||
         ModalRoute.of(context)?.isCurrent != true ||
         _updates.showNotice) {
       return false;
     }
+
     final lifecycle = WidgetsBinding.instance.lifecycleState;
     return lifecycle == null || lifecycle == AppLifecycleState.resumed;
+  }
+
+  bool _canShowDualAppPrompt() {
+    if (!_startupChecksComplete ||
+        !mounted ||
+        _showingWhatsNew ||
+        _showingRateDialog ||
+        _showingDualAppSheet ||
+        _updates.showNotice) {
+      return false;
+    }
+    final lifecycle = WidgetsBinding.instance.lifecycleState;
+    return lifecycle == null || lifecycle == AppLifecycleState.resumed;
+  }
+
+  void _onDualAppsChanged() {
+    _maybeShowDualAppPrompt();
   }
 
   Future<void> _maybeShowRatePrompt() async {
@@ -199,9 +260,148 @@ class MainNavigationShellState extends State<MainNavigationShell>
     }
   }
 
+  Future<void> _maybeShowDualAppPrompt() async {
+    if (_dualAppCheckInProgress || !_canShowDualAppPrompt()) {
+      return;
+    }
+    _dualAppCheckInProgress = true;
+    try {
+      await _checkForDualAppPrompt();
+    } finally {
+      _dualAppCheckInProgress = false;
+    }
+  }
+
+  Future<void> _checkForDualAppPrompt() async {
+    final resetGeneration = _dualAppResetGeneration;
+    List<DetectedDualApp> detected;
+    try {
+      detected = await AndroidNotificationPlatform.getDetectedDualApps();
+    } catch (error, stack) {
+      debugPrint('Could not fetch detected dual apps: $error\n$stack');
+      return;
+    }
+    if (!mounted ||
+        resetGeneration != _dualAppResetGeneration ||
+        !_canShowDualAppPrompt() ||
+        detected.isEmpty) {
+      return;
+    }
+
+    final allActiveApps = [
+      ...widget.repository.managedApps,
+      ...widget.repository.historyApps,
+    ];
+    final knownAppKeys = {
+      for (final app in widget.repository.allManagedApps) app.appKey,
+    };
+    final originalsByPackage = <String, ManagedApp>{
+      for (final a in allActiveApps)
+        if (a.userId == 0) a.packageName: a,
+    };
+
+    DetectedDualApp? candidate;
+    ManagedApp? originalApp;
+    for (final dualApp in detected) {
+      if (knownAppKeys.contains(dualApp.appKey) ||
+          _presentedDualAppKeys.contains(dualApp.appKey)) {
+        continue;
+      }
+      candidate = dualApp;
+      originalApp = originalsByPackage[dualApp.packageName];
+      break;
+    }
+
+    if (candidate == null || !_canShowDualAppPrompt()) return;
+    final selectedCandidate = candidate;
+    final selectedOriginal = originalApp;
+
+    var showingSheet = false;
+    try {
+      if (!await AndroidNotificationPlatform.claimDualAppPrompt(
+        selectedCandidate,
+      )) {
+        return;
+      }
+      if (!mounted ||
+          resetGeneration != _dualAppResetGeneration ||
+          !_canShowDualAppPrompt()) {
+        await AndroidNotificationPlatform.releaseDualAppPrompt(
+          selectedCandidate,
+        );
+        return;
+      }
+      _showingDualAppSheet = true;
+      showingSheet = true;
+      _presentedDualAppKeys.add(selectedCandidate.appKey);
+      final originalRules = selectedOriginal == null
+          ? <ScheduleRule>[]
+          : widget.repository.getRulesForApp(selectedOriginal.id);
+      final result = await showDualAppRulesSheet(
+        context,
+        dualApp: selectedCandidate,
+        originalApp: selectedOriginal,
+        originalRules: originalRules,
+        use24HourFormat: widget.repository.use24HourFormat,
+      );
+      if (!mounted || resetGeneration != _dualAppResetGeneration) return;
+      if (result == true && selectedOriginal != null) {
+        try {
+          if (widget.repository.allManagedApps.any(
+            (app) => app.appKey == selectedCandidate.appKey,
+          )) {
+            return;
+          }
+          final currentOriginal = widget.repository.allManagedApps
+              .where((app) => app.id == selectedOriginal.id)
+              .firstOrNull;
+          if (currentOriginal == null ||
+              currentOriginal.isDormantVault ||
+              currentOriginal.appKey != selectedOriginal.appKey ||
+              (!currentOriginal.isHistoryOnly &&
+                  widget.repository
+                      .getRulesForApp(currentOriginal.id)
+                      .isEmpty)) {
+            throw StateError('The original app no longer has rules.');
+          }
+          await widget.repository.applyRulesToDualApp(
+            dualApp: selectedCandidate,
+            originalApp: currentOriginal,
+          );
+          if (mounted) {
+            AppToast.show(
+              context,
+              message: 'Applied rules to ${selectedCandidate.displayName}.',
+            );
+          }
+        } catch (error) {
+          debugPrint('Could not apply rules to dual app: $error');
+          if (mounted) {
+            AppToast.show(
+              context,
+              message:
+                  'Could not apply rules to ${selectedCandidate.displayName}.',
+              type: AppToastType.error,
+            );
+          }
+        }
+      }
+    } on Exception catch (error) {
+      debugPrint('Could not show dual app sheet: $error');
+    } finally {
+      if (showingSheet) _showingDualAppSheet = false;
+    }
+  }
+
   Future<void> _resumeUpdates() async {
     await _maybeShowWhatsNew();
     if (mounted && _updatesReady) await _checkUpdates();
+    if (mounted) await _maybeShowDualAppPrompt();
+  }
+
+  Future<void> _showDashboardPrompts() async {
+    await _maybeShowWhatsNew();
+    if (mounted) await _maybeShowDualAppPrompt();
   }
 
   Future<void> _checkUpdates() async {
@@ -296,9 +496,12 @@ class MainNavigationShellState extends State<MainNavigationShell>
         _activityKey.currentState?.refreshLogs();
       } else if (index == MainNavigationShell.dashboardTab) {
         _dashboardKey.currentState?.refreshDigest();
+        widget.repository.refreshOvernightTimes().catchError((Object error) {
+          debugPrint('Could not refresh overnight times: $error');
+        });
         if (_startupReady) {
           WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (mounted) _maybeShowWhatsNew();
+            if (mounted) _showDashboardPrompts();
           });
         }
       }
@@ -314,6 +517,16 @@ class MainNavigationShellState extends State<MainNavigationShell>
   void openAllActivity() {
     switchTab(MainNavigationShell.activityTab);
     _activityKey.currentState?.showAll();
+  }
+
+  /// Switches to the Settings tab and focuses the Overnight Quick Mute card.
+  void openOvernightSettings() {
+    switchTab(MainNavigationShell.settingsTab);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        _overnightSettingsTrigger.value++;
+      }
+    });
   }
 
   void _openSilencedActivity() {
@@ -355,6 +568,17 @@ class MainNavigationShellState extends State<MainNavigationShell>
     }
   }
 
+  List<Widget> _activityHeaderActions() =>
+      _currentIndex == MainNavigationShell.activityTab
+      ? [
+          ActivityFilterButton(
+            active: _activityFilterActive,
+            onPressed: () => _activityKey.currentState?.openFilters(),
+            onClear: () => _activityKey.currentState?.clearFilters(),
+          ),
+        ]
+      : const [];
+
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
@@ -375,26 +599,31 @@ class MainNavigationShellState extends State<MainNavigationShell>
             key: _dashboardKey,
             repository: widget.repository,
             view: DashboardView.home,
+            isActive: _currentIndex == MainNavigationShell.dashboardTab,
             onOpenDigest: openDigest,
             onOpenSilenced: _openSilencedActivity,
             onOpenAllowed: _openAllowedActivity,
+            onOpenOvernightSettings: openOvernightSettings,
             initialShowRestorationBanner: widget.showRestorationBanner,
           ),
           DashboardScreen(
             key: _appsKey,
             repository: widget.repository,
             view: DashboardView.rules,
+            isActive: _currentIndex == MainNavigationShell.rulesTab,
           ),
           ActivityScreen(
             key: _activityKey,
             repository: widget.repository,
             isEmbedded: true,
+            filterActiveNotifier: _activityFilterActive,
           ),
           SettingsScreen(
             repository: widget.repository,
             onWhatsNewDestination: openWhatsNewDestination,
             updateController: _updates,
             ratingController: _rating,
+            scrollToOvernightTrigger: _overnightSettingsTrigger,
           ),
         ];
 
@@ -490,7 +719,11 @@ class MainNavigationShellState extends State<MainNavigationShell>
                 Expanded(
                   child: Column(
                     children: [
-                      StitchHeader(title: _getTitle(), showEmblem: false),
+                      StitchHeader(
+                        title: _getTitle(),
+                        showEmblem: false,
+                        actions: _activityHeaderActions(),
+                      ),
                       if (_updatesReady) AppUpdateNotice(controller: _updates),
                       Expanded(
                         child: IndexedStack(
@@ -514,7 +747,11 @@ class MainNavigationShellState extends State<MainNavigationShell>
           },
           child: Scaffold(
             backgroundColor: bg,
-            appBar: StitchHeader(title: _getTitle(), showEmblem: false),
+            appBar: StitchHeader(
+              title: _getTitle(),
+              showEmblem: false,
+              actions: _activityHeaderActions(),
+            ),
             body: Column(
               children: [
                 if (_updatesReady) AppUpdateNotice(controller: _updates),

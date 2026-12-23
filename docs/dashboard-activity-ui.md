@@ -21,6 +21,10 @@ notification interception policy or retention.
 - Counts refresh on native activity updates, foreground resume and Dashboard
   reselection. Loading displays a dash; failure displays
   **Recorded activity unavailable**, logs the error and does not invent zeroes.
+- When counts first load, they animate from zero over 500 ms; subsequent
+  changes animate from the currently displayed value. Screen readers receive
+  the actual count rather than the intermediate numbers. Counts settle
+  immediately when Dashboard is inactive or animations are disabled.
 - Phone counts retain the 26 dp Newsreader style. Numbers and item labels share
   an alphabetic baseline when on one line; narrow layouts can wrap without
   shrinking the typography. Both phone cards have equal height.
@@ -31,61 +35,153 @@ notification interception policy or retention.
   permitted surface. Dark mode uses restrained primary/secondary tints.
   Tablet cards retain their icons, larger counts and accent strips.
 
+## Greeting motion
+
+The existing time-based greeting icon plays a 1.4-second, non-looping effect
+when Dashboard first appears or is revisited: the morning sun rises slightly,
+the afternoon sun and evening moon brighten, and the night moon has two
+twinkling stars. A subtle theme-colored glow accompanies the icon. The
+effect settles when Dashboard is inactive and is skipped when the platform
+requests reduced motion or Appearance → Animations is Off. The existing greeting text and time ranges remain
+unchanged. See the [animation protocol](animation-protocol.md).
+
 ## Navigation and details
 
 Phone and tablet navigation is **Dashboard | Apps | Activity | Settings**.
 The Apps page header is **Apps**. Its Rules and History tabs have no counts or
-selected checkmark and default to Rules on each visit. Both sections show the
-same **MANAGED APPS** heading with their own count, including zero. Rules
-retains **Apply rules**; History rows open their recording actions. Each tab
-opens the relevant Add Apps flow. See [History-only tracking](history-only.md).
+selected checkmark and default to Rules on each visit. Rules groups managed apps
+under **RESTING NOW** when their current decision is muted and **CAN REACH YOU**
+when it is allowed. Paused and known uninstalled apps appear separately under
+**PAUSED & UNAVAILABLE**. Each heading shows its own count; the first two remain
+visible when empty. Grouping and card badges use the same decision and refresh
+with repository changes, schedule-minute boundaries, override transitions and
+foreground resume. Rules retains **Apply rules** and selection across groups.
+History keeps its **MANAGED APPS** heading and recording actions. Each tab opens
+the relevant Add Apps flow. See [History-only tracking](history-only.md).
+Long-press a Rules app to select multiple apps. Each section has a
+**Select all** action for its own apps. When all apps in that section are
+selected, the action becomes **Deselect all**, leaving selections in other
+sections unchanged. Empty
+sections have a disabled action. The compact section headings retain their
+height in selection mode, reserving horizontal space for the action even
+before selection. Their inline actions have a shorter touch target than a
+standard 48 dp button. A destructive **Delete selected** floating
+button appears at the bottom right in place of the usual floating actions.
+Deletion still requires confirmation; leaving selection mode restores the
+normal actions.
 Rules and History app cards share their surface, outline, typography, icon
 slot, spacing and chevron. History cards show recording status and omit the
 Rules-only monitoring switch; tapping a History card opens its actions.
 
 Activity details use the shared sheet height limit, app display names and
 42 dp icons, not package identifiers. Single-message content scrolls within
-the bounded sheet rather than expanding beyond the available screen.
+the bounded sheet rather than expanding beyond the available screen. Tapping an
+Activity or Digest entry attempts to launch the exact original notification
+target from the bounded in-memory `PendingIntentCache` (same session only,
+using API 34+ background-activity launch options), falling back to opening the
+app's home screen when the cached intent is unavailable or expired.
 
-## Scoped Clear Log
+In **Apps → Rules**, apps with Permanent / Always Block (`allDayBlock`) rules
+display permanent-block summaries, and **App Details** surfaces a clear
+informational note whenever an app's active rules cover 24/7 so users know
+notifications are cancelled rather than snoozed indefinitely. When enabled
+blocking rules together cover every minute of every day, including an enabled
+Permanent Block, **Add Schedule Rule** is disabled and greyed out in App
+Details without extra disabled-state text. The control is enabled again when
+coverage is incomplete. Existing rules remain.
 
-Clear Log captures the active filter when opening its selection sheet.
-Only apps with entries in that scope appear. App rows use display names,
-icons or fallback icons, and the **APPS TO CLEAR** heading. The sheet uses the
-shared heading, section heading and panel elements also used by backup sheets.
+Activity and Digest distinguish original and cloned apps by Android profile.
+Their conversations and Digest windows remain separate even when their package
+names match. Legacy records without profile information remain attributed to
+the primary profile.
 
-| Scope | Effect |
-| --- | --- |
-| All | Delete notification details and related Digest entries |
-| Digest | Remove Digest membership from active and ended windows; keep Activity records, Insights counts and held notifications |
-| History | Delete History-source records and their related Digest entries |
-| Silenced | Delete silenced records and related Digest entries |
-| Allowed | Delete allowed non-History records |
+## Activity filters and deletion
 
-Deleting a record also removes it from other filters where that same record
-appeared; these are overlapping views, not independent copies. Insights counts
-remain. Recording configuration and schedules are unchanged.
+The Activity header opens a filter sheet for app profiles and dates. The Apps
+section starts expanded; its **Apps** heading toggles the list, with a chevron
+aligned to the right. Screen readers receive the selection
+summary. Initially the list shows up to ten app profiles; **+ more** reveals
+ten more per tap, expanding the list without a separate scroll area. With more
+than fifteen profiles, **Search apps** filters all display names locally and
+starts again with up to ten matching profiles. Clearing the search restores the
+first batch without changing selections; no matches are shown separately from
+no apps. The sheet itself scrolls without a visible scrollbar.
+Collapsing it preserves the draft selection. App choices are
+independent for original and cloned profiles.
+Original apps have no profile
+subtitle; identified clones have a smaller **Cloned** subtitle. When clone
+identity is uncertain or multiple profiles need distinguishing, the profile
+number remains visible. Date choices are All, Today,
+Last 7 days, Last 30 days and an inclusive custom range, interpreted as local
+calendar days. The Digest tab additionally offers Unread only at the top of
+the sheet, above the app and date sections. App and date
+filters stay applied across all five tabs; Unread is remembered but applies only
+to Digest. Filters last for the current app session and Reset All clears them.
+The filter icon indicates filters effective on the current tab. When any are
+effective, it shares a compact, softly outlined group with a clear icon whose
+inner edge rounds toward the icon. Each action retains a 48 dp touch target;
+the clear icon resets app, date and remembered Digest unread filters without
+opening the sheet. Clearing does not delete Activity records. The group returns
+to a single filter icon when no filters are effective on the current tab. Over
+250 ms, the filter icon slides left before the clear icon scales and fades in
+with the outline; on clearing, the clear icon and outline disappear before the filter
+icon returns. After applying in the sheet, filtering takes effect immediately,
+and the header transition begins once the sheet finishes closing so it remains
+visible. Platform reduced motion or Appearance → Animations Off shows the
+final state immediately.
+Date preset rows use the denser radio-list layout while retaining accessible
+touch targets and normal text scaling.
 
-The separate **Clear All** action sits above app selection and requires
-confirmation for the captured scope. Cancel returns to the sheet without
-clearing and preserves selections. **Clear selected** acts only on selected
-apps in that scope. Empty scopes report that they are already empty.
-This is not Reset All.
-New notifications in an active window can appear in Digest after it is
-cleared. Held notifications keep their existing release schedule.
+The filter sheet shares Clear Activity's panel, app-row, icon and secondary
+button styling. Clear and Cancel scroll with the filters; a text-only Apply
+button floats above the content. At the bottom, the same Apply button aligns
+after Clear and Cancel, matching their height and corner radius;
+the actions wrap when needed for the available width or text scale.
+The sheet edits a draft. **Clear** resets the draft and **Apply** commits it;
+Cancel, Back or dismissal leave the applied filters unchanged. Counts and
+grouping use events matching the app and date filters, not hidden events.
+Activity groups those events before selecting the History, Silenced or Allowed
+tab, so an intervening event from another tab still separates conversations.
+Clear Log remains scoped to the selected tab. Opening a filtered Digest
+card marks only displayed versions read. When Unread is active, read messages
+remain visible in the expanded card until it is closed; the card cannot be
+swiped during that temporary state.
+
+Clear Log captures matching records when the selection sheet opens. It lists
+only matching app profiles, using display names and icons. Its compact
+**APPS TO CLEAR** heading uses the shared small section-heading variant. The
+icon-only clear-all action has an accessible scope label and requires a
+confirmation; Clear selected applies to the selected profiles. Swiping a card
+offers Undo. Both actions delete the selected records from every Activity view,
+including Digest; hidden records and records that arrive or change after the
+snapshot are preserved. Delete failures and stale records are reported.
+
+Activity views overlap rather than storing independent copies. Deletion does not
+clear Insights aggregates, schedules or held notifications, and does not delete
+the source app's notification. New notifications can appear in active Digest
+windows. Clear Log is not Reset All.
 
 ## Quick Mute presentation
 
-Dashboard presets are 15m, 30m and 1h. During an active global mute they are
-replaced by a green status panel with **All apps muted**, an ACTIVE badge,
-remaining time, end time and a remaining-duration progress indicator.
-**+15m** extends the existing mute; **End now** ends it. Buttons stack on
-narrow layouts or with large text. Existing global-mute behavior and call
-limitations remain unchanged.
+Dashboard presets are 15m, 30m, 1h and **Overnight** (using a responsive
+two-row layout on narrow phones or enlarged text scales so labels do not
+truncate). During an active global mute they are replaced by a green status
+panel with **All apps muted**, an ACTIVE badge, remaining time, end time and a
+remaining-duration progress indicator. **+15m** extends the existing mute;
+**End now** ends it. Buttons stack on narrow layouts or with large text.
+Existing global-mute behavior and call limitations remain unchanged.
+
+Tapping **Overnight** during the configured window (default `9:00 PM` –
+`6:00 AM`) starts an immediate global mute until the end time; tapping during
+the day schedules the mute for tonight's window and displays a themed scheduled
+banner inside the Quick Mute card with a **Cancel** action. Long-pressing
+**Overnight** triggers haptic feedback and jumps directly to
+**Settings → Notifications & Behavior → Overnight Quick Mute** to customize the
+start and end times.
 
 Quick Mute changes notification delivery only; it does not change the phone's
-ringer mode. Dashboard retains all three presets; the compact home-screen
-widget uses only 15m and 30m.
+ringer mode. Dashboard retains all four presets (`15m`, `30m`, `1h`,
+`Overnight`); the compact 3×1 home-screen widget uses only `15m` and `30m`.
 
 The [Android home-screen widget](quick-mute-widget.md) uses this same native
 global mute. Changes from either surface refresh the other, including after
@@ -111,8 +207,5 @@ alignment, and light/dark phone/tablet text contrast. Debug builds were
 installed and launched on the connected Android phone without clearing data.
 Installation is not proof of every visual or notification-policy scenario.
 
-Scoped deletion has widget and native instrumentation coverage in the
-repository; this documentation update did not rerun those suites. Further
-device checks should cover cancellation, overlapping History/Silenced records,
-Digest-only removal, newly arriving notifications while a clear sheet is open,
-TalkBack and extreme text scaling.
+Scoped deletion and filters have focused widget and database tests. Real-device
+checks should cover concurrent arrivals, TalkBack and extreme text scaling.

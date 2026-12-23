@@ -25,8 +25,8 @@ The Settings tab previously rendered all sections (Focus Shield, Saved Rules, Ru
   - `< 900 dp` uses the single-column Root Hub and pushes `_SettingsCategoryPage` via `MaterialPageRoute` when a category row is tapped.
   - `>= 900 dp` uses a two-pane Master-Detail Split View (`340 dp` left master pane, `1 dp` vertical divider, `Expanded` right detail pane).
   - Within `< 900 dp`, `isTablet` (`constraints.maxWidth >= 600`) still selects tablet card styling, spacing (`32 dp` vs `20 dp` horizontal padding), circular icon containers, and the tablet `About & Updates` cards (`Diagnostics & System Metrics` and the detailed version card).
-- **Five top-level categories (`enum SettingsCategory`):**
-  `savedRules`, `notifications`, `backupAndData`, `privacy`, `about`.
+- **Six top-level categories (`enum SettingsCategory`):**
+  `savedRules`, `notifications`, `appearance`, `backupAndData`, `privacy`, `about`.
 - **`initialCategory` parameter:** `SettingsScreen` accepts `SettingsCategory initialCategory = SettingsCategory.savedRules`, initializing `_selectedCategory` in `_SettingsScreenState` for wide-tablet initial selection.
 - **Focus Shield pinned on the root/master surface:** Notification Access status (`Focus Shield Active` / `Focus Shield Paused`) and `Manage Notification Access` remain visible immediately upon opening Settings rather than buried inside a category.
 - **Social links at the root/master bottom:** A centered, single-line row of Instagram and Threads brand icons appears after the category selector on phones, portrait tablets, and the wide-tablet master pane, with **Follow for updates!** centered below. Each icon sits in a 36 dp tile with a 48 dp touch target. The icons have accessible names/tooltips and open their corresponding allowlisted profiles through the Android bridge; a launch failure is reported with a warning toast. No profile URLs are shown, and the icons do not appear on category sub-pages.
@@ -60,14 +60,13 @@ Top-to-bottom `ListView` inside `HeaderScrollTransition` (padding `20, 12, 20, 3
 2. Focus Shield card (`_buildEngineSection(p)`):
    - Phone (`< 600 dp`): compact card with shield status icon, `Focus Shield Active` / `Focus Shield Paused`, `ACTIVE` / `NEEDS ACCESS` pill, explanatory text, and `Manage Notification Access` (`settings-manage-access`).
    - Portrait tablet (`600–899 dp`): labeled `ENGINE & BACKGROUND SERVICES`, full-width card with `System IPC connection nominal` / `offline` indicator and `Manage Notification Access` (`settings-manage-access`).
-3. Grouped Category Card (`_cardDecoration(p)`, `clipBehavior: Clip.antiAlias`) containing the 5 category rows separated by `16 dp` inset horizontal dividers.
+3. Grouped Category Card (`_cardDecoration(p)`, `clipBehavior: Clip.antiAlias`) containing the 6 category rows separated by `16 dp` inset horizontal dividers.
 4. Centered Instagram and Threads brand buttons on one line, with **Follow for updates!** below. Their accessible labels identify the platform; tapping opens the profile.
 ### Layout 2: Pushed Category Sub-Page (`_SettingsCategoryPage`, `< 900 dp`)
 Pushed via `Navigator.of(ctx).push(MaterialPageRoute<void>(...))` when tapping any category row on `< 900 dp`:
 - Borderless `60 dp` app bar (plus status-bar top padding) matching the screen background:
   - Back `IconButton` (`ValueKey('settings-subpage-back')`, tooltip `'Back'`)
   - Category title (`GoogleFonts.newsreader`, `22`, `FontWeight.w600`)
-  - Trailing `StitchThemeSwitch()`
 - `HeaderScrollTransition` wrapping a `ListView` (`20, 12, 20, 32` on phone; `32, 16, 32, 40` on portrait tablet) containing the selected category's sections.
 
 ### Layout 3: Wide Tablet Master-Detail Split View (`constraints.maxWidth >= 900`)
@@ -75,13 +74,26 @@ Horizontal `Row` with two independent scrolling panes separated by a `1 dp` vert
 - **Left Master Pane (`width: 340`, padding `24, 16, 16, 32`):**
   1. Conditional `AppUpdateNotice(controller: _updates)` (when `widget.updateController == null`).
   2. Compact Focus Shield (`_buildEngineSection(p, compact: true)`): `ENGINE & BACKGROUND SERVICES` label, status icon + title + pill, explanatory body, and full-width `Manage Notification Access` (`settings-manage-access`) button stacked to fit `340 dp` without overflow.
-  3. Grouped 5-category card (`isSplit: true`). The active category (`_selectedCategory`) is highlighted with `p.secContainer.withValues(alpha: p.isDark ? 0.45 : 0.7)` and matching accent icon/chevron colors.
+  3. Grouped 6-category card (`isSplit: true`). The active category (`_selectedCategory`) is highlighted with `p.secContainer.withValues(alpha: p.isDark ? 0.45 : 0.7)` and matching accent icon/chevron colors.
   4. Centered Instagram and Threads brand buttons on one line, with **Follow for updates!** below, after the category selector.
 - **Right Detail Pane (`Expanded`, `ListView` keyed `ValueKey('settings-detail-${_selectedCategory.name}')`, padding `28, 16, 32, 40`):**
   - Category title (`GoogleFonts.newsreader`, `26`, `FontWeight.w600`) and subtitle, followed by that category's sections.
 
 ### Theme support
-`_SettingsPalette.of(isDark: ..., isTablet: ...)` supplies light/dark and phone/tablet colors from `AppTheme` and the phone design reference. Both the root `SettingsScreen` and pushed `_SettingsCategoryPage` read `Theme.of(...)` inside reactive builders so toggling `StitchThemeSwitch` on a sub-page updates both the sub-page and the underlying hub immediately.
+`_SettingsPalette.of(isDark: ..., isTablet: ...)` supplies light/dark and
+phone/tablet colors from `AppTheme`. **Appearance** offers System, Light, and
+Dark; the selected mode applies immediately and is saved using the existing
+theme preference and synchronized with Android's launch appearance. System
+follows the device. Its single-choice rows use the Settings card's icon,
+padding and divider styles, with radio buttons at the trailing edge. An update
+failure is shown with Retry. Headers no longer contain theme controls.
+
+Below Theme, **Animations** is a separate switch. It defaults to On, applies
+immediately, persists across restarts, and resets to On with Reset All.
+If saving fails, the setting is restored from storage where possible and a
+Retry action appears. It controls the presentation effects listed in the
+[animation protocol](animation-protocol.md), not loading or timed progress.
+Device reduced-motion settings remain in effect independently.
 
 ---
 
@@ -92,7 +104,8 @@ Horizontal `Row` with two independent scrolling panes separated by a `1 dp` vert
 | Category | Row `ValueKey` | Icon | Title | Subtitle | Detail sections |
 | --- | --- | --- | --- | --- | --- |
 | `savedRules` | `settings-category-saved-rules` | `Icons.bookmark_outline_rounded` | **Saved Rules** | `<count> saved rule(s) · Reusable templates` | **Saved Rules** list (fixed `DEFAULT` Focus Hours rule, custom templates with **Edit** / **Delete**, and **Add rule** `settings-add-saved-rule`) |
-| `notifications` | `settings-category-notifications` | `Icons.notifications_outlined` | **Notifications & Behavior** | Dynamic: `'Summaries at <morning> & <evening> · Weekly Insights · Triage'` when Daily Catch-up Summary is on; `'Daily summaries off · Weekly Insights · Triage'` when off; `'Unmanaged apps, Catch-up Digest, Weekly Insights, time format'` while loading (+ `8×8` `p.error` dot if either active summary lacks permission) | **Triage & Automation Preferences** (`toggle-unmanaged` **Keep Unmanaged Apps Untouched**, `toggle-24h` **24-Hour Time Format**); **Catch-up Digest** (`toggle-digest` **Daily Catch-up Summary**; only shows `NEEDS PERMISSION` when permission is missing; time cards with time-based daypart labels, `settings-digest-morning-time` / `settings-digest-evening-time` pickers, and one `settings-digest-reset` button in the card's upper-right corner that resets both times); **Weekly Insights** (`insights-collection` **Collect Insights**, `toggle-weekly-insights-notify` **Sunday Insights Summary**, plus `NEEDS PERMISSION` and `settings-digest-allow` only when permission is missing and Daily Catch-up Summary is off) |
+| `notifications` | `settings-category-notifications` | `Icons.notifications_outlined` | **Notifications & Behavior** | Dynamic: `'Summaries at <morning> & <evening> · Weekly Insights · Triage'` when Daily Catch-up Summary is on; `'Daily summaries off · Weekly Insights · Triage'` when off; `'Unmanaged apps, Catch-up Digest, Weekly Insights, time format'` while loading (+ `8×8` `p.error` dot if either active summary lacks permission) | **Triage & Automation Preferences** (`toggle-unmanaged` **Keep Unmanaged Apps Untouched**, `toggle-24h` **24-Hour Time Format**); **Catch-up Digest** (`toggle-digest` **Daily Catch-up Summary**; only shows `NEEDS PERMISSION` when permission is missing; time cards with time-based daypart labels, `settings-digest-morning-time` / `settings-digest-evening-time` pickers, and one `settings-digest-reset` button in the card's upper-right corner that resets both times); **Overnight Quick Mute** (`settings-overnight-card` with **Start** `settings-overnight-start-time` / **End** `settings-overnight-end-time` pickers, defaults `9:00 PM`–`6:00 AM`, and upper-right reset button `settings-overnight-reset`); **Weekly Insights** (`insights-collection` **Collect Insights**, `toggle-weekly-insights-notify` **Sunday Insights Summary**, plus `NEEDS PERMISSION` and `settings-digest-allow` only when permission is missing and Daily Catch-up Summary is off) |
+| `appearance` | `settings-category-appearance` | `Icons.palette_outlined` | **Appearance** | `Theme and animations` | Theme: **System**, **Light**, **Dark**; **Animations** switch |
 | `backupAndData` | `settings-category-backup-data` | `Icons.backup_outlined` | **Backup & Data** | `Export, import, Dormant Vault (<N>), Insights data, reset` (omits `(<N>)` when `0`) | **Rules Backup & Portability** (`settings-export` **Export Rules** / **Export Rules Backup**, `settings-import` **Import Rules** / **Import Rules Backup**, `settings-dormant-vault` **Dormant Vault**); **Insights Data** (**Weekly Insights Data**, `clear-insights` **Clear Insights data**); **Danger Zone** (`settings-reset` **Reset All**) |
 | `privacy` | `settings-category-privacy` | `Icons.lock_outline_rounded` | **Privacy & Security** | `On-device storage, zero telemetry, audit report` | **On-Device Integrity & Storage** (**Encrypted Locally** / **Encrypted Local Storage** with `AES-256` pill, **Zero Telemetry Guarantee**, `settings-audit-report` **View Security & Privacy Audit Report**); **Sensitive content**, **Activity retention** (`settings-open-activity`), and **Backup privacy** cards |
 | `about` | `settings-category-about` | `Icons.info_outline_rounded` | **About & Updates** | `What's new, Rate Notiflow, app version & licenses` | `settings-whats-new` (**What's new**); `settings-rate-app` (**Rate Notiflow**); `settings-privacy-policy` (**Privacy Policy**); on phone `< 600 dp`: `settings-licenses` (**Open-source Licenses**) and compact version/update/privacy footer (`settings-version-footer`); on tablet `>= 600 dp`: **Diagnostics & System Metrics** + detailed version card (`settings-check-updates`, conditional **Open Google Play**, `settings-licenses`) |
@@ -100,9 +113,10 @@ Horizontal `Row` with two independent scrolling panes separated by a `1 dp` vert
 ### Navigation, confirmation, and feedback flows
 - **Saved Rules:** **Add rule** and **Edit** push `ScheduleEditorScreen`; **Delete** opens `AppConfirmationDialog` (**Delete Saved Rule?**) anchored to the active `BuildContext`.
 - **Notifications & Behavior:**
-  - Toggling `toggle-unmanaged` or `toggle-24h` updates `ScheduleRepository` immediately; `toggle-24h` also live-updates formatted times on the **Daily Catch-up Summary** cards, **Sunday Insights Summary** description, and Hub subtitle.
+  - Toggling `toggle-unmanaged` or `toggle-24h` updates `ScheduleRepository` immediately; `toggle-24h` also live-updates formatted times on the **Daily Catch-up Summary** cards, **Overnight Quick Mute** cards, **Sunday Insights Summary** description, and Hub subtitle.
   - Toggling `toggle-digest` (**Daily Catch-up Summary**) calls `AndroidNotificationPlatform.setDigestEnabled`; enabling when notification permission is missing requests permission and refreshes `_digestSettings`.
   - When **Daily Catch-up Summary** is enabled, a responsive `LayoutBuilder` displays two time cards side by side (`>= 280 px`) or stacked (`< 280 px`), each showing its elapsed range hint (`<evening> – <morning>` / `<morning> – <evening>`). Their labels and icons follow the selected time: **Morning** (`5:00 AM`–`11:59 AM`), **Afternoon** (`12:00 PM`–`4:59 PM`), **Evening** (`5:00 PM`–`9:59 PM`), or **Night** (`10:00 PM`–`4:59 AM`). One reset icon (`settings-digest-reset`) is aligned with the **Daily Catch-up Summary** title at the card's upper-right, directly above its switch; it resets both times to `7:00 AM` and `7:00 PM` and is disabled when both are already at their defaults. Tapping either time card opens `showTimePicker` using `widget.repository.use24HourFormat`. Valid picks and reset update `_digestSettings` and call `AndroidNotificationPlatform.setDigestTimes`.
+  - Below Catch-up Digest, the **Overnight Quick Mute** card (`settings-overnight-card`) displays responsive **Start** (`settings-overnight-start-time`, default `9:00 PM`) and **End** (`settings-overnight-end-time`, default `6:00 AM`) time cards reusing the Catch-up Digest time-card style. Tapping either opens `showTimePicker` respecting `use24HourFormat` and validates a circular separation of at least 1 hour (`>= 60` minutes). One upper-right reset icon (`settings-overnight-reset`) restores `9:00 PM` and `6:00 AM` and is disabled when already at defaults. Preferences persist in `pref_overnight_start_minutes` / `pref_overnight_end_minutes` and refresh immediately after Reset All. Long-pressing **Overnight** on the Dashboard invokes `MainNavigationShellState.openOvernightSettings()`, triggering `scrollToOvernightTrigger` to open the **Notifications & Behavior** sub-page (`< 900 dp`) or select `SettingsCategory.notifications` (`>= 900 dp`) and scroll the Overnight card into view via `Scrollable.ensureVisible`.
   - Toggling `insights-collection` (**Collect Insights**) disables the control while `_insightsBusy` is true; failures show a warning toast (`'Could not change Insights collection.'`). Turning **Collect Insights** off disables/dims (`AbsorbPointer` + `0.5` opacity) **Sunday Insights Summary** (`toggle-weekly-insights-notify`) and suppresses its notification.
   - Toggling `toggle-weekly-insights-notify` (**Sunday Insights Summary**) calls `AndroidNotificationPlatform.setWeeklyInsightsEnabled`; enabling when permission is missing requests permission and refreshes `_digestSettings`. When **Daily Catch-up Summary** is off and both **Collect Insights** and **Sunday Insights Summary** are on, the **Weekly Insights** card shows `NEEDS PERMISSION` and conditional `settings-digest-allow` (**Allow Notiflow Notifications**) only if permission is missing; it never shows `ALLOWED`.
 - **Backup & Data:**
@@ -164,7 +178,7 @@ Horizontal `Row` with two independent scrolling panes separated by a `1 dp` vert
   - `lib/presentation/widgets/app_update_notice.dart`
   - `lib/presentation/widgets/whats_new_sheet.dart`
   - `lib/presentation/widgets/selective_backup_dialogs.dart`
-  - `lib/presentation/widgets/stitch_header.dart` (`HeaderScrollTransition`, `StitchThemeSwitch`)
+  - `lib/presentation/widgets/stitch_header.dart` (`HeaderScrollTransition`)
 
 ---
 

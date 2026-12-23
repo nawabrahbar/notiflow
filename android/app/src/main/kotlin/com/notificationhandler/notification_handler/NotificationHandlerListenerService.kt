@@ -79,27 +79,18 @@ class NotificationHandlerListenerService : NotificationListenerService(), HeldNo
         return !selfName.isNullOrEmpty() && title == selfName
     }
 
-    override fun onNotificationPosted(sbn: StatusBarNotification?) {
-        if (sbn == null) return
-        val packageName = sbn.packageName ?: return
-        val key = sbn.key ?: return
-
-        // Skip our own notifications
-        if (packageName == applicationContext.packageName) return
-
-        val notification = sbn.notification
-        val category = notification?.category ?: ""
-        val extras = notification?.extras
-
-        if (isCallNotification(category, extras?.containsKey("android.callType") == true)) {
-            worker.execute { scheduleStore.onHeldNotificationReleased(key) }
-            return
+    private fun enqueueWorker(task: () -> Unit) {
+        try {
+            worker.execute(task)
+        } catch (_: java.util.concurrent.RejectedExecutionException) {
+            // Service is tearing down; ignore late listener callbacks.
         }
+    }
 
-        if (sbn.isOngoing) return
-
-        val isGroupSummary = ((notification?.flags ?: 0) and Notification.FLAG_GROUP_SUMMARY) != 0
-
+    private fun extractNotificationText(
+        extras: android.os.Bundle?,
+        tickerText: String
+    ): Triple<String, String, String> {
         val rawTitle = extras?.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim()
             ?: extras?.getCharSequence(Notification.EXTRA_TITLE_BIG)?.toString()?.trim()
             ?: ""
@@ -121,7 +112,6 @@ class NotificationHandlerListenerService : NotificationListenerService(), HeldNo
             ?.joinToString("\n")
             ?: ""
         val summaryText = extras?.getCharSequence(Notification.EXTRA_SUMMARY_TEXT)?.toString()?.trim() ?: ""
-        val tickerText = notification?.tickerText?.toString()?.trim() ?: ""
 
         val message = when {
             bigText.isNotEmpty() -> bigText
@@ -141,41 +131,125 @@ class NotificationHandlerListenerService : NotificationListenerService(), HeldNo
             else -> ""
         }
 
-        val appName = resolveAppName(packageName)
-        val postTime = if (sbn.postTime > 0) sbn.postTime else System.currentTimeMillis()
+        return Triple(title, message, subText)
+    }
 
-        val isForeground = ((notification?.flags ?: 0) and Notification.FLAG_FOREGROUND_SERVICE) != 0
+    override fun onNotificationPosted(sbn: StatusBarNotification?) {
+        if (sbn == null) return
+        val packageName = sbn.packageName ?: return
+        val key = sbn.key ?: return
+
+        // Skip our own notifications
+        if (packageName == applicationContext.packageName) return
+
+        val notification = sbn.notification
+        val category = notification?.category ?: ""
+        val extras = notification?.extras
+
+        if (isCallNotification(category, extras?.containsKey("android.callType") == true)) {
+            enqueueWorker { scheduleStore.onHeldNotificationReleased(key) }
+            return
+        }
+
+        if (sbn.isOngoing) return
+
+        val flags = notification?.flags ?: 0
+        val isGroupSummary = (flags and Notification.FLAG_GROUP_SUMMARY) != 0
+        val isForeground = (flags and Notification.FLAG_FOREGROUND_SERVICE) != 0
         val canSnooze = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
             !sbn.isOngoing && !isForeground
+        val userId = DualAppDetector.extractUserId(sbn.user)
+        val evaluationTimeMs = System.currentTimeMillis()
+        val postTime = if (sbn.postTime > 0) sbn.postTime else evaluationTimeMs
 
+        // Keep the hide and its pending hold visible to Reset All as one operation.
         synchronized(NativeScheduleStore.resetLock) {
-            val decision = scheduleStore.evaluateAndRecordNotification(
+            val fast = scheduleStore.evaluateFast(
                 packageName = packageName,
-                postTimeMs = postTime,
-                appName = appName,
-                title = title,
-                message = message,
-                subText = subText,
+                evaluationTimeMs = evaluationTimeMs,
                 category = category,
-                isGroupSummary = isGroupSummary,
                 notificationKey = key,
-                conversationKey = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
-                    notification?.shortcutId ?: ""
-                } else "",
-                evaluationTimeMs = System.currentTimeMillis(),
                 canSnooze = canSnooze,
-                isSelfMessage = isOwnMessage(extras, title)
+                userId = userId
             )
 
-            if (decision.isReturningOriginal && !decision.shouldBlock) {
+            if (fast.decision.shouldBlock || fast.decision.isManagedOrOverridden) {
+                PendingIntentCache.put(key, packageName, notification?.contentIntent)
+            }
+
+            var hiddenAction = NativeScheduleStore.FastHideOutcome.NONE
+            if (fast.decision.shouldBlock) {
+                val snoozeMs = fast.snoozeDurationMs
+                if (snoozeMs != null) {
+                    if (snooze(key, snoozeMs)) {
+                        hiddenAction = NativeScheduleStore.FastHideOutcome.SNOOZED
+                        NativeScheduleStore.pendingHeldKeys[key] = fast.resetGeneration
+                    } else {
+                        cancelNotification(key)
+                        hiddenAction = NativeScheduleStore.FastHideOutcome.CANCELLED
+                    }
+                } else {
+                    cancelNotification(key)
+                    hiddenAction = NativeScheduleStore.FastHideOutcome.CANCELLED
+                }
+            }
+
+            if (userId == 0 &&
+                !fast.decision.shouldBlock &&
+                !fast.decision.isManagedOrOverridden &&
+                !fast.isKnownHeld &&
+                NativeScheduleStore.isHeldKeysLoaded
+            ) {
                 return
             }
 
-            if (decision.shouldBlock) {
-                val snoozeMs = decision.snoozeDurationMs
-                if (snoozeMs == null || !snooze(key, snoozeMs)) {
-                    if (snoozeMs != null) scheduleStore.onHeldNotificationRemoved(key)
-                    cancelNotification(key)
+            val shortcutId = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                notification?.shortcutId ?: ""
+            } else ""
+            val tickerText = notification?.tickerText?.toString()?.trim() ?: ""
+
+            // Phase 2 (asynchronous): extract full text, resolve app label, write SQLite, and schedule digest.
+            enqueueWorker {
+                try {
+                    val (title, message, subText) = extractNotificationText(extras, tickerText)
+                    val appName = resolveAppName(packageName)
+                    synchronized(NativeScheduleStore.resetLock) workerLock@{
+                        if (fast.resetGeneration != NativeScheduleStore.resetGeneration) return@workerLock
+                        if (userId != 0) {
+                            val displayName = if (appName == packageName) "" else appName
+                            DualAppDetector.recordDetectedClone(applicationContext, packageName, userId, displayName)
+                        }
+                        val isSelfMessage = isOwnMessage(extras, title)
+                        scheduleStore.recordFastPathNotification(
+                            packageName = packageName,
+                            postTimeMs = postTime,
+                            appName = appName,
+                            title = title,
+                            message = message,
+                            subText = subText,
+                            category = category,
+                            isGroupSummary = isGroupSummary,
+                            notificationKey = key,
+                            conversationKey = shortcutId,
+                            evaluationTimeMs = evaluationTimeMs,
+                            isSelfMessage = isSelfMessage,
+                            fast = fast,
+                            hiddenAction = hiddenAction,
+                            controller = this,
+                            userId = userId
+                        )
+                        NativeScheduleStore.pendingHeldKeys.remove(key, fast.resetGeneration)
+                    }
+                } catch (error: Exception) {
+                    Log.e(TAG, "Failed to process notification; releasing any pending hold", error)
+                    synchronized(NativeScheduleStore.resetLock) {
+                        if (fast.resetGeneration == NativeScheduleStore.resetGeneration &&
+                            NativeScheduleStore.pendingHeldKeys[key] == fast.resetGeneration &&
+                            snooze(key, DigestPlanner.RELEASE_NOW_MS)
+                        ) {
+                            NativeScheduleStore.pendingHeldKeys.remove(key, fast.resetGeneration)
+                        }
+                    }
                 }
             }
         }
@@ -193,7 +267,7 @@ class NotificationHandlerListenerService : NotificationListenerService(), HeldNo
         }
         // Snoozing and our own cancels also remove; only the source app removing it counts.
         if (reason == REASON_APP_CANCEL || reason == REASON_APP_CANCEL_ALL) {
-            worker.execute { scheduleStore.onHeldNotificationRemoved(key) }
+            enqueueWorker { scheduleStore.onHeldNotificationRemoved(key) }
         }
     }
 
@@ -217,13 +291,24 @@ class NotificationHandlerListenerService : NotificationListenerService(), HeldNo
         }
     }
 
-    /** After a restart or reconnect, forget held items Android no longer has and re-apply rules. */
+    /**
+     * After a restart or reconnect, forget held items Android no longer has, adopt any
+     * unknown snoozed notifications whose package is currently blocked (in case the process
+     * died between fast-path `snooze()` and the async DB write), and re-apply rules.
+     */
     private fun checkHeldAfterConnect() {
+        val generation = synchronized(NativeScheduleStore.resetLock) {
+            NativeScheduleStore.resetGeneration
+        }
         val present = HashSet<String>()
+        val snoozedList = mutableListOf<StatusBarNotification>()
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 val snoozed = snoozedNotifications ?: return
-                snoozed.forEach { it.key?.let(present::add) }
+                snoozed.forEach {
+                    it.key?.let(present::add)
+                    snoozedList.add(it)
+                }
             }
             val active = activeNotifications ?: return
             active.forEach { it.key?.let(present::add) }
@@ -231,11 +316,59 @@ class NotificationHandlerListenerService : NotificationListenerService(), HeldNo
             Log.w(TAG, "Could not read snoozed notifications", e)
             return
         }
-        worker.execute {
-            scheduleStore.dropLostHeld(present)
-            scheduleStore.reconcileHeld(this)
-            DigestNotifier.postDueIfScheduled(applicationContext)
-            DigestNotifier.rescheduleAll(applicationContext)
+        enqueueWorker {
+            synchronized(NativeScheduleStore.resetLock) workerLock@{
+                if (generation != NativeScheduleStore.resetGeneration) return@workerLock
+                scheduleStore.syncHeldKeysFromDb()
+                scheduleStore.dropLostHeld(present)
+                adoptOrphanedSnoozed(snoozedList)
+                scheduleStore.reconcileHeld(this)
+                DigestNotifier.postDueIfScheduled(applicationContext)
+                DigestNotifier.rescheduleAll(applicationContext)
+            }
+        }
+    }
+
+    private fun adoptOrphanedSnoozed(snoozedList: List<StatusBarNotification>) {
+        for (sbn in snoozedList) {
+            val key = sbn.key ?: continue
+            val packageName = sbn.packageName ?: continue
+            if (packageName == applicationContext.packageName) continue
+            if (sbn.isOngoing) continue
+            if (scheduleStore.isKeyHeldInDb(key)) continue
+
+            val notification = sbn.notification
+            val category = notification?.category ?: ""
+            val extras = notification?.extras
+            if (isCallNotification(category, extras?.containsKey("android.callType") == true)) continue
+
+            val flags = notification?.flags ?: 0
+            val isGroupSummary = (flags and Notification.FLAG_GROUP_SUMMARY) != 0
+            val tickerText = notification?.tickerText?.toString()?.trim() ?: ""
+            val (title, message, subText) = extractNotificationText(extras, tickerText)
+            val appName = resolveAppName(packageName)
+            val postTime = if (sbn.postTime > 0) sbn.postTime else System.currentTimeMillis()
+            val shortcutId = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                notification?.shortcutId ?: ""
+            } else ""
+            val userId = DualAppDetector.extractUserId(sbn.user)
+
+            PendingIntentCache.put(key, packageName, notification?.contentIntent)
+            scheduleStore.adoptOrphanedSnoozedNotification(
+                packageName = packageName,
+                postTimeMs = postTime,
+                appName = appName,
+                title = title,
+                message = message,
+                subText = subText,
+                category = category,
+                isGroupSummary = isGroupSummary,
+                notificationKey = key,
+                conversationKey = shortcutId,
+                isSelfMessage = isOwnMessage(extras, title),
+                controller = this,
+                userId = userId
+            )
         }
     }
 

@@ -61,7 +61,7 @@ String _conversationKey(Map<String, dynamic> event) {
   final conversation = (event['conversationKey'] as String? ?? '').trim();
   final title = (event['notifTitle'] as String? ?? '').trim();
   final who = conversation.isNotEmpty ? 'c:$conversation' : 't:$title';
-  return '${event['packageName']}|${event['isBlocked'] == true}|'
+  return '${event['packageName']}|${event['userId'] ?? 0}|${event['isBlocked'] == true}|'
       '${event['isHistoryOnly'] == true}|$who';
 }
 

@@ -48,7 +48,9 @@ change into an unrelated redesign of every modal.
   style.
 - Put a semantically matching icon before each section heading. Section
   headings follow the import-sheet style: `bodyMedium`, bold, with 0.4 letter
-  spacing; section icons are 20 pixels.
+  spacing; section icons are 20 pixels. The Clear Activity and Filter Activity
+  sheets use the shared compact `bodySmall` variant for their uppercase
+  section headings.
 - Do not add decorative or repeated icons that compete with the title or
   controls. Reuse an established icon for the same concept where possible.
 - Keep explanatory text visually subordinate to headings and action labels.
@@ -144,6 +146,67 @@ For each new or revised sheet, verify the cases relevant to its behavior:
   migrated.
   Current filter-scoped clearing, confirmation, and single-message detail
   behavior are documented in [Dashboard and Activity UI](dashboard-activity-ui.md).
+
+### Current reference: Clear Activity sheet
+
+The following describes the current implementation, not a requirement that
+every sheet copy it. Dimensions are logical pixels before accessibility text
+scaling. Theme text styles below are defined in `app_theme.dart`; colors follow
+the current light or dark theme.
+
+- **Surface and layout:** The modal has a platform-provided drag handle,
+  safe-area handling, a maximum width of 640 and a maximum total height of 85%
+  of the screen. Its content scrolls with padding `24, 8, 24, 24` (left, top,
+  right, bottom). The sheet uses the low container surface. Shared panels use
+  the container surface, 14 padding, 14 corner radius and a themed
+  outline-variant border at 35% opacity in light mode or 30% in dark mode.
+- **Title and warning:** The scope-specific title uses `headlineSmall`
+  (Newsreader 22, weight 600). Its delete-sweep icon is 22 inside a 40 × 40
+  secondary-container tile with 12-radius corners and a 12 gap before the
+  title. After a 16 gap, the warning panel has a 20 error-colored icon, a 10
+  gap and `bodyMedium` text (Plus Jakarta Sans 15, weight 400).
+- **Clear-matching panel:** A 12 gap precedes a panel with a `bodyMedium`
+  summary at weight 600 and `bodySmall` detail (13) separated by 2. Its
+  outlined delete icon button uses an 18 icon, error-colored foreground and
+  border, 12-radius corners and a scope-specific tooltip/accessibility label;
+  it has no visible text label. The summary and button are side by side with
+  a 12 gap, or stacked with a 12 gap when the panel is narrower than 260 or
+  text scale exceeds 1.25. Clear-all opens the shared destructive confirmation
+  dialog; cancel preserves selections.
+- **App heading and rows:** After a 16 gap, **APPS TO CLEAR** uses the shared
+  compact section heading: `bodySmall` (13), weight 700, 0.4 letter spacing,
+  with a 20 icon and an 8 gap. Another 8 gap precedes the app panel. Each
+  checkbox row has zero additional horizontal content padding, a 32 × 32 app
+  icon with 9-radius corners, and an 18 fallback icon when image bytes are
+  unavailable. App display names use `bodyMedium` (15, weight 400); a
+  non-primary profile has a profile-number subtitle. This is distinct from
+  the shared compact backup/review app row, whose name uses 13.5.
+- **Bottom actions:** After a 20 gap, **Cancel** is outlined and
+  **Clear selected (N)** is filled with the error/on-error colors and a
+  delete icon. The buttons use 14-radius corners and 14 vertical padding;
+  horizontal padding is 16 for Cancel and 12 for Clear selected. A gap of 8
+  separates their flexible widths in a 1:2 ratio. Labels, checkbox and button
+  interaction use their Flutter/theme defaults where not explicitly styled.
+- **Selection and effects:** No app is initially selected, so Clear selected
+  is disabled. Selection is by app and profile; the count is the number of
+  selected profiles. Clear selected acts on the captured matching records
+  without an extra confirmation. Clear-all requires confirmation. Both remove
+  matching records from Activity views while preserving Insights counts and
+  held notifications; changed or later records are not included. Empty scopes
+  show a toast instead of opening the sheet. See the linked Activity document
+  for failure feedback and scope details.
+
+The implementation currently lays out the bottom actions in a row rather than
+explicitly wrapping them. Focused widget checks cover light and dark phone,
+1.4× phone text and a tablet; they do not establish all text scales, TalkBack
+behavior or physical-device layouts.
+
+Filter Activity reuses the same panel, app selection rows, icon slots and button
+styles for secondary actions. Clear and Cancel scroll with the filters; a
+text-only Apply button floats above the content and aligns after Clear and
+Cancel at the bottom, matching their height and corner radius. They
+retain their filter-draft semantics and are not destructive Activity deletion
+actions. The clone subtitle remains smaller than the app name.
 
 This protocol describes presentation and interaction expectations; it does
 not change backup semantics, data retention, or which actions require user

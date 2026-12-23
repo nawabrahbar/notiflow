@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:flutter/services.dart' show PlatformException;
@@ -14,6 +17,7 @@ import '../../platform/android_notification_platform.dart';
 import '../../platform/notification_platform_interface.dart';
 import '../../platform/platform_factory.dart';
 import '../theme/app_theme.dart';
+import '../theme/presentation_motion.dart';
 import '../widgets/stitch_switch.dart';
 import '../widgets/app_toast.dart';
 import '../widgets/app_dialog.dart';
@@ -24,6 +28,7 @@ import '../widgets/bottom_sheet_constraints.dart';
 import '../widgets/stitch_header.dart';
 import '../widgets/app_icon_fallback.dart';
 import '../widgets/metric_card_style.dart';
+import '../widgets/animated_metric_count.dart';
 import 'add_apps_screen.dart';
 import 'app_details_screen.dart';
 import 'bulk_apply_screen.dart';
@@ -51,7 +56,9 @@ class DashboardScreen extends StatefulWidget {
   final VoidCallback? onOpenDigest;
   final VoidCallback? onOpenSilenced;
   final VoidCallback? onOpenAllowed;
+  final VoidCallback? onOpenOvernightSettings;
   final bool initialShowRestorationBanner;
+  final bool isActive;
 
   const DashboardScreen({
     super.key,
@@ -60,11 +67,152 @@ class DashboardScreen extends StatefulWidget {
     this.onOpenDigest,
     this.onOpenSilenced,
     this.onOpenAllowed,
+    this.onOpenOvernightSettings,
     this.initialShowRestorationBanner = false,
+    this.isActive = true,
   });
 
   @override
   State<DashboardScreen> createState() => DashboardScreenState();
+}
+
+enum _GreetingPeriod { morning, afternoon, evening, night }
+
+class _GreetingIcon extends StatefulWidget {
+  const _GreetingIcon({
+    super.key,
+    required this.icon,
+    required this.period,
+    required this.active,
+    required this.size,
+    required this.color,
+  });
+
+  final IconData icon;
+  final _GreetingPeriod period;
+  final bool active;
+  final double size;
+  final Color color;
+
+  @override
+  State<_GreetingIcon> createState() => _GreetingIconState();
+}
+
+class _GreetingIconState extends State<_GreetingIcon>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _animation = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1400),
+  );
+  bool? _reduceMotion;
+
+  void _start() {
+    if (!widget.active || _reduceMotion != false) {
+      _animation.value = 1;
+    } else {
+      _animation.forward(from: 0);
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final reduced = PresentationMotion.reduce(context);
+    if (_reduceMotion != reduced) {
+      _reduceMotion = reduced;
+      _start();
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant _GreetingIcon oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.active != oldWidget.active ||
+        widget.period != oldWidget.period) {
+      _start();
+    }
+  }
+
+  @override
+  void dispose() {
+    _animation.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ExcludeSemantics(
+      child: SizedBox(
+        width: widget.size,
+        height: widget.size,
+        child: AnimatedBuilder(
+          animation: _animation,
+          builder: (context, _) {
+            final progress = Curves.easeOut.transform(_animation.value);
+            final glow = math.sin(math.pi * _animation.value);
+            final rise = widget.period == _GreetingPeriod.morning
+                ? 3.0 * (1 - progress)
+                : 0.0;
+            return Stack(
+              clipBehavior: Clip.none,
+              alignment: Alignment.center,
+              children: [
+                Container(
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    boxShadow: [
+                      BoxShadow(
+                        color: widget.color.withValues(alpha: 0.08 + 0.18 * glow),
+                        blurRadius: 12 + 5 * glow,
+                        spreadRadius: 1,
+                      ),
+                    ],
+                  ),
+                ),
+                Transform.translate(
+                  offset: Offset(0, rise),
+                  child: Opacity(
+                    opacity: 0.65 + 0.35 * progress,
+                    child: Icon(
+                      widget.icon,
+                      size: widget.size,
+                      color: widget.color,
+                    ),
+                  ),
+                ),
+                if (widget.period == _GreetingPeriod.night) ...[
+                  Positioned(
+                    top: -3,
+                    right: -3,
+                    child: Opacity(
+                      opacity: 0.45 + 0.55 * glow,
+                      child: Icon(
+                        Icons.star_rounded,
+                        size: 6,
+                        color: widget.color,
+                      ),
+                    ),
+                  ),
+                  Positioned(
+                    bottom: 1,
+                    left: -3,
+                    child: Opacity(
+                      opacity: 0.45 + 0.55 * glow,
+                      child: Icon(
+                        Icons.star_rounded,
+                        size: 4,
+                        color: widget.color,
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            );
+          },
+        ),
+      ),
+    );
+  }
 }
 
 class DashboardScreenState extends State<DashboardScreen>
@@ -84,6 +232,8 @@ class DashboardScreenState extends State<DashboardScreen>
   bool _fabExtended = true;
   bool _showHistoryApps = false;
   final Set<String> _busyHistoryApps = {};
+  Timer? _rulesRefreshTimer;
+  bool _isForeground = true;
 
   bool get _isHome => widget.view == DashboardView.home;
 
@@ -93,6 +243,7 @@ class DashboardScreenState extends State<DashboardScreen>
       _showHistoryApps = false;
       _selectedAppIds.clear();
     });
+    _scheduleRulesRefresh();
   }
 
   @override
@@ -103,6 +254,8 @@ class DashboardScreenState extends State<DashboardScreen>
     _platform = PlatformFactory.createPlatformService();
     _checkPermission();
     InstalledAppsCache.instance.addListener(_onInstalledAppsChanged);
+    widget.repository.addListener(_scheduleRulesRefresh);
+    _scheduleRulesRefresh();
     if (_isHome) {
       AndroidNotificationPlatform.addActivityUpdatedListener(
         _loadDigestSummary,
@@ -121,6 +274,8 @@ class DashboardScreenState extends State<DashboardScreen>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     InstalledAppsCache.instance.removeListener(_onInstalledAppsChanged);
+    widget.repository.removeListener(_scheduleRulesRefresh);
+    _rulesRefreshTimer?.cancel();
     AndroidNotificationPlatform.removeActivityUpdatedListener(
       _loadDigestSummary,
     );
@@ -136,9 +291,53 @@ class DashboardScreenState extends State<DashboardScreen>
   }
 
   @override
+  void didUpdateWidget(covariant DashboardScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.repository != widget.repository) {
+      oldWidget.repository.removeListener(_scheduleRulesRefresh);
+      widget.repository.addListener(_scheduleRulesRefresh);
+    }
+    if (oldWidget.repository != widget.repository ||
+        oldWidget.isActive != widget.isActive ||
+        oldWidget.view != widget.view) {
+      _scheduleRulesRefresh();
+    }
+  }
+
+  void _scheduleRulesRefresh() {
+    _rulesRefreshTimer?.cancel();
+    if (_isHome ||
+        !widget.isActive ||
+        !_isForeground ||
+        _showHistoryApps ||
+        widget.repository.managedApps.isEmpty) {
+      return;
+    }
+    final now = DateTime.now();
+    var next = DateTime(now.year, now.month, now.day, now.hour, now.minute + 1);
+    void consider(DateTime? candidate) {
+      if (candidate != null && candidate.isAfter(now) && candidate.isBefore(next)) {
+        next = candidate;
+      }
+    }
+    for (final app in widget.repository.managedApps) {
+      consider(widget.repository.evaluateApp(app, now).nextTransitionTime);
+    }
+    consider(widget.repository.scheduledGlobalMute?.startDateTime);
+    _rulesRefreshTimer = Timer(next.difference(now), () {
+      if (!mounted) return;
+      setState(() {});
+      _scheduleRulesRefresh();
+    });
+  }
+
+  @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    _isForeground = state == AppLifecycleState.resumed;
+    _scheduleRulesRefresh();
     if (state == AppLifecycleState.resumed) {
       _checkPermission();
+      if (!_isHome && widget.isActive && mounted) setState(() {});
       if (_isHome) _loadDigestSummary();
       if (_isHome) _loadInsights();
       if (_isHome) _loadActivityCounts();
@@ -662,7 +861,14 @@ class DashboardScreenState extends State<DashboardScreen>
     }
   }
 
-  Widget _buildManagedAppsHeader(int count, bool isDark) {
+  Widget _buildManagedAppsHeader(
+    int count,
+    bool isDark, {
+    String label = 'MANAGED APPS',
+    String countKey = 'managed-apps-count',
+    List<ManagedApp>? selectionApps,
+    bool showSelectionAction = false,
+  }) {
     final textMuted = isDark
         ? AppTheme.darkOnSurfaceVariant
         : AppTheme.lightOnSurfaceVariant;
@@ -672,34 +878,96 @@ class DashboardScreenState extends State<DashboardScreen>
     final foreground = isDark
         ? AppTheme.darkOnSecondaryContainer
         : AppTheme.lightOnSecondaryContainer;
+    final allSelected = selectionApps != null &&
+        selectionApps.isNotEmpty &&
+        selectionApps.every((app) => _selectedAppIds.contains(app.id));
+    final action = allSelected ? 'Deselect all' : 'Select all';
+    final actionTextStyle = GoogleFonts.plusJakartaSans(
+      fontSize: 11,
+      fontWeight: FontWeight.w700,
+    );
     return Row(
+      key: ValueKey('$countKey-header'),
       children: [
-        Text(
-          'MANAGED APPS',
-          style: GoogleFonts.plusJakartaSans(
-            fontSize: 11,
-            fontWeight: FontWeight.w700,
-            letterSpacing: 1.0,
-            color: textMuted,
+        Expanded(
+          child: Row(
+            children: [
+              Flexible(
+                child: Text(
+                  label,
+                  style: GoogleFonts.plusJakartaSans(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 1.0,
+                    color: textMuted,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                decoration: BoxDecoration(
+                  color: background,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Text(
+                  '$count',
+                  key: ValueKey(countKey),
+                  style: GoogleFonts.plusJakartaSans(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    color: foreground,
+                  ),
+                ),
+              ),
+            ],
           ),
         ),
-        const SizedBox(width: 8),
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-          decoration: BoxDecoration(
-            color: background,
-            borderRadius: BorderRadius.circular(12),
+        if (selectionApps != null) ...[
+          Stack(
+            alignment: Alignment.centerRight,
+            children: [
+              Visibility(
+                visible: false,
+                maintainSize: true,
+                maintainAnimation: true,
+                maintainState: true,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  child: Text('Deselect all', style: actionTextStyle),
+                ),
+              ),
+              if (showSelectionAction)
+                TextButton(
+                  key: ValueKey('$countKey-select-all'),
+                  onPressed: selectionApps.isEmpty
+                      ? null
+                      : () => setState(() {
+                          if (allSelected) {
+                            _selectedAppIds.removeAll(
+                              selectionApps.map((app) => app.id),
+                            );
+                          } else {
+                            _selectedAppIds.addAll(
+                              selectionApps.map((app) => app.id),
+                            );
+                          }
+                        }),
+                  style: TextButton.styleFrom(
+                    minimumSize: Size.zero,
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    visualDensity: VisualDensity.standard,
+                    textStyle: actionTextStyle,
+                  ),
+                  child: Semantics(
+                    label: '$action ${label.toLowerCase()} apps',
+                    child: ExcludeSemantics(child: Text(action)),
+                  ),
+                ),
+            ],
           ),
-          child: Text(
-            '$count',
-            key: const ValueKey('managed-apps-count'),
-            style: GoogleFonts.plusJakartaSans(
-              fontSize: 11,
-              fontWeight: FontWeight.w700,
-              color: foreground,
-            ),
-          ),
-        ),
+        ],
       ],
     );
   }
@@ -759,7 +1027,7 @@ class DashboardScreenState extends State<DashboardScreen>
       children: [
         for (final app in sorted)
           _buildAppCard(
-            key: ValueKey('history-app-${app.packageName}'),
+            key: ValueKey('history-app-${app.appKey}'),
             app: app,
             isDark: isDark,
             container: surface,
@@ -870,16 +1138,32 @@ class DashboardScreenState extends State<DashboardScreen>
     }
   }
 
-  ({String text, IconData icon}) _getGreetingData() {
+  ({String text, IconData icon, _GreetingPeriod period}) _getGreetingData() {
     final hour = DateTime.now().hour;
     if (hour >= 5 && hour < 12) {
-      return (text: 'Good morning', icon: Icons.light_mode_rounded);
+      return (
+        text: 'Good morning',
+        icon: Icons.light_mode_rounded,
+        period: _GreetingPeriod.morning,
+      );
     } else if (hour >= 12 && hour < 17) {
-      return (text: 'Good afternoon', icon: Icons.wb_sunny_rounded);
+      return (
+        text: 'Good afternoon',
+        icon: Icons.wb_sunny_rounded,
+        period: _GreetingPeriod.afternoon,
+      );
     } else if (hour >= 17 && hour < 21) {
-      return (text: 'Good evening', icon: Icons.bedtime_rounded);
+      return (
+        text: 'Good evening',
+        icon: Icons.bedtime_rounded,
+        period: _GreetingPeriod.evening,
+      );
     } else {
-      return (text: 'Good night', icon: Icons.nights_stay_rounded);
+      return (
+        text: 'Good night',
+        icon: Icons.nights_stay_rounded,
+        period: _GreetingPeriod.night,
+      );
     }
   }
 
@@ -974,8 +1258,10 @@ class DashboardScreenState extends State<DashboardScreen>
                         WidgetSpan(
                           alignment: PlaceholderAlignment.baseline,
                           baseline: TextBaseline.alphabetic,
-                          child: Text(
-                            count?.toString() ?? '–',
+                          child: AnimatedMetricCount(
+                            key: ValueKey('dashboard-count-$label'),
+                            count: count,
+                            active: widget.isActive,
                             style: GoogleFonts.newsreader(
                               fontSize: 26,
                               height: 34 / 26,
@@ -1103,8 +1389,10 @@ class DashboardScreenState extends State<DashboardScreen>
                         child: Icon(icon, size: 20, color: iconFg),
                       ),
                       const SizedBox(height: 8),
-                      Text(
-                        count?.toString() ?? '–',
+                      AnimatedMetricCount(
+                        key: ValueKey('dashboard-count-$label'),
+                        count: count,
+                        active: widget.isActive,
                         style: GoogleFonts.newsreader(
                           fontSize: 48,
                           height: 56 / 48,
@@ -1204,8 +1492,26 @@ class DashboardScreenState extends State<DashboardScreen>
 
         return Scaffold(
           backgroundColor: bg,
-          floatingActionButton: _isHome || _selectedAppIds.isNotEmpty
+          floatingActionButton: _isHome
               ? null
+              : _selectedAppIds.isNotEmpty
+              ? FloatingActionButton.extended(
+                  key: const ValueKey('rules-delete-selected'),
+                  heroTag: 'rules-delete-selected',
+                  onPressed: _deleteSelectedApps,
+                  tooltip: 'Delete selected',
+                  backgroundColor: Theme.of(context).colorScheme.error,
+                  foregroundColor: Theme.of(context).colorScheme.onError,
+                  extendedPadding: const EdgeInsets.symmetric(horizontal: 18),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                  icon: const Icon(Icons.delete_outline_rounded),
+                  label: Text(
+                    'Delete selected',
+                    style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w700),
+                  ),
+                )
               : _showHistoryApps
               ? historyApps.isEmpty
                     ? null
@@ -1401,8 +1707,13 @@ class DashboardScreenState extends State<DashboardScreen>
                                   ),
                                 ),
                                 const SizedBox(width: 10),
-                                Icon(
-                                  greeting.icon,
+                                _GreetingIcon(
+                                  key: const ValueKey(
+                                    'dashboard-greeting-icon',
+                                  ),
+                                  icon: greeting.icon,
+                                  period: greeting.period,
+                                  active: widget.isActive,
                                   size: isTablet ? 28 : 24,
                                   color: primary,
                                 ),
@@ -1441,79 +1752,96 @@ class DashboardScreenState extends State<DashboardScreen>
                       ),
                       const SizedBox(height: 16),
 
-                      QuickMuteAllCard(repository: widget.repository),
+                      QuickMuteAllCard(
+                        repository: widget.repository,
+                        overnightStartMinutes:
+                            widget.repository.overnightStartMinutes,
+                        overnightEndMinutes:
+                            widget.repository.overnightEndMinutes,
+                        onOvernightTap: () => _runOvernightMuteAction(
+                          () => widget.repository.startOvernightMute(),
+                        ),
+                        onOvernightLongPress: widget.onOpenOvernightSettings,
+                        scheduledOvernightStart:
+                            widget.repository.scheduledGlobalMute?.startDateTime,
+                        scheduledOvernightEnd:
+                            widget.repository.scheduledGlobalMute?.endDateTime,
+                        onCancelScheduledOvernight: () =>
+                            _runOvernightMuteAction(
+                              () => widget.repository
+                                  .cancelScheduledOvernightMute(),
+                            ),
+                      ),
                     ],
                   );
+
+                  final restingApps = <ManagedApp>[];
+                  final reachableApps = <ManagedApp>[];
+                  final unavailableApps = <ManagedApp>[];
+                  final now = DateTime.now();
+                  for (final app in apps) {
+                    if (!app.enabled ||
+                        InstalledAppsCache.instance.isUninstalled(app.packageName)) {
+                      unavailableApps.add(app);
+                    } else if (widget.repository.evaluateApp(app, now).isBlocked) {
+                      restingApps.add(app);
+                    } else {
+                      reachableApps.add(app);
+                    }
+                  }
+                  final rulesSections = [
+                    (
+                      label: 'RESTING NOW',
+                      countKey: 'rules-resting-count',
+                      apps: restingApps,
+                      isBlocked: true,
+                    ),
+                    (
+                      label: 'CAN REACH YOU',
+                      countKey: 'rules-reachable-count',
+                      apps: reachableApps,
+                      isBlocked: false,
+                    ),
+                    if (unavailableApps.isNotEmpty)
+                      (
+                        label: 'PAUSED & UNAVAILABLE',
+                        countKey: 'rules-unavailable-count',
+                        apps: unavailableApps,
+                        isBlocked: false,
+                      ),
+                  ];
 
                   // RIGHT PANEL WIDGET (Managed Apps List)
                   final rightColumnContent = Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      // Selection Action Bar (when multiselect active)
-                      if (_selectedAppIds.isNotEmpty) ...[
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 14,
-                            vertical: 10,
-                          ),
-                          decoration: BoxDecoration(
-                            color: primary.withOpacity(0.12),
-                            borderRadius: BorderRadius.circular(12),
-                            border: Border.all(color: primary.withOpacity(0.5)),
-                          ),
-                          child: Row(
-                            children: [
-                              Checkbox(
-                                key: const Key('select_all_checkbox'),
-                                value:
-                                    _selectedAppIds.length ==
-                                    widget.repository.managedApps.length,
-                                onChanged: (val) {
-                                  setState(() {
-                                    if (val == true) {
-                                      _selectedAppIds.addAll(
-                                        widget.repository.managedApps.map(
-                                          (a) => a.id,
-                                        ),
-                                      );
-                                    } else {
-                                      _selectedAppIds.clear();
-                                    }
-                                  });
-                                },
-                              ),
-                              const SizedBox(width: 8),
-                              Text(
-                                '${_selectedAppIds.length} Selected',
-                                style: GoogleFonts.plusJakartaSans(
-                                  fontWeight: FontWeight.w700,
-                                  fontSize: 13,
-                                  color: textMain,
-                                ),
-                              ),
-                              const Spacer(),
-                              IconButton(
-                                key: const ValueKey('rules-delete-selected'),
-                                onPressed: _deleteSelectedApps,
-                                tooltip: 'Delete selected',
-                                icon: Icon(
-                                  Icons.delete_outline_rounded,
-                                  size: 24,
-                                  color: isDark
-                                      ? AppTheme.darkError
-                                      : AppTheme.lightError,
-                                ),
-                              ),
-                            ],
-                          ),
+                      for (final section in rulesSections) ...[
+                        _buildManagedAppsHeader(
+                          section.apps.length,
+                          isDark,
+                          label: section.label,
+                          countKey: section.countKey,
+                          selectionApps: section.apps,
+                          showSelectionAction: _selectedAppIds.isNotEmpty,
                         ),
                         const SizedBox(height: 12),
+                        for (final app in section.apps)
+                          _buildManagedAppCard(
+                            context,
+                            app: app,
+                            isBlocked: section.isBlocked,
+                            isDark: isDark,
+                            container: container,
+                            containerHigh: containerHigh,
+                            borderCol: borderCol,
+                            textMain: textMain,
+                            textMuted: textMuted,
+                            primary: primary,
+                            secondary: secondary,
+                            secContainer: secContainer,
+                            onSecContainer: onSecContainer,
+                          ),
                       ],
-
-                      _buildManagedAppsHeader(apps.length, isDark),
-                      const SizedBox(height: 12),
-
-                      // Managed Apps Cards
                       if (apps.isEmpty) ...[
                         Container(
                           padding: const EdgeInsets.symmetric(
@@ -1565,46 +1893,108 @@ class DashboardScreenState extends State<DashboardScreen>
                             ],
                           ),
                         ),
-                      ] else ...[
-                        ...apps.map((app) {
-                          return _buildManagedAppCard(
-                            context,
-                            app: app,
-                            isDark: isDark,
-                            container: container,
-                            containerHigh: containerHigh,
-                            borderCol: borderCol,
-                            textMain: textMain,
-                            textMuted: textMuted,
-                            primary: primary,
-                            secondary: secondary,
-                            secContainer: secContainer,
-                            onSecContainer: onSecContainer,
-                          );
-                        }),
                       ],
                     ],
                   );
 
                   if (!_isHome) {
-                    final tabs = SegmentedButton<bool>(
-                      showSelectedIcon: false,
-                      segments: const [
-                        ButtonSegment(
-                          value: false,
-                          label: Text('Rules'),
+                    final colors = Theme.of(context).colorScheme;
+                    final reduceTabMotion = PresentationMotion.reduce(context);
+                    final tabAnimationDuration = reduceTabMotion
+                        ? Duration.zero
+                        : const Duration(milliseconds: 500);
+                    final tabs = Container(
+                      key: const ValueKey('apps-mode-selector'),
+                      padding: const EdgeInsets.all(3),
+                      decoration: BoxDecoration(
+                        color: colors.surfaceContainerHighest,
+                        borderRadius: BorderRadius.circular(999),
+                        border: Border.all(
+                          color: colors.outlineVariant.withValues(alpha: 0.65),
                         ),
-                        ButtonSegment(
-                          value: true,
-                          label: Text('History'),
-                        ),
-                      ],
-                      selected: {_showHistoryApps},
-                      onSelectionChanged: (selection) => setState(() {
-                        _showHistoryApps = selection.single;
-                        _selectedAppIds.clear();
-                        _fabExtended = true;
-                      }),
+                      ),
+                      child: Stack(
+                        children: [
+                          Positioned.fill(
+                            child: IgnorePointer(
+                              child: AnimatedAlign(
+                                key: ValueKey(reduceTabMotion),
+                                duration: tabAnimationDuration,
+                                curve: Curves.easeInOutCubic,
+                                alignment: _showHistoryApps
+                                    ? AlignmentDirectional.centerEnd
+                                    : AlignmentDirectional.centerStart,
+                                child: FractionallySizedBox(
+                                  widthFactor: 0.5,
+                                  heightFactor: 1,
+                                  child: DecoratedBox(
+                                    key: const ValueKey('apps-mode-indicator'),
+                                    decoration: ShapeDecoration(
+                                      color: colors.primary,
+                                      shape: const StadiumBorder(),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                          Row(
+                            children: [
+                              for (final (history, label) in const [
+                                (false, 'Rules'),
+                                (true, 'History'),
+                              ])
+                                Expanded(
+                                  child: MergeSemantics(
+                                    child: Semantics(
+                                      selected: _showHistoryApps == history,
+                                      inMutuallyExclusiveGroup: true,
+                                      child: TextButton(
+                                        key: ValueKey('apps-mode-$label'),
+                                        onPressed: () {
+                                          if (_showHistoryApps == history) return;
+                                          setState(() {
+                                            _showHistoryApps = history;
+                                            _selectedAppIds.clear();
+                                            _fabExtended = true;
+                                          });
+                                          _scheduleRulesRefresh();
+                                        },
+                                        style: TextButton.styleFrom(
+                                          minimumSize: const Size(0, 48),
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 8,
+                                            vertical: 12,
+                                          ),
+                                          shape: const StadiumBorder(),
+                                          backgroundColor: Colors.transparent,
+                                          foregroundColor:
+                                              _showHistoryApps == history
+                                              ? colors.onPrimary
+                                              : colors.onSurfaceVariant,
+                                        ),
+                                        child: TweenAnimationBuilder<Color?>(
+                                          key: ValueKey(reduceTabMotion),
+                                          tween: ColorTween(
+                                            end: _showHistoryApps == history
+                                                ? colors.onPrimary
+                                                : colors.onSurfaceVariant,
+                                          ),
+                                          duration: tabAnimationDuration,
+                                          curve: Curves.easeInOutCubic,
+                                          builder: (context, color, _) => Text(
+                                            label,
+                                            style: TextStyle(color: color),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ],
+                      ),
                     );
                     // Bottom space keeps the last card clear of the floating buttons.
                     final Widget list = isTablet
@@ -1713,6 +2103,7 @@ class DashboardScreenState extends State<DashboardScreen>
   Widget _buildManagedAppCard(
     BuildContext context, {
     required ManagedApp app,
+    required bool isBlocked,
     required bool isDark,
     required Color container,
     required Color containerHigh,
@@ -1726,8 +2117,6 @@ class DashboardScreenState extends State<DashboardScreen>
   }) {
     final allRules = widget.repository.getRulesForApp(app.id);
     final rule = widget.repository.getRuleForApp(app.id);
-    final decision = widget.repository.evaluateApp(app);
-    final isBlocked = decision.isBlocked;
     final isSelected = _selectedAppIds.contains(app.id);
     final isSelectionMode = _selectedAppIds.isNotEmpty;
     // Rules stay so the user can delete them; reinstalling restores the card.
@@ -1766,6 +2155,9 @@ class DashboardScreenState extends State<DashboardScreen>
           rule.mode == ScheduleMode.blockDuring ||
           rule.mode == ScheduleMode.allDayBlock;
       final mode = isBlockRule ? 'Block' : 'Allow';
+      final isPermanentBlock =
+          rule.mode == ScheduleMode.allDayBlock &&
+          rule.daysOfWeek.length == 7;
       final isAllDay =
           rule.mode == ScheduleMode.allDayBlock ||
           rule.mode == ScheduleMode.allDayAllow;
@@ -1775,13 +2167,15 @@ class DashboardScreenState extends State<DashboardScreen>
       final extraCount = allRules.length > 1
           ? ' (+${allRules.length - 1} more)'
           : '';
-      detailText = '$mode · $windowStr$extraCount';
+      detailText = isPermanentBlock
+          ? 'Permanent · All day$extraCount'
+          : '$mode · $windowStr$extraCount';
     } else {
       detailText = 'No active schedule rule';
     }
 
     return _buildAppCard(
-      key: ValueKey('rules-app-${app.packageName}'),
+      key: ValueKey('rules-app-${app.appKey}'),
       app: app,
       isDark: isDark,
       container: container,
@@ -1985,5 +2379,48 @@ class DashboardScreenState extends State<DashboardScreen>
         ),
       ),
     );
+  }
+
+  Future<void> _runOvernightMuteAction(Future<void> Function() action) async {
+    try {
+      await action();
+    } on PlatformException catch (error) {
+      if (!mounted) return;
+      final needsAccess = error.code == 'NOTIFICATION_ACCESS_REQUIRED';
+      final response = AppToast.show(
+        context,
+        message: needsAccess
+            ? 'Enable Notification Access to use Quick Mute.'
+            : error.code == 'QUICK_MUTE_RECONCILIATION_ERROR'
+            ? 'Quick Mute was saved, but held notifications could not be updated. Retry in Notiflow.'
+            : 'Could not update Quick Mute. Please try again.',
+        type: AppToastType.error,
+        actionLabel: needsAccess ? 'Set up' : null,
+      );
+      if (needsAccess && await response == AppToastClosedReason.action) {
+        try {
+          await PlatformFactory.createPlatformService()
+              .openNotificationAccessSettings();
+        } catch (setupError) {
+          debugPrint('Could not open Notification Access: $setupError');
+          if (mounted) {
+            AppToast.show(
+              context,
+              message: 'Could not open Notification Access settings.',
+              type: AppToastType.error,
+            );
+          }
+        }
+      }
+    } catch (error) {
+      debugPrint('Overnight Quick Mute action failed: $error');
+      if (mounted) {
+        AppToast.show(
+          context,
+          message: 'Could not update Quick Mute. Please try again.',
+          type: AppToastType.error,
+        );
+      }
+    }
   }
 }

@@ -2,7 +2,7 @@
 
 **Status:** Implemented.
 The app version is declared in `pubspec.yaml`; the current release is
-**1.6.9+19** (version name 1.6.9, build 19). App pages read installed Android
+**1.6.10+20** (version name 1.6.10, build 20). App pages read installed Android
 package metadata rather than maintaining their own version values.
 
 ## Goal
@@ -49,13 +49,16 @@ safe areas, larger text sizes and reduced motion.
 ## Release content and destinations
 
 The user confirmed **1.6.7** is the last version published on Google Play.
-Version **1.6.8** was being prepared and its publication is not confirmed.
-The two sections below are the maintenance reference for the 1.6.9 sheet.
+Version **1.6.8** and **1.6.9** were prepared and their publication is not confirmed.
+The two sections below are the maintenance reference for the 1.6.10 sheet.
 
-### Current release: 1.6.9
+### Current release: 1.6.10 (plus 1.6.9 items since Play 1.6.7)
 
 | Change | Explanation | Action |
 | --- | --- | --- |
+| Permanent block mode | Mute an app all day, every day without setting time pickers; cancelled immediately and saved in Activity. | **Open Apps** → Apps. |
+| Overnight Quick Mute | One tap on Dashboard mutes overnight (default 9 PM – 6 AM) or schedules tonight's window; hold to customize hours. | **Open Dashboard** → Dashboard. |
+| Dual Apps & exact-open | Manage cloned apps separately with their own rules, and tap recent Activity/Digest entries to open the original notification directly. | Informational. |
 | Privacy information in Settings | Read about sensitive content, Activity retention and backup privacy, and open the Privacy Policy from About & Updates. | Informational. |
 | Encrypted local database | Activity, Digest and Insights database records are encrypted on this device; existing records migrate automatically. | Informational. |
 | Separate Rules and History apps | Manage rule-based and History-only apps in separate tabs with simpler add flows. | **Open Apps** → Apps. |
@@ -68,13 +71,13 @@ The two sections below are the maintenance reference for the 1.6.9 sheet.
 | Quick Mute home-screen widget | Start a 15- or 30-minute notification mute, extend by 15 minutes, or end it with the countdown button. Quick Mute does not change the phone's sound mode. | **Open Dashboard** → Dashboard. |
 | Weekly Insights | See recorded silenced notifications, busiest apps and recent-week comparisons. Insights stay on the device. | **Open Dashboard** → Dashboard, where the Insights report can be opened. |
 | Digest that keeps up | Review notifications during active rules; Catch-up counts unread notifications, including new arrivals. | **Open Digest** → Activity → Digest. |
-| Clear active Digest entries | Clear Digest entries from active and ended rules while keeping Activity history, Insights and held notifications. | Informational. |
+| Clear active Digest entries | Clear matching Digest records from Activity while keeping Insights and held notifications. | Informational. |
 | Follow Notiflow | Instagram and Threads links appear at the bottom of Settings. | Informational. |
 | Customizable Daily Catch-up Summary | Choose morning and evening times for quiet digests. | Informational. |
 | Sunday Insights Summary | Enable a weekly Sunday recap when Insights collection is on and activity was recorded. | Informational. |
 | Clearer summary controls | Time cards use time-of-day labels; one reset restores both daily times. | Informational. |
 | Categorized Settings | Settings uses categories on phones and a split view on tablets. | Informational. |
-| Tab-scoped Clear Log | Clearing Digest keeps notification history intact. | **Open Digest** → Activity → Digest. |
+| Tab-scoped Clear Log | Clear matching records from the active view and other Activity views. | **Open Digest** → Activity → Digest. |
 | Refreshed Quick Mute card | Track the Dashboard timer with progress, +15m and End now. | **Open Dashboard** → Dashboard. |
 | Saved Rules & Rate Notiflow | Create reusable rules and access the rating action from About & Updates. | Informational. |
 
@@ -90,7 +93,7 @@ release highlights other than the privacy information card.
 | --- | --- | --- |
 | Sensitive content protection | Detected codes, passwords, and financial details are hidden in newly recorded notifications. Detection is not guaranteed; existing records and imported backups stay unchanged. | Informational. |
 | Digest that keeps up | Active and ended rule windows can be reviewed; Catch-up counts unread notifications, including later arrivals or updates. | **Open Digest** → Activity → Digest. |
-| Clear active Digest entries | Clear Digest membership from active and ended rules while keeping Activity history, Insights, and held notifications. | Informational. |
+| Clear active Digest entries | Clear matching Digest records from Activity while keeping Insights and held notifications. | Informational. |
 | Follow Notiflow | Instagram and Threads links appear at the bottom of Settings. | Informational. |
 
 ### Version 1.6.5
@@ -103,8 +106,8 @@ one reset for both daily times. These items are informational.
 
 | Change | Suggested explanation | Action |
 | --- | --- | --- |
-| Categorized Settings | Focus Shield stays at the top, with five clean categories on phones and a split view on tablets. | Informational; no action required. |
-| Tab-scoped Clear Log | Clear Activity for your active tab only—Digest clearing keeps your notification history intact. | **Open Digest** → Activity → Digest. |
+| Categorized Settings | Focus Shield stays at the top, with categories on phones and a split view on tablets. | Informational; no action required. |
+| Tab-scoped Clear Log | Clear matching records from the active view and other Activity views. | **Open Digest** → Activity → Digest. |
 | Refreshed Quick Mute card | Track active focus timers with a live progress bar, +15m extension, and End now controls. | **Open Dashboard** → Dashboard. |
 | Saved Rules & Rate Notiflow | Create reusable schedule rules directly in Saved Rules, and share a rating anytime from About & Updates. | Informational; no action required. |
 

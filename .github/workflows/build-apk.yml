@@ -19,10 +19,10 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Set up JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: 'temurin'
           java-version: '17'
@@ -44,8 +44,8 @@ jobs:
           STATUS=$?
           cat /tmp/flutter_test.log
           if [ $STATUS -ne 0 ]; then
-            ERR_LINES=$(grep -B 2 -A 20 -E "(Error:|Exception|\[E\]|══╡)" /tmp/flutter_test.log | head -n 60)
-            TAIL_OUT=$(printf "%s\n---\n%s" "$ERR_LINES" "$(tail -n 40 /tmp/flutter_test.log)" | sed ':a;N;$!ba;s/%/%25/g;s/\r/%0D/g;s/\n/%0A/g')
+            ERR_LINES=$(grep -B 2 -A 15 -E "(\[E\]|══╡ EXCEPTION|Some tests failed)" /tmp/flutter_test.log | head -n 80)
+            TAIL_OUT=$(printf "%s\n---\n%s" "$ERR_LINES" "$(tail -n 30 /tmp/flutter_test.log)" | sed ':a;N;$!ba;s/%/%25/g;s/\r/%0D/g;s/\n/%0A/g')
             echo "::error title=Flutter Test Failure::${TAIL_OUT}"
             exit $STATUS
           fi

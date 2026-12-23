@@ -68,6 +68,9 @@ class AndroidNotificationBridge(
         NativeScheduleStore.onGlobalOverridesUpdatedListener = {
             mainHandler.post { channel.invokeMethod("onGlobalOverridesUpdated", null) }
         }
+        DualAppDetector.onDetectedClonesChanged = {
+            mainHandler.post { channel.invokeMethod("onDualAppsChanged", null) }
+        }
     }
 
     private fun startPermissionGrantWatcher() {
@@ -699,12 +702,21 @@ class AndroidNotificationBridge(
                             }
                             "clearInsights" -> { db.clearInsights(); null }
                             "deleteAllActivityDetails" -> {
-                                db.deleteAllActivityDetails(scope)
+                                val removedKeys = db.deleteAllActivityDetails(scope)
+                                if (scope == "all") {
+                                    PendingIntentCache.clear()
+                                } else {
+                                    PendingIntentCache.removeByKeys(removedKeys)
+                                }
                                 DigestNotifier.onReviewed(context)
                                 null
                             }
                             else -> {
-                                db.deleteActivityForApps(packages!!, scope)
+                                val removedKeys = db.deleteActivityForApps(packages!!, scope)
+                                if (scope == "all") {
+                                    packages.forEach(PendingIntentCache::removeByPackage)
+                                }
+                                PendingIntentCache.removeByKeys(removedKeys)
                                 DigestNotifier.onReviewed(context)
                                 null
                             }
@@ -740,6 +752,50 @@ class AndroidNotificationBridge(
                         mainHandler.post { result.success(null) }
                     } catch (e: Exception) {
                         mainHandler.post { result.error("DIGEST_REVIEW_ERROR", "Could not mark Digest as read", e.message) }
+                    }
+                }
+            }
+            "deleteActivityEventVersions" -> {
+                val items = call.argument<List<*>>("events")
+                fun version(item: Any?): Pair<Long, Long>? {
+                    val map = item as? Map<*, *> ?: return null
+                    val id = when (val value = map["id"]) {
+                        is Int -> value.toLong()
+                        is Long -> value
+                        is String -> value.toLongOrNull()
+                        else -> null
+                    }
+                    val revision = when (val value = map["revision"]) {
+                        is Int -> value.toLong()
+                        is Long -> value
+                        else -> null
+                    }
+                    return if (id == null || revision == null || id <= 0 || revision <= 0) null else id to revision
+                }
+                val events = items?.mapNotNull { item ->
+                    val pair = version(item) ?: return@mapNotNull null
+                    val summaries = (item as Map<*, *>)["hiddenSummaries"] as? List<*> ?: return@mapNotNull null
+                    val parsed = summaries.mapNotNull { version(it) }
+                    if (parsed.size != summaries.size) return@mapNotNull null
+                    NotiflowDatabase.ActivityEventVersion(
+                        pair.first, pair.second,
+                        parsed.map { NotiflowDatabase.ActivitySummaryVersion(it.first, it.second) }
+                    )
+                }
+                if (items == null || events == null || events.size != items.size || events.map { it.id }.distinct().size != events.size) {
+                    result.error("INVALID_ARGUMENT", "Unique Activity event versions are required", null)
+                    return
+                }
+                fun output(deletion: NotiflowDatabase.ActivityDeletionResult): Map<String, List<String>> =
+                    mapOf("deletedIds" to deletion.deletedIds.map(Long::toString), "staleIds" to deletion.staleIds.map(Long::toString))
+                dbExecutor.execute {
+                    try {
+                        val deletion = scheduleStore.deleteActivityEventVersions(events)
+                        mainHandler.post { result.success(output(deletion)) }
+                    } catch (e: NativeScheduleStore.ActivityReconciliationException) {
+                        mainHandler.post { result.error("ACTIVITY_RECONCILIATION_ERROR", e.message, output(e.deletion)) }
+                    } catch (e: Exception) {
+                        mainHandler.post { result.error("ACTIVITY_DELETE_ERROR", "Could not delete Activity", e.message) }
                     }
                 }
             }
@@ -828,28 +884,91 @@ class AndroidNotificationBridge(
                     result.error("PRIVACY_POLICY_UNAVAILABLE", "The privacy policy could not be opened.", null)
                 }
             }
-            "openApp" -> {
-                val pkg = call.argument<String>("packageName")
-                if (pkg.isNullOrBlank()) {
-                    result.success(false)
+            "getDetectedDualApps" -> {
+                val includeDismissed = call.argument<Boolean>("includeDismissed") == true
+                executor.execute {
+                    try {
+                        val json = DualAppDetector.getDetectedClonesJson(context, includeDismissed)
+                        mainHandler.post { result.success(json) }
+                    } catch (e: Exception) {
+                        mainHandler.post {
+                            result.error("DUAL_APPS_ERROR", "Could not read detected dual apps", e.message)
+                        }
+                    }
+                }
+            }
+            "claimDualAppPrompt", "releaseDualAppPrompt" -> {
+                val appKey = call.argument<String>("appKey")
+                val generation = call.argument<Number>("resetGeneration")?.toLong()
+                if (appKey.isNullOrBlank() || generation == null) {
+                    result.error("INVALID_ARGUMENT", "A dual app key and reset generation are required", null)
                     return
                 }
-                try {
-                    val launchIntent = context.packageManager.getLaunchIntentForPackage(pkg)
-                    if (launchIntent != null) {
-                        launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        context.startActivity(launchIntent)
-                        result.success(true)
-                    } else {
-                        result.success(false)
+                executor.execute {
+                    try {
+                        val claimed = if (call.method == "claimDualAppPrompt") {
+                            DualAppDetector.claimClonePrompt(context, appKey, generation)
+                        } else {
+                            DualAppDetector.releaseClonePrompt(context, appKey, generation)
+                            false
+                        }
+                        mainHandler.post { result.success(claimed) }
+                    } catch (e: Exception) {
+                        mainHandler.post {
+                            result.error("DUAL_APPS_ERROR", "Could not save dual app prompt state", e.message)
+                        }
                     }
-                } catch (_: Exception) {
-                    result.success(false)
                 }
+            }
+            "dismissDualAppPrompt" -> {
+                val appKey = call.argument<String>("appKey")
+                if (appKey.isNullOrBlank()) {
+                    result.error("INVALID_ARGUMENT", "A dual app key is required", null)
+                    return
+                }
+                executor.execute {
+                    try {
+                        DualAppDetector.dismissClonePrompt(context, appKey)
+                        mainHandler.post { result.success(null) }
+                    } catch (e: Exception) {
+                        mainHandler.post {
+                            result.error("DUAL_APPS_ERROR", "Could not dismiss dual app prompt", e.message)
+                        }
+                    }
+                }
+            }
+            "openNotification" -> {
+                val notificationKey = call.argument<String>("notificationKey")
+                val pkg = call.argument<String>("packageName")
+                if (PendingIntentCache.tryOpen(notificationKey)) {
+                    result.success(true)
+                    return
+                }
+                result.success(launchPackage(pkg))
+            }
+            "openApp" -> {
+                val pkg = call.argument<String>("packageName")
+                result.success(launchPackage(pkg))
             }
             else -> {
                 result.notImplemented()
             }
+        }
+    }
+
+    private fun launchPackage(pkg: String?): Boolean {
+        if (pkg.isNullOrBlank()) return false
+        return try {
+            val launchIntent = context.packageManager.getLaunchIntentForPackage(pkg)
+            if (launchIntent != null) {
+                launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                context.startActivity(launchIntent)
+                true
+            } else {
+                false
+            }
+        } catch (_: Exception) {
+            false
         }
     }
 

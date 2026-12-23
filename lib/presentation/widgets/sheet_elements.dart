@@ -91,7 +91,12 @@ Widget sheetResultHeading({
   ],
 );
 
-Widget sheetSectionHeading(BuildContext context, String title, IconData icon) =>
+Widget sheetSectionHeading(
+  BuildContext context,
+  String title,
+  IconData icon, {
+  bool compact = false,
+}) =>
     Row(
       children: [
         Icon(icon, size: 20, color: Theme.of(context).colorScheme.primary),
@@ -99,8 +104,14 @@ Widget sheetSectionHeading(BuildContext context, String title, IconData icon) =>
         Expanded(
           child: Text(
             title,
-            style: Theme.of(context).textTheme.bodyMedium
-                ?.copyWith(fontWeight: FontWeight.w700, letterSpacing: 0.4),
+            style: (compact
+                    ? Theme.of(context).textTheme.bodySmall
+                    : Theme.of(context).textTheme.bodyMedium)
+                ?.copyWith(
+                  color: Theme.of(context).textTheme.bodyMedium?.color,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 0.4,
+                ),
           ),
         ),
       ],
@@ -147,6 +158,85 @@ Widget sheetPanel(
     ),
   ),
 );
+
+Widget activitySheetPanel(BuildContext context, List<Widget> children) {
+  final colors = Theme.of(context).colorScheme;
+  return sheetPanel(
+    context,
+    children,
+    backgroundColor: colors.surfaceContainer,
+    borderColor: colors.outlineVariant,
+  );
+}
+
+Widget sheetAppIcon(
+  BuildContext context, {
+  Key? key,
+  Widget? image,
+  required IconData fallbackIcon,
+}) {
+  final isDark = Theme.of(context).brightness == Brightness.dark;
+  return Container(
+    key: key,
+    width: 32,
+    height: 32,
+    decoration: BoxDecoration(
+      color: isDark
+          ? AppTheme.darkSurfaceContainerHigh
+          : AppTheme.lightSurfaceContainerHigh,
+      borderRadius: BorderRadius.circular(9),
+    ),
+    clipBehavior: Clip.antiAlias,
+    child: image ??
+        Icon(
+          fallbackIcon,
+          size: 18,
+          color: Theme.of(context).colorScheme.onSurfaceVariant,
+        ),
+  );
+}
+
+Widget sheetAppSelectionTile(
+  BuildContext context, {
+  Key? key,
+  required Widget icon,
+  required String name,
+  Widget? subtitle,
+  required bool selected,
+  required ValueChanged<bool?> onChanged,
+}) => CheckboxListTile(
+  key: key,
+  contentPadding: EdgeInsets.zero,
+  secondary: icon,
+  title: Text(
+    name,
+    style: Theme.of(context)
+        .textTheme
+        .bodyMedium
+        ?.copyWith(fontWeight: FontWeight.w400),
+  ),
+  subtitle: subtitle,
+  value: selected,
+  onChanged: onChanged,
+);
+
+ButtonStyle activitySheetSecondaryStyle() => OutlinedButton.styleFrom(
+  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+);
+
+ButtonStyle activitySheetPrimaryStyle(
+  BuildContext context, {
+  bool destructive = false,
+}) {
+  final colors = Theme.of(context).colorScheme;
+  return FilledButton.styleFrom(
+    backgroundColor: destructive ? colors.error : null,
+    foregroundColor: destructive ? colors.onError : null,
+    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
+    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+  );
+}
 
 ButtonStyle sheetPrimaryStyle(BuildContext context, {Size? minimumSize}) =>
     FilledButton.styleFrom(
