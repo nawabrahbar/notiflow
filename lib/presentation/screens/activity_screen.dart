@@ -703,16 +703,18 @@ class ActivityScreenState extends State<ActivityScreen>
   int get _historyCount =>
       _events.where((e) => e['isHistoryOnly'] == true).length;
 
-  List<Map<String, dynamic>> get _filteredEvents {
+  List<Map<String, dynamic>> _filterByTab(List<Map<String, dynamic>> events) {
     if (_selectedFilter == 'history') {
-      return _events.where((e) => e['isHistoryOnly'] == true).toList();
+      return events.where((e) => e['isHistoryOnly'] == true).toList();
     } else if (_selectedFilter == 'silenced') {
-      return _events.where(isSilencedActivityEvent).toList();
+      return events.where(isSilencedActivityEvent).toList();
     } else if (_selectedFilter == 'allowed') {
-      return _events.where(isAllowedActivityEvent).toList();
+      return events.where(isAllowedActivityEvent).toList();
     }
-    return _events;
+    return events;
   }
+
+  List<Map<String, dynamic>> get _filteredEvents => _filterByTab(_events);
 
   void _selectFilter(String filter) {
     setState(() {
@@ -1755,7 +1757,7 @@ class ActivityScreenState extends State<ActivityScreen>
         ? AppTheme.darkOnSecondaryContainer
         : AppTheme.lightOnSecondaryContainer;
 
-    final events = groupActivityEvents(_filteredEvents);
+    final events = _filterByTab(groupActivityEvents(_events));
 
     return Scaffold(
       backgroundColor: bg,

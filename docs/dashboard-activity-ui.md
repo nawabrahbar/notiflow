@@ -128,7 +128,10 @@ after Clear and Cancel, matching their height and corner radius;
 the actions wrap when needed for the available width or text scale.
 The sheet edits a draft. **Clear** resets the draft and **Apply** commits it;
 Cancel, Back or dismissal leave the applied filters unchanged. Counts and
-grouping use the matching events, not hidden events. Opening a filtered Digest
+grouping use events matching the app and date filters, not hidden events.
+Activity groups those events before selecting the History, Silenced or Allowed
+tab, so an intervening event from another tab still separates conversations.
+Clear Log remains scoped to the selected tab. Opening a filtered Digest
 card marks only displayed versions read. When Unread is active, read messages
 remain visible in the expanded card until it is closed; the card cannot be
 swiped during that temporary state.

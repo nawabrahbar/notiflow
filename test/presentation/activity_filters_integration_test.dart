@@ -216,6 +216,84 @@ void main() {
     await flushFontsAndSettle(tester);
   }
 
+  for (final blocked in [false, true]) {
+    testWidgets(
+      'Activity ${blocked ? 'Silenced' : 'Allowed'} groups respect intervening activity',
+      (tester) async {
+        final timestamp = DateTime.now().millisecondsSinceEpoch;
+        events = [
+          for (var i = 0; i < 4; i++)
+            {
+              'id': '$i',
+              'packageName': i == 2 ? 'example.other' : 'example.chat',
+              'appName': i == 2 ? 'Other app' : 'Chat',
+              'title': 'Conversation',
+              'message': 'Message $i',
+              'timestampMs': timestamp - i * 60000,
+              'isBlocked': i == 2 ? !blocked : blocked,
+              'activityRevision': i,
+            },
+        ];
+        await showActivity(tester, size: const Size(800, 1200), dark: blocked);
+        final tab = find.byKey(
+          ValueKey('activity-filter-${blocked ? 'silenced' : 'allowed'}'),
+        );
+        await tester.ensureVisible(tab);
+        await tester.tap(tab);
+        await flushFontsAndSettle(tester);
+        expect(
+          find.byWidgetPredicate(
+            (widget) =>
+                widget is Dismissible &&
+                widget.key == ValueKey('log-example.chat|${timestamp - 60000}'),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.byWidgetPredicate(
+            (widget) =>
+                widget is Dismissible &&
+                widget.key ==
+                    ValueKey('log-example.chat|${timestamp - 3 * 60000}'),
+          ),
+          findsOneWidget,
+        );
+        expect(find.textContaining('2 messages'), findsOneWidget);
+        expect(find.text('Other app'), findsNothing);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
+  testWidgets('App filters exclude nonmatching events before grouping', (
+    tester,
+  ) async {
+    final timestamp = DateTime.now().millisecondsSinceEpoch;
+    events = [
+      for (var i = 0; i < 3; i++)
+        {
+          'id': '$i',
+          'packageName': i == 1 ? 'example.other' : 'example.chat',
+          'appName': i == 1 ? 'Other app' : 'Chat',
+          'title': 'Conversation',
+          'message': 'Message $i',
+          'timestampMs': timestamp - i * 60000,
+          'isBlocked': false,
+          'activityRevision': i,
+        },
+    ];
+    activityFilters.value = ActivityFilters(
+      apps: {const ActivityAppKey(packageName: 'example.chat')},
+    );
+    await showActivity(tester);
+    await tester.ensureVisible(find.byKey(const ValueKey('activity-filter-allowed')));
+    await tester.tap(find.byKey(const ValueKey('activity-filter-allowed')));
+    await flushFontsAndSettle(tester);
+    expect(find.textContaining('2 messages'), findsOneWidget);
+    expect(find.text('Other app'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
   for (final scenario in [
     (
       name: 'standalone phone',
