@@ -84,8 +84,16 @@ Horizontal `Row` with two independent scrolling panes separated by a `1 dp` vert
 phone/tablet colors from `AppTheme`. **Appearance** offers System, Light, and
 Dark; the selected mode applies immediately and is saved using the existing
 theme preference and synchronized with Android's launch appearance. System
-follows the device. An update failure is shown with Retry. Headers no longer
-contain theme controls.
+follows the device. Its single-choice rows use the Settings card's icon,
+padding and divider styles, with radio buttons at the trailing edge. An update
+failure is shown with Retry. Headers no longer contain theme controls.
+
+Below Theme, **Animations** is a separate switch. It defaults to On, applies
+immediately, persists across restarts, and resets to On with Reset All.
+If saving fails, the setting is restored from storage where possible and a
+Retry action appears. It controls the presentation effects listed in the
+[animation protocol](animation-protocol.md), not loading or timed progress.
+Device reduced-motion settings remain in effect independently.
 
 ---
 
@@ -97,7 +105,7 @@ contain theme controls.
 | --- | --- | --- | --- | --- | --- |
 | `savedRules` | `settings-category-saved-rules` | `Icons.bookmark_outline_rounded` | **Saved Rules** | `<count> saved rule(s) · Reusable templates` | **Saved Rules** list (fixed `DEFAULT` Focus Hours rule, custom templates with **Edit** / **Delete**, and **Add rule** `settings-add-saved-rule`) |
 | `notifications` | `settings-category-notifications` | `Icons.notifications_outlined` | **Notifications & Behavior** | Dynamic: `'Summaries at <morning> & <evening> · Weekly Insights · Triage'` when Daily Catch-up Summary is on; `'Daily summaries off · Weekly Insights · Triage'` when off; `'Unmanaged apps, Catch-up Digest, Weekly Insights, time format'` while loading (+ `8×8` `p.error` dot if either active summary lacks permission) | **Triage & Automation Preferences** (`toggle-unmanaged` **Keep Unmanaged Apps Untouched**, `toggle-24h` **24-Hour Time Format**); **Catch-up Digest** (`toggle-digest` **Daily Catch-up Summary**; only shows `NEEDS PERMISSION` when permission is missing; time cards with time-based daypart labels, `settings-digest-morning-time` / `settings-digest-evening-time` pickers, and one `settings-digest-reset` button in the card's upper-right corner that resets both times); **Overnight Quick Mute** (`settings-overnight-card` with **Start** `settings-overnight-start-time` / **End** `settings-overnight-end-time` pickers, defaults `9:00 PM`–`6:00 AM`, and upper-right reset button `settings-overnight-reset`); **Weekly Insights** (`insights-collection` **Collect Insights**, `toggle-weekly-insights-notify` **Sunday Insights Summary**, plus `NEEDS PERMISSION` and `settings-digest-allow` only when permission is missing and Daily Catch-up Summary is off) |
-| `appearance` | `settings-category-appearance` | `Icons.palette_outlined` | **Appearance** | `System, light or dark theme` | Theme: **System**, **Light**, **Dark** |
+| `appearance` | `settings-category-appearance` | `Icons.palette_outlined` | **Appearance** | `Theme and animations` | Theme: **System**, **Light**, **Dark**; **Animations** switch |
 | `backupAndData` | `settings-category-backup-data` | `Icons.backup_outlined` | **Backup & Data** | `Export, import, Dormant Vault (<N>), Insights data, reset` (omits `(<N>)` when `0`) | **Rules Backup & Portability** (`settings-export` **Export Rules** / **Export Rules Backup**, `settings-import` **Import Rules** / **Import Rules Backup**, `settings-dormant-vault` **Dormant Vault**); **Insights Data** (**Weekly Insights Data**, `clear-insights` **Clear Insights data**); **Danger Zone** (`settings-reset` **Reset All**) |
 | `privacy` | `settings-category-privacy` | `Icons.lock_outline_rounded` | **Privacy & Security** | `On-device storage, zero telemetry, audit report` | **On-Device Integrity & Storage** (**Encrypted Locally** / **Encrypted Local Storage** with `AES-256` pill, **Zero Telemetry Guarantee**, `settings-audit-report` **View Security & Privacy Audit Report**); **Sensitive content**, **Activity retention** (`settings-open-activity`), and **Backup privacy** cards |
 | `about` | `settings-category-about` | `Icons.info_outline_rounded` | **About & Updates** | `What's new, Rate Notiflow, app version & licenses` | `settings-whats-new` (**What's new**); `settings-rate-app` (**Rate Notiflow**); `settings-privacy-policy` (**Privacy Policy**); on phone `< 600 dp`: `settings-licenses` (**Open-source Licenses**) and compact version/update/privacy footer (`settings-version-footer`); on tablet `>= 600 dp`: **Diagnostics & System Metrics** + detailed version card (`settings-check-updates`, conditional **Open Google Play**, `settings-licenses`) |

@@ -7,6 +7,7 @@ import 'package:google_fonts/google_fonts.dart';
 import '../../domain/models/insights.dart';
 import '../../platform/android_notification_platform.dart';
 import '../theme/app_theme.dart';
+import '../theme/presentation_motion.dart';
 import '../widgets/stitch_header.dart';
 import '../widgets/metric_card_style.dart';
 import '../widgets/animated_metric_count.dart';
@@ -633,7 +634,7 @@ class _InsightsSectionEntranceState extends State<_InsightsSectionEntrance>
       _position = position;
       _position?.addListener(_scheduleVisibilityCheck);
     }
-    _reducedMotion = MediaQuery.disableAnimationsOf(context);
+    _reducedMotion = PresentationMotion.reduce(context);
     if (_reducedMotion) {
       _animation.value = 1;
       _started = true;

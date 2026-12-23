@@ -14,6 +14,7 @@ import '../../domain/models/digest_window.dart';
 import '../../domain/models/managed_app.dart';
 import '../../platform/android_notification_platform.dart';
 import '../theme/app_theme.dart';
+import '../theme/presentation_motion.dart';
 import '../widgets/stitch_header.dart';
 import '../widgets/app_dialog.dart';
 import '../widgets/app_toast.dart';
@@ -59,7 +60,7 @@ class _ActivityFilterButtonState extends State<ActivityFilterButton>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _disableAnimations = MediaQuery.disableAnimationsOf(context);
+    _disableAnimations = PresentationMotion.reduce(context);
     _syncTransition();
   }
 
@@ -397,7 +398,7 @@ class ActivityScreenState extends State<ActivityScreen>
       isDigest: _selectedFilter == 'digest',
       onApplied: (result) {
         if (!mounted) return;
-        _deferFilterIndicator = !MediaQuery.disableAnimationsOf(context);
+        _deferFilterIndicator = !PresentationMotion.reduce(context);
         activityFilters.value = result;
       },
     );

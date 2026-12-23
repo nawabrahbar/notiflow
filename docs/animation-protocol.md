@@ -27,10 +27,29 @@ older design images may not reflect the current implementation.
 - Use existing theme tokens and layouts; test legibility in light and dark
   modes, on phone and tablet, and with enlarged text.
 
+## Appearance animation setting
+
+The **Animations** switch defaults to On, applies immediately, persists across
+restarts, and returns to On with Reset All. When Off, it skips the covered
+presentation animations: Dashboard and Weekly Insights counts, chart and bar entrances,
+the Dashboard greeting icon, the Rules/History selector, and the Activity
+filter/clear-icon transition. Final values and states must remain visible.
+
+**Exception for current and future features:** The switch must not disable
+loading indicators or functional progress and countdown updates. For example,
+loading spinners and time-dependent progress continue working; an animated
+chart or metric entrance is presentation motion and can be skipped. Timed
+actions, including toast dismissal and Undo, must retain their normal timing.
+Do not mute a whole animation subtree if doing so would freeze these behaviors.
+The platform's accessibility and reduced-motion preferences remain separate
+and must still be respected.
+
 ## Verification and maintenance
 
 Test initial, changed, interrupted and unavailable states where applicable,
 including reduced motion, accessibility semantics and repeated navigation.
+For the switch, verify both its presentation-motion scope and the
+loading, progress, countdown and timed-action exceptions when it is Off.
 Use focused tests and device checks under the test protocol; record limitations
 instead of claiming comprehensive accessibility or performance coverage.
 Document feature-specific motion and timings in the relevant feature document.

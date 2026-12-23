@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../theme/presentation_motion.dart';
+
 class AnimatedMetricCount extends StatefulWidget {
   const AnimatedMetricCount({
     super.key,
@@ -33,7 +35,7 @@ class _AnimatedMetricCountState extends State<AnimatedMetricCount>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final reduced = MediaQuery.disableAnimationsOf(context);
+    final reduced = PresentationMotion.reduce(context);
     if (_reduceMotion == null) {
       _reduceMotion = reduced;
       if (widget.count != null && widget.active && !reduced) {

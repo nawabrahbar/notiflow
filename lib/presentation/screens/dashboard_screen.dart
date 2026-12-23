@@ -17,6 +17,7 @@ import '../../platform/android_notification_platform.dart';
 import '../../platform/notification_platform_interface.dart';
 import '../../platform/platform_factory.dart';
 import '../theme/app_theme.dart';
+import '../theme/presentation_motion.dart';
 import '../widgets/stitch_switch.dart';
 import '../widgets/app_toast.dart';
 import '../widgets/app_dialog.dart';
@@ -116,7 +117,7 @@ class _GreetingIconState extends State<_GreetingIcon>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final reduced = MediaQuery.disableAnimationsOf(context);
+    final reduced = PresentationMotion.reduce(context);
     if (_reduceMotion != reduced) {
       _reduceMotion = reduced;
       _start();
@@ -1875,8 +1876,8 @@ class DashboardScreenState extends State<DashboardScreen>
 
                   if (!_isHome) {
                     final colors = Theme.of(context).colorScheme;
-                    final tabAnimationDuration =
-                        MediaQuery.disableAnimationsOf(context)
+                    final reduceTabMotion = PresentationMotion.reduce(context);
+                    final tabAnimationDuration = reduceTabMotion
                         ? Duration.zero
                         : const Duration(milliseconds: 500);
                     final tabs = Container(
@@ -1894,6 +1895,7 @@ class DashboardScreenState extends State<DashboardScreen>
                           Positioned.fill(
                             child: IgnorePointer(
                               child: AnimatedAlign(
+                                key: ValueKey(reduceTabMotion),
                                 duration: tabAnimationDuration,
                                 curve: Curves.easeInOutCubic,
                                 alignment: _showHistoryApps
@@ -1949,6 +1951,7 @@ class DashboardScreenState extends State<DashboardScreen>
                                               : colors.onSurfaceVariant,
                                         ),
                                         child: TweenAnimationBuilder<Color?>(
+                                          key: ValueKey(reduceTabMotion),
                                           tween: ColorTween(
                                             end: _showHistoryApps == history
                                                 ? colors.onPrimary

@@ -15,6 +15,7 @@ import '../../platform/android_notification_platform.dart';
 import '../../platform/notification_platform_interface.dart';
 import '../../platform/platform_factory.dart';
 import '../theme/app_theme.dart';
+import '../theme/presentation_motion.dart';
 import '../widgets/stitch_header.dart';
 import '../widgets/stitch_switch.dart';
 import '../widgets/app_toast.dart';
@@ -96,6 +97,10 @@ class _SettingsScreenState extends State<SettingsScreen>
   Future<void>? _themeUpdate;
   String? _themeError;
   ThemeMode? _failedTheme;
+  bool _isSavingAnimations = false;
+  Future<void>? _animationsUpdate;
+  String? _animationsError;
+  bool? _failedAnimationsValue;
   late final Future<void> _versionLoading;
   DigestNotificationSettings? _digestSettings;
   int _overnightStartMinutes = defaultOvernightStartMinutes;
@@ -699,16 +704,30 @@ class _SettingsScreenState extends State<SettingsScreen>
           var succeeded = false;
           try {
             await _themeUpdate;
+            await _animationsUpdate;
             await AndroidNotificationPlatform.resetAllData();
             themeModeNotifier.value = ThemeMode.system;
             activityFilters.value = ActivityFilters();
             await widget.repository.resetAllData();
+            loadPresentationAnimations(await SharedPreferences.getInstance());
             _themeError = null;
             _failedTheme = null;
+            _animationsError = null;
+            _failedAnimationsValue = null;
             _updates.resetReminder();
             succeeded = true;
           } catch (error, stackTrace) {
             debugPrint('Could not reset all data: $error\n$stackTrace');
+            try {
+              final preferences = await SharedPreferences.getInstance();
+              await preferences.reload();
+              loadPresentationAnimations(preferences);
+            } catch (refreshError, refreshStack) {
+              debugPrint(
+                'Could not refresh animation preference after reset: '
+                '$refreshError\n$refreshStack',
+              );
+            }
             if (ctx.mounted) {
               AppToast.show(
                 ctx,
@@ -873,7 +892,7 @@ class _SettingsScreenState extends State<SettingsScreen>
           key: const ValueKey('settings-category-appearance'),
           icon: Icons.palette_outlined,
           title: 'Appearance',
-          subtitle: 'System, light or dark theme',
+          subtitle: 'Theme and animations',
           iconBg: p.primaryFixed,
           iconFg: p.isDark ? p.primaryContainer : p.primary,
           showAttentionDot: false,
@@ -1683,7 +1702,53 @@ class _SettingsScreenState extends State<SettingsScreen>
     }
   }
 
+  void _selectAnimations(bool enabled) {
+    if (_isSavingAnimations || _isResetting) return;
+    _mutateState(() {
+      _isSavingAnimations = true;
+      _animationsError = null;
+      _failedAnimationsValue = null;
+    });
+    _animationsUpdate = _saveAnimations(enabled);
+  }
+
+  Future<void> _saveAnimations(bool enabled) async {
+    try {
+      await updatePresentationAnimations(enabled);
+    } catch (error, stackTrace) {
+      debugPrint('Could not update animations: $error\n$stackTrace');
+      if (mounted) {
+        _mutateState(() {
+          _animationsError = 'Could not save animation setting. Please try again.';
+          _failedAnimationsValue = enabled;
+        });
+      }
+    } finally {
+      if (mounted) _mutateState(() => _isSavingAnimations = false);
+    }
+  }
+
   Widget _buildAppearanceSection(_SettingsPalette p) {
+    const options = [
+      (
+        ThemeMode.system,
+        'System',
+        'Follow device settings',
+        Icons.brightness_auto_outlined,
+      ),
+      (
+        ThemeMode.light,
+        'Light',
+        'Always use light theme',
+        Icons.light_mode_outlined,
+      ),
+      (
+        ThemeMode.dark,
+        'Dark',
+        'Always use dark theme',
+        Icons.dark_mode_outlined,
+      ),
+    ];
     return ValueListenableBuilder<ThemeMode>(
       valueListenable: themeModeNotifier,
       builder: (context, mode, _) => Column(
@@ -1691,31 +1756,55 @@ class _SettingsScreenState extends State<SettingsScreen>
         children: [
           _sectionLabel(p, 'Theme'),
           Container(
+            padding: EdgeInsets.all(p.isTablet ? 20 : 16),
             decoration: _cardDecoration(p),
             child: Material(
               color: Colors.transparent,
-              borderRadius: BorderRadius.circular(16),
-              clipBehavior: Clip.antiAlias,
-              child: RadioGroup<ThemeMode>(
-                groupValue: mode,
-                onChanged: (value) {
-                  if (value != null) _selectTheme(value);
-                },
-                child: Column(
-                  children: [
-                    for (final option in [
-                      (ThemeMode.system, 'System', 'Follow device settings'),
-                      (ThemeMode.light, 'Light', 'Always use light theme'),
-                      (ThemeMode.dark, 'Dark', 'Always use dark theme'),
-                    ])
-                      RadioListTile<ThemeMode>(
-                        key: ValueKey('appearance-theme-${option.$1.name}'),
-                        value: option.$1,
-                        enabled: !_isSavingTheme && !_isResetting,
-                        title: Text(option.$2, style: _titleStyle(p)),
-                        subtitle: Text(option.$3, style: _bodyStyle(p)),
-                      ),
-                  ],
+              child: ListTileTheme(
+                data: const ListTileThemeData(
+                  horizontalTitleGap: 14,
+                  minLeadingWidth: 40,
+                  minVerticalPadding: 0,
+                  minTileHeight: 48,
+                ),
+                child: RadioGroup<ThemeMode>(
+                  groupValue: mode,
+                  onChanged: (value) {
+                    if (value != null) _selectTheme(value);
+                  },
+                  child: Column(
+                    children: [
+                      for (var i = 0; i < options.length; i++) ...[
+                        if (i > 0) ...[
+                          const SizedBox(height: 16),
+                          _divider(p),
+                          const SizedBox(height: 16),
+                        ],
+                        ConstrainedBox(
+                          constraints: const BoxConstraints(minHeight: 48),
+                          child: RadioListTile<ThemeMode>(
+                            key: ValueKey(
+                              'appearance-theme-${options[i].$1.name}',
+                            ),
+                            value: options[i].$1,
+                            enabled: !_isSavingTheme && !_isResetting,
+                            contentPadding: EdgeInsets.zero,
+                            controlAffinity: ListTileControlAffinity.trailing,
+                            secondary: _iconBox(
+                              options[i].$4,
+                              bg: p.isTablet ? p.inner : p.lowest,
+                              fg: p.isTablet
+                                  ? p.textMain
+                                  : (p.isDark ? p.primaryContainer : p.primary),
+                              circle: p.isTablet,
+                            ),
+                            title: Text(options[i].$2, style: _titleStyle(p)),
+                            subtitle: Text(options[i].$3, style: _bodyStyle(p)),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -1728,6 +1817,45 @@ class _SettingsScreenState extends State<SettingsScreen>
               onPressed: _isSavingTheme || _isResetting
                   ? null
                   : () => _selectTheme(_failedTheme!),
+              child: const Text('Retry'),
+            ),
+          ],
+          const SizedBox(height: 24),
+          _sectionLabel(p, 'Animations'),
+          Container(
+            padding: EdgeInsets.all(p.isTablet ? 20 : 16),
+            decoration: _cardDecoration(p),
+            child: ValueListenableBuilder<bool>(
+              valueListenable: presentationAnimationsEnabled,
+              builder: (context, enabled, _) => AbsorbPointer(
+                absorbing: _isSavingAnimations || _isResetting,
+                child: Opacity(
+                  opacity: _isSavingAnimations || _isResetting ? 0.6 : 1,
+                  child: _buildToggleRow(
+                    p,
+                    key: const ValueKey('settings-presentation-animations'),
+                    icon: Icons.animation_outlined,
+                    iconBg: p.isTablet ? p.inner : p.lowest,
+                    iconFg: p.isTablet
+                        ? p.textMain
+                        : (p.isDark ? p.primaryContainer : p.primary),
+                    title: 'Animations',
+                    description: 'Animate counts, charts and visual transitions.',
+                    value: enabled,
+                    onChanged: _selectAnimations,
+                  ),
+                ),
+              ),
+            ),
+          ),
+          if (_animationsError != null) ...[
+            const SizedBox(height: 12),
+            Text(_animationsError!, style: _bodyStyle(p, color: p.error)),
+            TextButton(
+              key: const ValueKey('animations-retry'),
+              onPressed: _isSavingAnimations || _isResetting
+                  ? null
+                  : () => _selectAnimations(_failedAnimationsValue!),
               child: const Text('Retry'),
             ),
           ],

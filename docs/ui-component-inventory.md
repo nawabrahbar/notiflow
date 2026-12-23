@@ -25,6 +25,7 @@ the running implementation.
 | --- | --- |
 | Theme | `lib/presentation/theme/app_theme.dart` defines Material 3 `AppTheme.lightTheme` and `darkTheme`, color schemes, text styles, cards, buttons, switches and navigation defaults. Many screens also have local styling; do not assume a theme change reaches them all. |
 | Theme selection | Settings → Appearance offers System, Light and Dark. `lib/main.dart` loads the saved mode, applies it reactively, and synchronizes it with Android. |
+| Presentation motion | Settings → Appearance has an Animations switch. `PresentationMotion` combines it with platform reduced motion for the specific effects in the [animation protocol](animation-protocol.md); it does not globally disable tickers or loading and timed progress. |
 | Type | Theme display/headline styles use Newsreader; title, body and labels use Plus Jakarta Sans. `AppTheme.headerTitleStyle` uses bundled Tangerine Bold, 38 dp on phone and 44 dp on tablet. Runtime font fetching is disabled in `lib/main.dart`; fonts and icons are packaged via `pubspec.yaml`. |
 | Global header | `StitchHeader` in `widgets/stitch_header.dart` is a borderless 60 dp header plus top inset, with a title and optional emblem/actions. Some screens use a custom header instead; preserve their Back behavior. |
 | Scroll transition | `HeaderScrollTransition` in the same file overlays a non-interactive 24 dp top fade/blur when the content scrolls. Its 150 ms fade respects reduced motion. |

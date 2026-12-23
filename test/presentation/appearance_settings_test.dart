@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'dart:convert';
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -10,11 +12,42 @@ import 'package:notification_handler/main.dart';
 import 'package:notification_handler/platform/platform_factory.dart';
 import 'package:notification_handler/presentation/screens/settings_screen.dart';
 import 'package:notification_handler/presentation/theme/app_theme.dart';
+import 'package:notification_handler/presentation/theme/presentation_motion.dart';
 import 'package:notification_handler/presentation/widgets/app_toast.dart';
 import 'package:notification_handler/presentation/widgets/stitch_header.dart';
+import 'package:notification_handler/presentation/widgets/stitch_switch.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+// The fake exercises the backend used by shared_preferences without a device.
+// ignore: depend_on_referenced_packages
+import 'package:shared_preferences_platform_interface/shared_preferences_platform_interface.dart';
 
 import 'new_screens_test.dart' show MockPlatformService, flushFontsAndSettle;
+
+class _ControlledPreferencesStore extends InMemorySharedPreferencesStore {
+  _ControlledPreferencesStore(super.data) : super.withData();
+
+  bool failAnimationWrite = false;
+  bool failAnimationRemoval = false;
+  Completer<void>? animationWriteGate;
+
+  @override
+  Future<bool> setValue(String valueType, String key, Object value) async {
+    if (key == 'flutter.$presentationAnimationsPreferenceKey') {
+      await animationWriteGate?.future;
+      if (failAnimationWrite) return false;
+    }
+    return super.setValue(valueType, key, value);
+  }
+
+  @override
+  Future<bool> remove(String key) async {
+    if (key == 'flutter.$presentationAnimationsPreferenceKey' &&
+        failAnimationRemoval) {
+      return false;
+    }
+    return super.remove(key);
+  }
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -27,6 +60,7 @@ void main() {
     GoogleFonts.config.allowRuntimeFetching = false;
     SharedPreferences.setMockInitialValues({});
     themeModeNotifier.value = ThemeMode.system;
+    presentationAnimationsEnabled.value = true;
     nativeModes = [];
     failThemeSync = false;
     final platform = MockPlatformService();
@@ -61,6 +95,7 @@ void main() {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(channel, null);
     themeModeNotifier.value = ThemeMode.system;
+    presentationAnimationsEnabled.value = true;
   });
 
   Future<void> showSettings(
@@ -84,7 +119,10 @@ void main() {
           builder: (context, child) => MediaQuery(
             data: MediaQuery.of(context)
                 .copyWith(textScaler: TextScaler.linear(scale)),
-            child: AppToastHost(child: child!),
+            child: PresentationMotion(
+              notifier: presentationAnimationsEnabled,
+              child: AppToastHost(child: child!),
+            ),
           ),
           home: SettingsScreen(repository: repository, showBackButton: true),
         ),
@@ -102,7 +140,9 @@ void main() {
 
   for (final scenario in [
     (size: const Size(390, 844), mode: ThemeMode.light, scale: 1.0),
+    (size: const Size(800, 1200), mode: ThemeMode.light, scale: 1.3),
     (size: const Size(800, 1200), mode: ThemeMode.dark, scale: 1.3),
+    (size: const Size(1024, 1100), mode: ThemeMode.light, scale: 1.3),
     (size: const Size(1024, 1100), mode: ThemeMode.dark, scale: 1.3),
     (size: const Size(390, 844), mode: ThemeMode.dark, scale: 2.0),
   ]) {
@@ -121,6 +161,27 @@ void main() {
       final dark = find.byKey(const ValueKey('appearance-theme-dark'));
       final system = find.byKey(const ValueKey('appearance-theme-system'));
       final light = find.byKey(const ValueKey('appearance-theme-light'));
+      for (final (row, icon) in [
+        (system, Icons.brightness_auto_outlined),
+        (light, Icons.light_mode_outlined),
+        (dark, Icons.dark_mode_outlined),
+      ]) {
+        final iconFinder = find.descendant(
+          of: row,
+          matching: find.byIcon(icon),
+        );
+        expect(iconFinder, findsOneWidget);
+        expect(tester.getSize(row).height, greaterThanOrEqualTo(48));
+        final radio = find.descendant(
+          of: row,
+          matching: find.byType(Radio<ThemeMode>),
+        );
+        expect(radio, findsOneWidget);
+        expect(
+          tester.getTopLeft(radio).dx,
+          greaterThan(tester.getTopLeft(iconFinder).dx),
+        );
+      }
       if (scenario.mode == ThemeMode.dark) {
         await tester.ensureVisible(light);
         await tester.tap(light);
@@ -142,6 +203,18 @@ void main() {
         'system',
         'light',
       ]);
+      final animationRow = find.byKey(
+        const ValueKey('settings-presentation-animations'),
+      );
+      await tester.ensureVisible(animationRow);
+      final toggle = find.descendant(
+        of: animationRow,
+        matching: find.byType(StitchSwitch),
+      );
+      expect(tester.widget<StitchSwitch>(toggle).value, isTrue);
+      await tester.tap(toggle);
+      await flushFontsAndSettle(tester);
+      expect(tester.widget<StitchSwitch>(toggle).value, isFalse);
       expect(tester.takeException(), isNull);
       if (scenario.size.width < 900) {
         await tester.tap(find.byKey(const ValueKey('settings-subpage-back')));
@@ -156,6 +229,65 @@ void main() {
           findsOneWidget,
         );
       }
+    });
+  }
+
+  testWidgets('Appearance radio selection exposes the current choice', (
+    tester,
+  ) async {
+    final semantics = tester.ensureSemantics();
+    await showSettings(tester, size: const Size(390, 844));
+    await openAppearance(tester);
+    final system = find.byKey(const ValueKey('appearance-theme-system'));
+    final light = find.byKey(const ValueKey('appearance-theme-light'));
+    bool isChecked(Finder row) => tester
+        .getSemantics(row)
+        .getSemanticsData()
+        .flagsCollection
+        .isChecked == ui.CheckedState.isTrue;
+    expect(isChecked(system), isTrue);
+    expect(isChecked(light), isFalse);
+    await tester.tap(find.text('Light'));
+    await flushFontsAndSettle(tester);
+    expect(isChecked(system), isFalse);
+    expect(isChecked(light), isTrue);
+    semantics.dispose();
+  });
+
+  for (final size in [const Size(390, 844), const Size(1024, 1100)]) {
+    testWidgets('Appearance rows align with other Settings rows at $size', (
+      tester,
+    ) async {
+      await showSettings(tester, size: size);
+      final notifications = find.byKey(
+        const ValueKey('settings-category-notifications'),
+      );
+      await tester.ensureVisible(notifications);
+      await tester.tap(notifications);
+      await flushFontsAndSettle(tester);
+
+      final row = find.byKey(const ValueKey('toggle-24h'));
+      await tester.ensureVisible(row);
+      final referenceIcon = find.descendant(
+        of: row,
+        matching: find.byIcon(Icons.schedule_rounded),
+      );
+      final referenceText = find.text('24-Hour Time Format');
+      final referenceGap =
+          tester.getTopLeft(referenceText).dx -
+          tester.getTopLeft(referenceIcon).dx;
+
+      if (size.width < 900) {
+        await tester.tap(find.byKey(const ValueKey('settings-subpage-back')));
+        await flushFontsAndSettle(tester);
+      }
+      await openAppearance(tester);
+      final themeIcon = find.byIcon(Icons.brightness_auto_outlined);
+      final themeText = find.text('System');
+      final themeGap =
+          tester.getTopLeft(themeText).dx - tester.getTopLeft(themeIcon).dx;
+      expect(themeGap, closeTo(referenceGap, 0.1));
+      expect(tester.takeException(), isNull);
     });
   }
 
@@ -179,6 +311,138 @@ void main() {
     expect(find.byKey(const ValueKey('appearance-theme-retry')), findsNothing);
   });
 
+  testWidgets('Animations preference updates immediately and survives reload', (
+    tester,
+  ) async {
+    await showSettings(tester, size: const Size(390, 844));
+    await openAppearance(tester);
+    final row = find.byKey(const ValueKey('settings-presentation-animations'));
+    await tester.ensureVisible(row);
+    final toggle = find.descendant(of: row, matching: find.byType(StitchSwitch));
+    expect(tester.widget<StitchSwitch>(toggle).value, isTrue);
+    await tester.tap(toggle);
+    await tester.pump();
+    expect(presentationAnimationsEnabled.value, isFalse);
+    await flushFontsAndSettle(tester);
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getBool(presentationAnimationsPreferenceKey), isFalse);
+    presentationAnimationsEnabled.value = true;
+    loadPresentationAnimations(prefs);
+    await tester.pump();
+    expect(tester.widget<StitchSwitch>(toggle).value, isFalse);
+    await tester.tap(toggle);
+    await flushFontsAndSettle(tester);
+    expect(prefs.getBool(presentationAnimationsPreferenceKey), isTrue);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Animations save failure restores value and supports retry', (
+    tester,
+  ) async {
+    final oldStore = SharedPreferencesStorePlatform.instance;
+    final store = _ControlledPreferencesStore(await oldStore.getAll());
+    SharedPreferencesStorePlatform.instance = store;
+    addTearDown(() => SharedPreferencesStorePlatform.instance = oldStore);
+    await showSettings(tester, size: const Size(390, 844));
+    await openAppearance(tester);
+    final row = find.byKey(const ValueKey('settings-presentation-animations'));
+    await tester.ensureVisible(row);
+    store.failAnimationWrite = true;
+    await tester.tap(find.descendant(of: row, matching: find.byType(StitchSwitch)));
+    await flushFontsAndSettle(tester);
+    expect(presentationAnimationsEnabled.value, isTrue);
+    expect((await SharedPreferences.getInstance())
+        .containsKey(presentationAnimationsPreferenceKey), isFalse);
+    expect(find.text('Could not save animation setting. Please try again.'), findsOneWidget);
+    store.failAnimationWrite = false;
+    final retry = find.byKey(const ValueKey('animations-retry'));
+    await tester.ensureVisible(retry);
+    await tester.tap(retry);
+    await flushFontsAndSettle(tester);
+    expect(presentationAnimationsEnabled.value, isFalse);
+    expect((await SharedPreferences.getInstance())
+        .getBool(presentationAnimationsPreferenceKey), isFalse);
+    expect(retry, findsNothing);
+  });
+
+  testWidgets('Reset All waits for an in-flight animation preference save', (
+    tester,
+  ) async {
+    final oldStore = SharedPreferencesStorePlatform.instance;
+    final store = _ControlledPreferencesStore(await oldStore.getAll());
+    SharedPreferencesStorePlatform.instance = store;
+    addTearDown(() => SharedPreferencesStorePlatform.instance = oldStore);
+    await showSettings(tester, size: const Size(390, 844));
+    await openAppearance(tester);
+    final row = find.byKey(const ValueKey('settings-presentation-animations'));
+    await tester.ensureVisible(row);
+    store.animationWriteGate = Completer<void>();
+    await tester.tap(find.descendant(of: row, matching: find.byType(StitchSwitch)));
+    await tester.pump();
+    expect(presentationAnimationsEnabled.value, isFalse);
+    await tester.tap(find.byKey(const ValueKey('settings-subpage-back')));
+    await flushFontsAndSettle(tester);
+    final backup = find.byKey(const ValueKey('settings-category-backup-data'));
+    await tester.ensureVisible(backup);
+    await tester.tap(backup);
+    await flushFontsAndSettle(tester);
+    final reset = find.byKey(const ValueKey('settings-reset'));
+    await tester.ensureVisible(reset);
+    await tester.tap(reset);
+    await flushFontsAndSettle(tester);
+    await tester.tap(find.widgetWithText(FilledButton, 'Reset All'));
+    await tester.pump();
+    expect(presentationAnimationsEnabled.value, isFalse);
+    store.animationWriteGate!.complete();
+    await flushFontsAndSettle(tester);
+    expect(presentationAnimationsEnabled.value, isTrue);
+    expect((await SharedPreferences.getInstance())
+        .containsKey(presentationAnimationsPreferenceKey), isFalse);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Reset failure reloads animation preference and permits retry', (
+    tester,
+  ) async {
+    final oldStore = SharedPreferencesStorePlatform.instance;
+    final store = _ControlledPreferencesStore(await oldStore.getAll());
+    SharedPreferencesStorePlatform.instance = store;
+    addTearDown(() => SharedPreferencesStorePlatform.instance = oldStore);
+    await updatePresentationAnimations(false);
+    store.failAnimationRemoval = true;
+    await showSettings(tester, size: const Size(390, 844));
+    final backup = find.byKey(const ValueKey('settings-category-backup-data'));
+    await tester.ensureVisible(backup);
+    await tester.tap(backup);
+    await flushFontsAndSettle(tester);
+    final reset = find.byKey(const ValueKey('settings-reset'));
+    await tester.ensureVisible(reset);
+    await tester.tap(reset);
+    await flushFontsAndSettle(tester);
+    await tester.tap(find.widgetWithText(FilledButton, 'Reset All'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(presentationAnimationsEnabled.value, isFalse);
+    expect((await SharedPreferences.getInstance())
+        .getBool(presentationAnimationsPreferenceKey), isFalse);
+    expect(
+      find.text('Reset could not finish. Some data may already be cleared. Please try again.'),
+      findsOneWidget,
+    );
+    AppToast.hide();
+    await flushFontsAndSettle(tester);
+    store.failAnimationRemoval = false;
+    await tester.ensureVisible(reset);
+    await tester.tap(reset);
+    await flushFontsAndSettle(tester);
+    await tester.tap(find.widgetWithText(FilledButton, 'Reset All'));
+    await flushFontsAndSettle(tester);
+    expect(presentationAnimationsEnabled.value, isTrue);
+    expect((await SharedPreferences.getInstance())
+        .containsKey(presentationAnimationsPreferenceKey), isFalse);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('Reset All clears selected theme and returns to System', (
     tester,
   ) async {
@@ -191,6 +455,16 @@ void main() {
     await openAppearance(tester);
     await tester.tap(find.byKey(const ValueKey('appearance-theme-dark')));
     await flushFontsAndSettle(tester);
+    final animationRow = find.byKey(
+      const ValueKey('settings-presentation-animations'),
+    );
+    await tester.ensureVisible(animationRow);
+    await tester.tap(find.descendant(
+      of: animationRow,
+      matching: find.byType(StitchSwitch),
+    ));
+    await flushFontsAndSettle(tester);
+    expect(presentationAnimationsEnabled.value, isFalse);
     await tester.tap(find.byKey(const ValueKey('settings-subpage-back')));
     await flushFontsAndSettle(tester);
     final backup = find.byKey(const ValueKey('settings-category-backup-data'));
@@ -204,9 +478,15 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, 'Reset All'));
     await flushFontsAndSettle(tester);
     expect(themeModeNotifier.value, ThemeMode.system);
+    expect(presentationAnimationsEnabled.value, isTrue);
     expect(activityFilters.value.hasActiveFor(isDigest: true), isFalse);
     expect(
       (await SharedPreferences.getInstance()).containsKey('pref_theme_mode'),
+      isFalse,
+    );
+    expect(
+      (await SharedPreferences.getInstance())
+          .containsKey(presentationAnimationsPreferenceKey),
       isFalse,
     );
     expect(tester.takeException(), isNull);

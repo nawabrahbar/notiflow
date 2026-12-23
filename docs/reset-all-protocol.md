@@ -61,7 +61,10 @@ cleared for the current Settings session on Reset All. Google Play owns any
 update download, which is not user data and is not cancelled by Reset All.
 
 Reset All returns Appearance to System in both Flutter and Android launch
-settings. It also clears the in-memory Activity app, date and unread filters
+settings. It clears `pref_presentation_animations` and restores Animations
+to On immediately and after restart. An in-flight animation preference save
+must finish before reset; on a partial failure, refresh the setting from
+storage and report the failure. It also clears the in-memory Activity app, date and unread filters
 for the current app session; filters are not persisted across restarts.
 
 Manual app-category overrides (`pref_app_categories`) are cleared in memory

@@ -12,6 +12,7 @@ import 'package:notification_handler/platform/platform_factory.dart';
 import 'package:notification_handler/presentation/screens/activity_screen.dart';
 import 'package:notification_handler/presentation/screens/main_navigation_shell.dart';
 import 'package:notification_handler/presentation/theme/app_theme.dart';
+import 'package:notification_handler/presentation/theme/presentation_motion.dart';
 import 'package:notification_handler/presentation/widgets/app_toast.dart';
 import 'package:notification_handler/presentation/widgets/stitch_header.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -492,6 +493,55 @@ void main() {
     await tester.pump();
     expect(tester.getSize(group).width, 96);
     expect(clear.hitTestable(), findsOneWidget);
+    await flushFontsAndSettle(tester);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Animation preference snaps an interrupted header transition', (
+    tester,
+  ) async {
+    final active = ValueNotifier(false);
+    final enabled = ValueNotifier(true);
+    addTearDown(active.dispose);
+    addTearDown(enabled.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        builder: (_, child) => PresentationMotion(
+          notifier: enabled,
+          child: child!,
+        ),
+        home: Scaffold(
+          appBar: StitchHeader(
+            title: 'Activity',
+            actions: [
+              ActivityFilterButton(
+                active: active,
+                onPressed: () {},
+                onClear: () => active.value = false,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    final group = find.byKey(const ValueKey('activity-filter-actions'));
+    active.value = true;
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(tester.getSize(group).width, lessThan(96));
+    enabled.value = false;
+    await tester.pump();
+    expect(tester.getSize(group).width, 96);
+    active.value = false;
+    await tester.pump();
+    expect(tester.getSize(group).width, 48);
+    enabled.value = true;
+    await tester.pump();
+    active.value = true;
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(tester.getSize(group).width, lessThan(96));
+    await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
   });
 

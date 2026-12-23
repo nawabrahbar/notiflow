@@ -42,7 +42,7 @@ when Dashboard first appears or is revisited: the morning sun rises slightly,
 the afternoon sun and evening moon brighten, and the night moon has two
 twinkling stars. A subtle theme-colored glow accompanies the icon. The
 effect settles when Dashboard is inactive and is skipped when the platform
-requests reduced motion. The existing greeting text and time ranges remain
+requests reduced motion or Appearance → Animations is Off. The existing greeting text and time ranges remain
 unchanged. See the [animation protocol](animation-protocol.md).
 
 ## Navigation and details
@@ -116,7 +116,8 @@ to a single filter icon when no filters are effective on the current tab. Over
 with the outline; on clearing, the clear icon and outline disappear before the filter
 icon returns. After applying in the sheet, filtering takes effect immediately,
 and the header transition begins once the sheet finishes closing so it remains
-visible. Reduced-motion settings show the final state immediately.
+visible. Platform reduced motion or Appearance → Animations Off shows the
+final state immediately.
 Date preset rows use the denser radio-list layout while retaining accessible
 touch targets and normal text scaling.
 

@@ -49,6 +49,7 @@ import 'package:notification_handler/presentation/widgets/frosted_search_bar.dar
 import 'package:notification_handler/presentation/widgets/app_icon_fallback.dart';
 import 'package:notification_handler/presentation/widgets/frosted_search_list_fade.dart';
 import 'package:notification_handler/presentation/theme/app_theme.dart';
+import 'package:notification_handler/presentation/theme/presentation_motion.dart';
 import 'package:notification_handler/main.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -1983,6 +1984,85 @@ void main() {
     await tester.pumpAndSettle();
   });
 
+  testWidgets('Animation preference settles Insights counts and charts', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(800, 1200);
+    tester.view.devicePixelRatio = 1;
+    final enabled = ValueNotifier(true);
+    const channel = MethodChannel('com.notificationhandler/bridge');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final now = DateTime.now();
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method != 'getInsights') return null;
+      return jsonEncode({
+        'enabled': true,
+        'coverage': [
+          {'startMs': now.subtract(const Duration(days: 20)).millisecondsSinceEpoch},
+        ],
+        'buckets': [
+          {
+            'packageName': 'example.first',
+            'appName': 'First app',
+            'hourMs': now.millisecondsSinceEpoch,
+            'allowed': 8,
+            'silenced': 4,
+          },
+        ],
+      });
+    });
+    addTearDown(() {
+      enabled.dispose();
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+      messenger.setMockMethodCallHandler(channel, null);
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.lightTheme,
+        builder: (_, child) => PresentationMotion(
+          notifier: enabled,
+          child: child!,
+        ),
+        home: const InsightsScreen(),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    enabled.value = false;
+    await tester.pump();
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('insights-metric-recorded')),
+        matching: find.text('12'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      tester.getSize(find.byKey(const ValueKey('insights-day-allowed-6'))).height,
+      greaterThan(0),
+    );
+    await tester.ensureVisible(find.byKey(const ValueKey('insights-app-bar-0')));
+    await tester.pump();
+    expect(
+      tester.widget<LinearProgressIndicator>(
+        find.byKey(const ValueKey('insights-app-bar-0')),
+      ).value,
+      1,
+    );
+    await tester.ensureVisible(find.byKey(const ValueKey('insights-week-comparison')));
+    await tester.pump();
+    expect(
+      tester.widget<Opacity>(
+        find.byKey(const ValueKey('insights-week-difference')),
+      ).opacity,
+      1,
+    );
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('Insights charts animate once and keep values visible', (
     tester,
   ) async {
@@ -2924,7 +3004,7 @@ void main() {
     expect(int.parse(tester.widget<Text>(count()).data!), lessThan(changed));
     await tester.pump(const Duration(milliseconds: 250));
     expect(tester.widget<Text>(count()).data, '10');
-    await tester.pumpAndSettle();
+    await flushFontsAndSettle(tester);
   });
 
   testWidgets('Dashboard greeting and counts respect reduced motion', (
@@ -2986,6 +3066,56 @@ void main() {
     expect(animation().value, 1);
     expect(tester.widget<Text>(count).data, '20');
     await tester.pumpAndSettle();
+  });
+
+  testWidgets('Animation preference settles Dashboard greeting and counts', (
+    tester,
+  ) async {
+    final enabled = ValueNotifier(true);
+    const channel = MethodChannel('com.notificationhandler/bridge');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'getActivityLog') {
+        return jsonEncode(
+          List.generate(20, (index) => {'id': '$index', 'isBlocked': true}),
+        );
+      }
+      return null;
+    });
+    addTearDown(() {
+      enabled.dispose();
+      messenger.setMockMethodCallHandler(channel, null);
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.lightTheme,
+        builder: (_, child) => PresentationMotion(
+          notifier: enabled,
+          child: child!,
+        ),
+        home: DashboardScreen(repository: repository, view: DashboardView.home),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    final greeting = find.byKey(const ValueKey('dashboard-greeting-icon'));
+    final animation = tester.widget<AnimatedBuilder>(
+      find.descendant(of: greeting, matching: find.byType(AnimatedBuilder)),
+    ).animation as Animation<double>;
+    expect(animation.value, lessThan(1));
+    enabled.value = false;
+    await tester.pump();
+    expect(animation.value, 1);
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('dashboard-count-Intercepted')),
+        matching: find.text('20'),
+      ),
+      findsOneWidget,
+    );
+    await flushFontsAndSettle(tester);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('Dashboard animations fit enlarged text on a tablet', (
@@ -5313,6 +5443,49 @@ void main() {
     });
   }
 
+  testWidgets('Animation preference snaps and restores Apps selector motion', (
+    tester,
+  ) async {
+    final enabled = ValueNotifier(true);
+    addTearDown(enabled.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.lightTheme,
+        builder: (_, child) => PresentationMotion(
+          notifier: enabled,
+          child: child!,
+        ),
+        home: DashboardScreen(repository: repository),
+      ),
+    );
+    await flushFontsAndSettle(tester);
+    final indicator = find.byKey(const ValueKey('apps-mode-indicator'));
+    final rules = find.byKey(const ValueKey('apps-mode-Rules'));
+    final history = find.byKey(const ValueKey('apps-mode-History'));
+    final start = tester.getTopLeft(rules).dx;
+    final end = tester.getTopLeft(history).dx;
+    await tester.tap(history);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(tester.getTopLeft(indicator).dx, greaterThan(start));
+    expect(tester.getTopLeft(indicator).dx, lessThan(end));
+    enabled.value = false;
+    await tester.pump();
+    expect(tester.getTopLeft(indicator).dx, closeTo(end, 0.1));
+    await tester.tap(rules);
+    await tester.pump();
+    expect(tester.getTopLeft(indicator).dx, closeTo(start, 0.1));
+    enabled.value = true;
+    await tester.pump();
+    await tester.tap(history);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(tester.getTopLeft(indicator).dx, greaterThan(start));
+    expect(tester.getTopLeft(indicator).dx, lessThan(end));
+    await flushFontsAndSettle(tester);
+    expect(tester.takeException(), isNull);
+  });
+
   for (final size in [
     const Size(390, 844),
     const Size(800, 1200),
@@ -6290,6 +6463,49 @@ void main() {
         await tester.pump();
         expect(find.byKey(const ValueKey('digest_unreviewed_7')), findsOneWidget);
         expect(find.text('Could not mark Digest as read. Please try again.'), findsOneWidget);
+  });
+
+  testWidgets('Animation preference leaves loading and toast timing active', (
+    tester,
+  ) async {
+    final enabled = ValueNotifier(false);
+    addTearDown(enabled.dispose);
+    late BuildContext context;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.lightTheme,
+        builder: (_, child) => PresentationMotion(
+          notifier: enabled,
+          child: AppToastHost(child: child!),
+        ),
+        home: Scaffold(
+          body: Builder(builder: (c) {
+            context = c;
+            return const CircularProgressIndicator();
+          }),
+        ),
+      ),
+    );
+    final spinner = find.byType(CircularProgressIndicator);
+    expect(spinner, findsOneWidget);
+    expect(TickerMode.of(tester.element(spinner)), isTrue);
+    final timed = AppToast.show(context, message: 'Timed');
+    await pumpFor(tester, const Duration(milliseconds: 500));
+    expect(find.text('Timed'), findsOneWidget);
+    await pumpFor(tester, AppToast.defaultDuration);
+    expect(await timed, AppToastClosedReason.timeout);
+    final undo = AppToast.show(context, message: 'Deleted', actionLabel: 'Undo');
+    await pumpFor(tester, const Duration(milliseconds: 500));
+    await tester.tap(find.text('Undo'));
+    await pumpFor(tester, const Duration(milliseconds: 400));
+    expect(await undo, AppToastClosedReason.action);
+    expect(spinner, findsOneWidget);
+    await tester.runAsync(() async {
+      await GoogleFonts.pendingFonts();
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    });
+    await tester.pump();
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('AppToast closes on ×, on timeout, and when replaced', (
