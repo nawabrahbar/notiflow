@@ -45,6 +45,8 @@ The **Build & Release Android APK** workflow runs on pull requests to `main`,
 pushes to `main`, and manual dispatch. Pull requests and pushes, including
 merges to `main`, run Flutter tests and an Android debug build to check that
 the app builds. The debug APK is temporary on the runner and is not uploaded.
+The workflow uses Node.js 24-compatible checkout and Java setup actions,
+and configures Temurin JDK 17 with Gradle caching.
 These automatic runs do not build release APKs or app bundles, upload release
 artifacts, or publish a GitHub Release. The job retains its existing **Build
 Notiflow Release APK** check name for compatibility with existing required
