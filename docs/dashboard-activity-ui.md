@@ -58,6 +58,17 @@ with repository changes, schedule-minute boundaries, override transitions and
 foreground resume. Rules retains **Apply rules** and selection across groups.
 History keeps its **MANAGED APPS** heading and recording actions. Each tab opens
 the relevant Add Apps flow. See [History-only tracking](history-only.md).
+Long-press a Rules app to select multiple apps. Each section has a
+**Select all** action for its own apps. When all apps in that section are
+selected, the action becomes **Deselect all**, leaving selections in other
+sections unchanged. Empty
+sections have a disabled action. The compact section headings retain their
+height in selection mode, reserving horizontal space for the action even
+before selection. Their inline actions have a shorter touch target than a
+standard 48 dp button. A destructive **Delete selected** floating
+button appears at the bottom right in place of the usual floating actions.
+Deletion still requires confirmation; leaving selection mode restores the
+normal actions.
 Rules and History app cards share their surface, outline, typography, icon
 slot, spacing and chevron. History cards show recording status and omit the
 Rules-only monitoring switch; tapping a History card opens its actions.

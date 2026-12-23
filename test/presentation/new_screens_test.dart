@@ -3798,25 +3798,21 @@ void main() {
       await tester.longPress(find.text('Test Chat'));
       await flushFontsAndSettle(tester);
 
-      // Verify selection bar is displayed with Checkbox and NO Select/Deselect All text
-      expect(find.text('1 Selected'), findsOneWidget);
-      expect(find.text('Select All'), findsNothing);
-      expect(find.text('Deselect All'), findsNothing);
-      expect(find.byKey(const Key('select_all_checkbox')), findsOneWidget);
-      final deleteIcon = find.byKey(const ValueKey('rules-delete-selected'));
-      expect(deleteIcon, findsOneWidget);
-      expect(find.text('Delete'), findsNothing);
+      expect(find.text('1 Selected'), findsNothing);
       expect(
-        tester
-            .widget<Icon>(
-              find.descendant(of: deleteIcon, matching: find.byType(Icon)),
-            )
-            .color,
-        anyOf(AppTheme.lightError, AppTheme.darkError),
+        find.descendant(
+          of: find.byKey(const ValueKey('rules-reachable-count-select-all')),
+          matching: find.text('Deselect all'),
+        ),
+        findsOneWidget,
       );
+      final deleteButton = find.byKey(const ValueKey('rules-delete-selected'));
+      expect(deleteButton, findsOneWidget);
+      expect(find.text('Delete selected'), findsOneWidget);
+      expect(find.byKey(const ValueKey('rules-add-app-fab')), findsNothing);
+      expect(find.byKey(const ValueKey('rules-apply-fab')), findsNothing);
 
-      // Tap the red delete icon
-      await tester.tap(deleteIcon);
+      await tester.tap(deleteButton);
       await flushFontsAndSettle(tester);
 
       // Dialog confirmation
@@ -3832,6 +3828,278 @@ void main() {
       );
     },
   );
+
+  for (final scenario in [
+    (size: const Size(390, 844), dark: false, scale: 1.0),
+    (size: const Size(390, 844), dark: true, scale: 2.0),
+    (size: const Size(800, 1200), dark: false, scale: 1.3),
+    (size: const Size(1024, 1100), dark: true, scale: 1.3),
+  ]) {
+    testWidgets('Rules selection delete FAB at $scenario', (tester) async {
+      tester.view.physicalSize = scenario.size;
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final now = DateTime.now();
+      for (final name in ['First app', 'Second app']) {
+        await repository.addApp(ManagedApp(
+          id: name,
+          packageName: 'example.$name',
+          displayName: name,
+          createdAt: now,
+          updatedAt: now,
+        ));
+      }
+      await repository.addApp(ManagedApp(
+        id: 'paused',
+        packageName: 'example.paused',
+        displayName: 'Paused app',
+        enabled: false,
+        createdAt: now,
+        updatedAt: now,
+      ));
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: scenario.dark ? AppTheme.darkTheme : AppTheme.lightTheme,
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context).copyWith(
+              textScaler: TextScaler.linear(scenario.scale),
+            ),
+            child: child!,
+          ),
+          home: DashboardScreen(repository: repository),
+        ),
+      );
+      await flushFontsAndSettle(tester);
+      final add = find.byKey(const ValueKey('rules-add-app-fab'));
+      final apply = find.byKey(const ValueKey('rules-apply-fab'));
+      final delete = find.byKey(const ValueKey('rules-delete-selected'));
+      expect(add, findsOneWidget);
+      expect(apply, findsOneWidget);
+      final headers = [
+        'rules-resting-count',
+        'rules-reachable-count',
+        'rules-unavailable-count',
+      ];
+      final labels = ['RESTING NOW', 'CAN REACH YOU', 'PAUSED & UNAVAILABLE'];
+      final headerHeights = {
+        for (final header in headers)
+          header: tester.getSize(find.byKey(ValueKey('$header-header'))).height,
+      };
+      final headingOffsets = {
+        for (var i = 0; i < headers.length; i++)
+          labels[i]: tester.getTopLeft(find.text(labels[i])).dy -
+              tester.getTopLeft(find.byKey(ValueKey('${headers[i]}-header'))).dy,
+      };
+      void expectStableHeadings() {
+        for (var i = 0; i < headers.length; i++) {
+          final header = find.byKey(ValueKey('${headers[i]}-header'));
+          final label = labels[i];
+          expect(
+            tester.getSize(header).height,
+            closeTo(headerHeights[headers[i]]!, 0.01),
+            reason: '${headers[i]} should not grow in selection mode',
+          );
+          expect(
+            tester.getTopLeft(find.text(label)).dy - tester.getTopLeft(header).dy,
+            closeTo(headingOffsets[label]!, 0.01),
+            reason: '$label should retain its position within the heading',
+          );
+        }
+      }
+      await tester.longPress(find.text('First app'));
+      await flushFontsAndSettle(tester);
+      expectStableHeadings();
+      expect(add, findsNothing);
+      expect(apply, findsNothing);
+      expect(delete, findsOneWidget);
+      expect(find.text('1 Selected'), findsNothing);
+      final button = tester.widget<FloatingActionButton>(delete);
+      final colors = Theme.of(tester.element(delete)).colorScheme;
+      expect(button.backgroundColor, colors.error);
+      expect(button.foregroundColor, colors.onError);
+      expect(button.tooltip, 'Delete selected');
+      expect(tester.getTopRight(delete).dx, closeTo(scenario.size.width - 16, 1));
+      expect(tester.getBottomLeft(delete).dy, lessThan(scenario.size.height));
+      expect(tester.getSize(delete).height, greaterThanOrEqualTo(48));
+      final emptySection = find.byKey(
+        const ValueKey('rules-resting-count-select-all'),
+      );
+      expect(tester.widget<TextButton>(emptySection).onPressed, isNull);
+      final selectSection = find.byKey(
+        const ValueKey('rules-reachable-count-select-all'),
+      );
+      await tester.ensureVisible(selectSection);
+      expect(
+        tester.getTopRight(selectSection).dx,
+        closeTo(scenario.size.width - (scenario.size.width < 600 ? 16 : 24), 1),
+      );
+      final pausedAction = find.byKey(
+        const ValueKey('rules-unavailable-count-select-all'),
+      );
+      await tester.ensureVisible(pausedAction);
+      expect(
+        tester.getTopRight(pausedAction).dx,
+        closeTo(scenario.size.width - (scenario.size.width < 600 ? 16 : 24), 1),
+      );
+      await tester.tap(delete);
+      await flushFontsAndSettle(tester);
+      expect(find.text('Delete 1 Rule?'), findsOneWidget);
+      await tester.tap(find.text('Cancel').last);
+      await flushFontsAndSettle(tester);
+      expect(repository.managedApps, hasLength(3));
+      expect(delete, findsOneWidget);
+      await tester.ensureVisible(selectSection);
+      await tester.tap(selectSection);
+      await flushFontsAndSettle(tester);
+      await tester.tap(delete);
+      await flushFontsAndSettle(tester);
+      expect(find.text('Delete 2 Rules?'), findsOneWidget);
+      await tester.tap(find.text('Cancel').last);
+      await flushFontsAndSettle(tester);
+      expectStableHeadings();
+      await tester.tap(selectSection);
+      await flushFontsAndSettle(tester);
+      expect(delete, findsNothing);
+      expect(add, findsOneWidget);
+      expect(apply, findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  for (final size in [const Size(390, 844), const Size(800, 1200)]) {
+    testWidgets('Rules delete FAB avoids navigation at $size', (tester) async {
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final now = DateTime.now();
+      await repository.addApp(ManagedApp(
+        id: 'selection-app',
+        packageName: 'example.selection',
+        displayName: 'Selection app',
+        createdAt: now,
+        updatedAt: now,
+      ));
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme,
+          home: MainNavigationShell(
+            repository: repository,
+            initialIndex: MainNavigationShell.rulesTab,
+          ),
+        ),
+      );
+      await flushFontsAndSettle(tester);
+      await tester.longPress(find.text('Selection app'));
+      await flushFontsAndSettle(tester);
+      final delete = find.byKey(const ValueKey('rules-delete-selected'));
+      expect(tester.getTopRight(delete).dx, closeTo(size.width - 16, 1));
+      if (size.width < 600) {
+        expect(
+          tester.getBottomLeft(delete).dy,
+          lessThanOrEqualTo(tester.getTopLeft(find.byType(AppToastBottomBar)).dy),
+        );
+      }
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  testWidgets('Rules section selection is independent across groups', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(800, 2000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final semantics = tester.ensureSemantics();
+    final now = DateTime.now();
+    for (final group in ['resting', 'reachable', 'paused']) {
+      for (var i = 0; i < 2; i++) {
+        final id = '$group$i';
+        await repository.addApp(ManagedApp(
+          id: id,
+          packageName: 'example.$id',
+          displayName: '$group $i',
+          enabled: group != 'paused',
+          createdAt: now,
+          updatedAt: now,
+        ));
+        if (group == 'resting') {
+          await repository.saveRule(
+            ScheduleRule(
+              id: 'rule-$id',
+              appId: id,
+              mode: ScheduleMode.allDayBlock,
+              startTime: const TimeOfDayValue(hour: 0, minute: 0),
+              endTime: const TimeOfDayValue(hour: 23, minute: 59),
+              daysOfWeek: const {1, 2, 3, 4, 5, 6, 7},
+              createdAt: now,
+              updatedAt: now,
+            ),
+            autoSaveTemplate: false,
+          );
+        }
+      }
+    }
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.lightTheme,
+        home: DashboardScreen(repository: repository),
+      ),
+    );
+    await flushFontsAndSettle(tester);
+    Finder action(String section) => find.byKey(
+      ValueKey('rules-$section-count-select-all'),
+    );
+    Future<void> expectSelectedCount(int count) async {
+      await tester.tap(find.byKey(const ValueKey('rules-delete-selected')));
+      await flushFontsAndSettle(tester);
+      expect(find.text('Delete $count ${count == 1 ? 'Rule' : 'Rules'}?'), findsOneWidget);
+      await tester.tap(find.text('Cancel').last);
+      await flushFontsAndSettle(tester);
+    }
+    expect(action('resting'), findsNothing);
+    await tester.longPress(find.text('resting 0'));
+    await flushFontsAndSettle(tester);
+    await expectSelectedCount(1);
+    expect(tester.getSemantics(action('resting')).label,
+        contains('Select all resting now apps'));
+    await tester.tap(action('resting'));
+    await flushFontsAndSettle(tester);
+    await expectSelectedCount(2);
+    expect(find.descendant(
+      of: action('resting'),
+      matching: find.text('Deselect all'),
+    ), findsOneWidget);
+    await tester.tap(action('reachable'));
+    await flushFontsAndSettle(tester);
+    await expectSelectedCount(4);
+    await tester.tap(action('unavailable'));
+    await flushFontsAndSettle(tester);
+    await expectSelectedCount(6);
+    await tester.tap(action('resting'));
+    await flushFontsAndSettle(tester);
+    await expectSelectedCount(4);
+    expect(find.descendant(
+      of: action('resting'),
+      matching: find.text('Select all'),
+    ), findsOneWidget);
+    expect(find.descendant(
+      of: action('reachable'),
+      matching: find.text('Deselect all'),
+    ), findsOneWidget);
+    await tester.tap(action('reachable'));
+    await flushFontsAndSettle(tester);
+    await expectSelectedCount(2);
+    await tester.tap(action('unavailable'));
+    await flushFontsAndSettle(tester);
+    expect(action('resting'), findsNothing);
+    expect(find.byKey(const ValueKey('rules-delete-selected')), findsNothing);
+    expect(find.byKey(const ValueKey('rules-add-app-fab')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    semantics.dispose();
+  });
 
   for (final mode in [ThemeMode.light, ThemeMode.dark]) {
     for (final size in [const Size(390, 844), const Size(800, 1100)]) {
@@ -5209,15 +5477,15 @@ void main() {
     await tester.ensureVisible(find.text('Rule App'));
     await tester.longPress(find.text('Rule App'));
     await flushFontsAndSettle(tester);
-    expect(find.text('1 Selected'), findsOneWidget);
+    expect(find.byKey(const ValueKey('rules-delete-selected')), findsOneWidget);
     await tester.ensureVisible(rulesTab);
     await tester.tap(rulesTab);
     await flushFontsAndSettle(tester);
-    expect(find.text('1 Selected'), findsOneWidget);
+    expect(find.byKey(const ValueKey('rules-delete-selected')), findsOneWidget);
 
     await tester.tap(find.text('History'));
     await flushFontsAndSettle(tester);
-    expect(find.text('1 Selected'), findsNothing);
+    expect(find.byKey(const ValueKey('rules-delete-selected')), findsNothing);
     expect(tester.getSemantics(rulesTab).hasFlag(ui.SemanticsFlag.isSelected), isFalse);
     expect(tester.getSemantics(historyTab).hasFlag(ui.SemanticsFlag.isSelected), isTrue);
     expect(find.text('MANAGED APPS'), findsOneWidget);
@@ -5305,7 +5573,11 @@ void main() {
     await tester.ensureVisible(find.text('Allowed App'));
     await tester.tap(find.text('Allowed App'));
     await flushFontsAndSettle(tester);
-    expect(find.text('2 Selected'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('rules-delete-selected')));
+    await flushFontsAndSettle(tester);
+    expect(find.text('Delete 2 Rules?'), findsOneWidget);
+    await tester.tap(find.text('Cancel').last);
+    await flushFontsAndSettle(tester);
 
     await repository.setTemporaryMute(
       appId: 'allowed',
@@ -5314,7 +5586,11 @@ void main() {
     await flushFontsAndSettle(tester);
     expect(tester.widget<Text>(find.byKey(const ValueKey('rules-resting-count'))).data, '2');
     expect(tester.widget<Text>(find.byKey(const ValueKey('rules-reachable-count'))).data, '0');
-    expect(find.text('2 Selected'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('rules-delete-selected')));
+    await flushFontsAndSettle(tester);
+    expect(find.text('Delete 2 Rules?'), findsOneWidget);
+    await tester.tap(find.text('Cancel').last);
+    await flushFontsAndSettle(tester);
     expect(find.text('Allowed App'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
@@ -11998,7 +12274,9 @@ void main() {
         await tester.longPress(find.text('Slack'));
         await flushFontsAndSettle(tester);
         expect(fab, findsNothing, reason: 'hidden during multi-select');
-        await tester.tap(find.byKey(const Key('select_all_checkbox')));
+        await tester.tap(find.byKey(
+          const ValueKey('rules-reachable-count-select-all'),
+        ));
         await flushFontsAndSettle(tester);
         expect(fab, findsOneWidget);
 

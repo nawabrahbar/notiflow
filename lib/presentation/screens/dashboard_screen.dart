@@ -866,6 +866,8 @@ class DashboardScreenState extends State<DashboardScreen>
     bool isDark, {
     String label = 'MANAGED APPS',
     String countKey = 'managed-apps-count',
+    List<ManagedApp>? selectionApps,
+    bool showSelectionAction = false,
   }) {
     final textMuted = isDark
         ? AppTheme.darkOnSurfaceVariant
@@ -876,34 +878,96 @@ class DashboardScreenState extends State<DashboardScreen>
     final foreground = isDark
         ? AppTheme.darkOnSecondaryContainer
         : AppTheme.lightOnSecondaryContainer;
+    final allSelected = selectionApps != null &&
+        selectionApps.isNotEmpty &&
+        selectionApps.every((app) => _selectedAppIds.contains(app.id));
+    final action = allSelected ? 'Deselect all' : 'Select all';
+    final actionTextStyle = GoogleFonts.plusJakartaSans(
+      fontSize: 11,
+      fontWeight: FontWeight.w700,
+    );
     return Row(
+      key: ValueKey('$countKey-header'),
       children: [
-        Text(
-          label,
-          style: GoogleFonts.plusJakartaSans(
-            fontSize: 11,
-            fontWeight: FontWeight.w700,
-            letterSpacing: 1.0,
-            color: textMuted,
+        Expanded(
+          child: Row(
+            children: [
+              Flexible(
+                child: Text(
+                  label,
+                  style: GoogleFonts.plusJakartaSans(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 1.0,
+                    color: textMuted,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                decoration: BoxDecoration(
+                  color: background,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Text(
+                  '$count',
+                  key: ValueKey(countKey),
+                  style: GoogleFonts.plusJakartaSans(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    color: foreground,
+                  ),
+                ),
+              ),
+            ],
           ),
         ),
-        const SizedBox(width: 8),
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-          decoration: BoxDecoration(
-            color: background,
-            borderRadius: BorderRadius.circular(12),
+        if (selectionApps != null) ...[
+          Stack(
+            alignment: Alignment.centerRight,
+            children: [
+              Visibility(
+                visible: false,
+                maintainSize: true,
+                maintainAnimation: true,
+                maintainState: true,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  child: Text('Deselect all', style: actionTextStyle),
+                ),
+              ),
+              if (showSelectionAction)
+                TextButton(
+                  key: ValueKey('$countKey-select-all'),
+                  onPressed: selectionApps.isEmpty
+                      ? null
+                      : () => setState(() {
+                          if (allSelected) {
+                            _selectedAppIds.removeAll(
+                              selectionApps.map((app) => app.id),
+                            );
+                          } else {
+                            _selectedAppIds.addAll(
+                              selectionApps.map((app) => app.id),
+                            );
+                          }
+                        }),
+                  style: TextButton.styleFrom(
+                    minimumSize: Size.zero,
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    visualDensity: VisualDensity.standard,
+                    textStyle: actionTextStyle,
+                  ),
+                  child: Semantics(
+                    label: '$action ${label.toLowerCase()} apps',
+                    child: ExcludeSemantics(child: Text(action)),
+                  ),
+                ),
+            ],
           ),
-          child: Text(
-            '$count',
-            key: ValueKey(countKey),
-            style: GoogleFonts.plusJakartaSans(
-              fontSize: 11,
-              fontWeight: FontWeight.w700,
-              color: foreground,
-            ),
-          ),
-        ),
+        ],
       ],
     );
   }
@@ -1428,8 +1492,26 @@ class DashboardScreenState extends State<DashboardScreen>
 
         return Scaffold(
           backgroundColor: bg,
-          floatingActionButton: _isHome || _selectedAppIds.isNotEmpty
+          floatingActionButton: _isHome
               ? null
+              : _selectedAppIds.isNotEmpty
+              ? FloatingActionButton.extended(
+                  key: const ValueKey('rules-delete-selected'),
+                  heroTag: 'rules-delete-selected',
+                  onPressed: _deleteSelectedApps,
+                  tooltip: 'Delete selected',
+                  backgroundColor: Theme.of(context).colorScheme.error,
+                  foregroundColor: Theme.of(context).colorScheme.onError,
+                  extendedPadding: const EdgeInsets.symmetric(horizontal: 18),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                  icon: const Icon(Icons.delete_outline_rounded),
+                  label: Text(
+                    'Delete selected',
+                    style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w700),
+                  ),
+                )
               : _showHistoryApps
               ? historyApps.isEmpty
                     ? null
@@ -1733,73 +1815,14 @@ class DashboardScreenState extends State<DashboardScreen>
                   final rightColumnContent = Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      // Selection Action Bar (when multiselect active)
-                      if (_selectedAppIds.isNotEmpty) ...[
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 14,
-                            vertical: 10,
-                          ),
-                          decoration: BoxDecoration(
-                            color: primary.withOpacity(0.12),
-                            borderRadius: BorderRadius.circular(12),
-                            border: Border.all(color: primary.withOpacity(0.5)),
-                          ),
-                          child: Row(
-                            children: [
-                              Checkbox(
-                                key: const Key('select_all_checkbox'),
-                                value:
-                                    _selectedAppIds.length ==
-                                    widget.repository.managedApps.length,
-                                onChanged: (val) {
-                                  setState(() {
-                                    if (val == true) {
-                                      _selectedAppIds.addAll(
-                                        widget.repository.managedApps.map(
-                                          (a) => a.id,
-                                        ),
-                                      );
-                                    } else {
-                                      _selectedAppIds.clear();
-                                    }
-                                  });
-                                },
-                              ),
-                              const SizedBox(width: 8),
-                              Text(
-                                '${_selectedAppIds.length} Selected',
-                                style: GoogleFonts.plusJakartaSans(
-                                  fontWeight: FontWeight.w700,
-                                  fontSize: 13,
-                                  color: textMain,
-                                ),
-                              ),
-                              const Spacer(),
-                              IconButton(
-                                key: const ValueKey('rules-delete-selected'),
-                                onPressed: _deleteSelectedApps,
-                                tooltip: 'Delete selected',
-                                icon: Icon(
-                                  Icons.delete_outline_rounded,
-                                  size: 24,
-                                  color: isDark
-                                      ? AppTheme.darkError
-                                      : AppTheme.lightError,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(height: 12),
-                      ],
-
                       for (final section in rulesSections) ...[
                         _buildManagedAppsHeader(
                           section.apps.length,
                           isDark,
                           label: section.label,
                           countKey: section.countKey,
+                          selectionApps: section.apps,
+                          showSelectionAction: _selectedAppIds.isNotEmpty,
                         ),
                         const SizedBox(height: 12),
                         for (final app in section.apps)
