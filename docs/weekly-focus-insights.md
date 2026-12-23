@@ -51,6 +51,20 @@ started or there are no recorded events.
 The dashboard card and report use the app's light/dark surfaces and typography.
 The report uses the standard page header and theme toggle; system Back returns
 to the Dashboard. On tablets, report content remains centered and width-limited.
+The Recorded and Silenced summary counts animate from zero over 500 ms whenever
+the report is opened; later updates animate from the displayed value. With
+reduced motion, they show the actual count immediately. Screen readers receive
+the actual count during animation. Scrolling away and back keeps the summary
+state and does not restart the count-up.
+
+On first visibility during a visit, Daily activity bars grow in a left-to-right
+stagger with each day's allowed and silenced portions growing together.
+Busiest-app bars fill in a top-to-bottom stagger. Previous-week bars fill
+together before the comparison message fades in. Each section settles within
+600 ms; labels and totals stay visible. Missing comparison coverage and empty
+data remain static. Scrolling away and back does not replay the effects;
+reopening the report starts a new visit. Reduced motion shows the final state
+immediately. Quiet hours is the final report card.
 
 1. **Period and summary:** Separate cards for recorded
    notifications overall and how many were silenced. Recorded uses a neutral

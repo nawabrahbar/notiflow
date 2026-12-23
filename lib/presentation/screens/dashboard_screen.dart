@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:flutter/services.dart' show PlatformException;
@@ -24,6 +26,7 @@ import '../widgets/bottom_sheet_constraints.dart';
 import '../widgets/stitch_header.dart';
 import '../widgets/app_icon_fallback.dart';
 import '../widgets/metric_card_style.dart';
+import '../widgets/animated_metric_count.dart';
 import 'add_apps_screen.dart';
 import 'app_details_screen.dart';
 import 'bulk_apply_screen.dart';
@@ -53,6 +56,7 @@ class DashboardScreen extends StatefulWidget {
   final VoidCallback? onOpenAllowed;
   final VoidCallback? onOpenOvernightSettings;
   final bool initialShowRestorationBanner;
+  final bool isActive;
 
   const DashboardScreen({
     super.key,
@@ -63,10 +67,150 @@ class DashboardScreen extends StatefulWidget {
     this.onOpenAllowed,
     this.onOpenOvernightSettings,
     this.initialShowRestorationBanner = false,
+    this.isActive = true,
   });
 
   @override
   State<DashboardScreen> createState() => DashboardScreenState();
+}
+
+enum _GreetingPeriod { morning, afternoon, evening, night }
+
+class _GreetingIcon extends StatefulWidget {
+  const _GreetingIcon({
+    super.key,
+    required this.icon,
+    required this.period,
+    required this.active,
+    required this.size,
+    required this.color,
+  });
+
+  final IconData icon;
+  final _GreetingPeriod period;
+  final bool active;
+  final double size;
+  final Color color;
+
+  @override
+  State<_GreetingIcon> createState() => _GreetingIconState();
+}
+
+class _GreetingIconState extends State<_GreetingIcon>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _animation = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1400),
+  );
+  bool? _reduceMotion;
+
+  void _start() {
+    if (!widget.active || _reduceMotion != false) {
+      _animation.value = 1;
+    } else {
+      _animation.forward(from: 0);
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final reduced = MediaQuery.disableAnimationsOf(context);
+    if (_reduceMotion != reduced) {
+      _reduceMotion = reduced;
+      _start();
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant _GreetingIcon oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.active != oldWidget.active ||
+        widget.period != oldWidget.period) {
+      _start();
+    }
+  }
+
+  @override
+  void dispose() {
+    _animation.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ExcludeSemantics(
+      child: SizedBox(
+        width: widget.size,
+        height: widget.size,
+        child: AnimatedBuilder(
+          animation: _animation,
+          builder: (context, _) {
+            final progress = Curves.easeOut.transform(_animation.value);
+            final glow = math.sin(math.pi * _animation.value);
+            final rise = widget.period == _GreetingPeriod.morning
+                ? 3.0 * (1 - progress)
+                : 0.0;
+            return Stack(
+              clipBehavior: Clip.none,
+              alignment: Alignment.center,
+              children: [
+                Container(
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    boxShadow: [
+                      BoxShadow(
+                        color: widget.color.withValues(alpha: 0.08 + 0.18 * glow),
+                        blurRadius: 12 + 5 * glow,
+                        spreadRadius: 1,
+                      ),
+                    ],
+                  ),
+                ),
+                Transform.translate(
+                  offset: Offset(0, rise),
+                  child: Opacity(
+                    opacity: 0.65 + 0.35 * progress,
+                    child: Icon(
+                      widget.icon,
+                      size: widget.size,
+                      color: widget.color,
+                    ),
+                  ),
+                ),
+                if (widget.period == _GreetingPeriod.night) ...[
+                  Positioned(
+                    top: -3,
+                    right: -3,
+                    child: Opacity(
+                      opacity: 0.45 + 0.55 * glow,
+                      child: Icon(
+                        Icons.star_rounded,
+                        size: 6,
+                        color: widget.color,
+                      ),
+                    ),
+                  ),
+                  Positioned(
+                    bottom: 1,
+                    left: -3,
+                    child: Opacity(
+                      opacity: 0.45 + 0.55 * glow,
+                      child: Icon(
+                        Icons.star_rounded,
+                        size: 4,
+                        color: widget.color,
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            );
+          },
+        ),
+      ),
+    );
+  }
 }
 
 class DashboardScreenState extends State<DashboardScreen>
@@ -872,16 +1016,32 @@ class DashboardScreenState extends State<DashboardScreen>
     }
   }
 
-  ({String text, IconData icon}) _getGreetingData() {
+  ({String text, IconData icon, _GreetingPeriod period}) _getGreetingData() {
     final hour = DateTime.now().hour;
     if (hour >= 5 && hour < 12) {
-      return (text: 'Good morning', icon: Icons.light_mode_rounded);
+      return (
+        text: 'Good morning',
+        icon: Icons.light_mode_rounded,
+        period: _GreetingPeriod.morning,
+      );
     } else if (hour >= 12 && hour < 17) {
-      return (text: 'Good afternoon', icon: Icons.wb_sunny_rounded);
+      return (
+        text: 'Good afternoon',
+        icon: Icons.wb_sunny_rounded,
+        period: _GreetingPeriod.afternoon,
+      );
     } else if (hour >= 17 && hour < 21) {
-      return (text: 'Good evening', icon: Icons.bedtime_rounded);
+      return (
+        text: 'Good evening',
+        icon: Icons.bedtime_rounded,
+        period: _GreetingPeriod.evening,
+      );
     } else {
-      return (text: 'Good night', icon: Icons.nights_stay_rounded);
+      return (
+        text: 'Good night',
+        icon: Icons.nights_stay_rounded,
+        period: _GreetingPeriod.night,
+      );
     }
   }
 
@@ -976,8 +1136,10 @@ class DashboardScreenState extends State<DashboardScreen>
                         WidgetSpan(
                           alignment: PlaceholderAlignment.baseline,
                           baseline: TextBaseline.alphabetic,
-                          child: Text(
-                            count?.toString() ?? '–',
+                          child: AnimatedMetricCount(
+                            key: ValueKey('dashboard-count-$label'),
+                            count: count,
+                            active: widget.isActive,
                             style: GoogleFonts.newsreader(
                               fontSize: 26,
                               height: 34 / 26,
@@ -1105,8 +1267,10 @@ class DashboardScreenState extends State<DashboardScreen>
                         child: Icon(icon, size: 20, color: iconFg),
                       ),
                       const SizedBox(height: 8),
-                      Text(
-                        count?.toString() ?? '–',
+                      AnimatedMetricCount(
+                        key: ValueKey('dashboard-count-$label'),
+                        count: count,
+                        active: widget.isActive,
                         style: GoogleFonts.newsreader(
                           fontSize: 48,
                           height: 56 / 48,
@@ -1403,8 +1567,13 @@ class DashboardScreenState extends State<DashboardScreen>
                                   ),
                                 ),
                                 const SizedBox(width: 10),
-                                Icon(
-                                  greeting.icon,
+                                _GreetingIcon(
+                                  key: const ValueKey(
+                                    'dashboard-greeting-icon',
+                                  ),
+                                  icon: greeting.icon,
+                                  period: greeting.period,
+                                  active: widget.isActive,
                                   size: isTablet ? 28 : 24,
                                   color: primary,
                                 ),

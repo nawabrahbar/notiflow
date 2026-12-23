@@ -576,6 +576,7 @@ class MainNavigationShellState extends State<MainNavigationShell>
             key: _dashboardKey,
             repository: widget.repository,
             view: DashboardView.home,
+            isActive: _currentIndex == MainNavigationShell.dashboardTab,
             onOpenDigest: openDigest,
             onOpenSilenced: _openSilencedActivity,
             onOpenAllowed: _openAllowedActivity,

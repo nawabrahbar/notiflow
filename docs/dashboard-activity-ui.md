@@ -21,6 +21,10 @@ notification interception policy or retention.
 - Counts refresh on native activity updates, foreground resume and Dashboard
   reselection. Loading displays a dash; failure displays
   **Recorded activity unavailable**, logs the error and does not invent zeroes.
+- When counts first load, they animate from zero over 500 ms; subsequent
+  changes animate from the currently displayed value. Screen readers receive
+  the actual count rather than the intermediate numbers. Counts settle
+  immediately when Dashboard is inactive or animations are disabled.
 - Phone counts retain the 26 dp Newsreader style. Numbers and item labels share
   an alphabetic baseline when on one line; narrow layouts can wrap without
   shrinking the typography. Both phone cards have equal height.
@@ -30,6 +34,16 @@ notification interception policy or retention.
   a light orange tint from the primary palette; Permitted uses the green
   permitted surface. Dark mode uses restrained primary/secondary tints.
   Tablet cards retain their icons, larger counts and accent strips.
+
+## Greeting motion
+
+The existing time-based greeting icon plays a 1.4-second, non-looping effect
+when Dashboard first appears or is revisited: the morning sun rises slightly,
+the afternoon sun and evening moon brighten, and the night moon has two
+twinkling stars. A subtle theme-colored glow accompanies the icon. The
+effect settles when Dashboard is inactive and is skipped when the platform
+requests reduced motion. The existing greeting text and time ranges remain
+unchanged. See the [animation protocol](animation-protocol.md).
 
 ## Navigation and details
 

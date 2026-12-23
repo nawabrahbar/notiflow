@@ -1703,6 +1703,325 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('Insights summary counts animate on every visit', (tester) async {
+    tester.view.physicalSize = const Size(390, 600);
+    tester.view.devicePixelRatio = 1;
+    const channel = MethodChannel('com.notificationhandler/bridge');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'getInsights') {
+        return jsonEncode({
+          'enabled': true,
+          'coverage': [],
+          'buckets': [
+            {
+              'packageName': 'example.chat',
+              'appName': 'Chat',
+              'hourMs': DateTime.now().millisecondsSinceEpoch,
+              'allowed': 25,
+              'silenced': 15,
+            },
+          ],
+        });
+      }
+      return null;
+    });
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+      messenger.setMockMethodCallHandler(channel, null);
+    });
+    final navigator = GlobalKey<NavigatorState>();
+    await tester.pumpWidget(
+      MaterialApp(
+        navigatorKey: navigator,
+        theme: AppTheme.lightTheme,
+        home: const Scaffold(),
+      ),
+    );
+
+    Finder count(String metric) => find.descendant(
+      of: find.byKey(ValueKey('insights-metric-$metric')),
+      matching: find.byType(AnimatedBuilder),
+    );
+    Text countText(String metric) => tester.widget<Text>(
+      find.descendant(of: count(metric), matching: find.byType(Text)),
+    );
+    Future<void> open() async {
+      navigator.currentState!.push<void>(
+        MaterialPageRoute<void>(builder: (_) => const InsightsScreen()),
+      );
+      await tester.pump();
+      await tester.pump();
+    }
+
+    for (var visit = 0; visit < 2; visit++) {
+      await open();
+      expect(countText('recorded').data, '0');
+      expect(countText('recorded').semanticsLabel, '40');
+      expect(countText('silenced').semanticsLabel, '15');
+      final animation =
+          tester.widget<AnimatedBuilder>(count('recorded')).animation
+              as AnimationController;
+      expect(animation.duration, const Duration(milliseconds: 500));
+      final chartAnimation = tester
+          .widget<AnimatedBuilder>(
+            find.descendant(
+              of: find.byKey(const ValueKey('insights-daily-entrance')),
+              matching: find.byType(AnimatedBuilder),
+            ).first,
+          )
+          .animation as AnimationController;
+      expect(chartAnimation.duration, const Duration(milliseconds: 600));
+      expect(chartAnimation.value, 0);
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(int.parse(countText('recorded').data!), greaterThan(0));
+      expect(int.parse(countText('recorded').data!), lessThan(40));
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(countText('recorded').data, '40');
+      expect(countText('silenced').data, '15');
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(find.text('QUIET HOURS'), 200);
+      await tester.pumpAndSettle();
+      tester.state<ScrollableState>(find.byType(Scrollable).first).position.jumpTo(0);
+      await tester.pump();
+      expect(countText('recorded').data, '40');
+      expect(countText('silenced').data, '15');
+      expect(
+        (tester.widget<AnimatedBuilder>(count('recorded')).animation
+            as AnimationController).isAnimating,
+        isFalse,
+      );
+      navigator.currentState!.pop();
+      await tester.pumpAndSettle();
+    }
+  });
+
+  testWidgets('Insights summary counts honor reduced motion', (tester) async {
+    const channel = MethodChannel('com.notificationhandler/bridge');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'getInsights') {
+        return jsonEncode({
+          'enabled': true,
+          'coverage': [],
+          'buckets': [
+            {
+              'packageName': 'example.chat',
+              'appName': 'Chat',
+              'hourMs': DateTime.now().millisecondsSinceEpoch,
+              'allowed': 25,
+              'silenced': 15,
+            },
+          ],
+        });
+      }
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.lightTheme,
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(disableAnimations: true),
+          child: child!,
+        ),
+        home: const InsightsScreen(),
+      ),
+    );
+    await tester.pump();
+    for (final (name, value) in [('recorded', '40'), ('silenced', '15')]) {
+      expect(
+        find.descendant(
+          of: find.byKey(ValueKey('insights-metric-$name')),
+          matching: find.text(value),
+        ),
+        findsOneWidget,
+      );
+    }
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('Insights charts animate once and keep values visible', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 430);
+    tester.view.devicePixelRatio = 1;
+    const channel = MethodChannel('com.notificationhandler/bridge');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method != 'getInsights') return null;
+      return jsonEncode({
+        'enabled': true,
+        'coverage': [
+          {'startMs': today.subtract(const Duration(days: 20)).millisecondsSinceEpoch},
+        ],
+        'buckets': [
+          {
+            'packageName': 'example.first',
+            'appName': 'First app',
+            'hourMs': today.subtract(const Duration(days: 6)).millisecondsSinceEpoch,
+            'allowed': 2,
+            'silenced': 1,
+          },
+          {
+            'packageName': 'example.first',
+            'appName': 'First app',
+            'hourMs': today.millisecondsSinceEpoch,
+            'allowed': 4,
+            'silenced': 2,
+          },
+          {
+            'packageName': 'example.second',
+            'appName': 'Second app',
+            'hourMs': today.millisecondsSinceEpoch,
+            'allowed': 8,
+            'silenced': 0,
+          },
+          {
+            'packageName': 'example.first',
+            'appName': 'First app',
+            'hourMs': today.subtract(const Duration(days: 7)).millisecondsSinceEpoch,
+            'allowed': 5,
+            'silenced': 0,
+          },
+        ],
+      });
+    });
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+      messenger.setMockMethodCallHandler(channel, null);
+    });
+    await tester.pumpWidget(
+      MaterialApp(theme: AppTheme.lightTheme, home: const InsightsScreen()),
+    );
+    await tester.pump();
+    await tester.pump();
+    final chart = find.byKey(const ValueKey('insights-daily-chart'));
+    final allowed0 = find.byKey(const ValueKey('insights-day-allowed-0'));
+    final silenced0 = find.byKey(const ValueKey('insights-day-silenced-0'));
+    final allowed6 = find.byKey(const ValueKey('insights-day-allowed-6'));
+    expect(tester.getSize(allowed0).height, 0);
+    expect(find.descendant(of: chart, matching: find.text('3')), findsOneWidget);
+    expect(find.descendant(of: chart, matching: find.text('Today')), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 300));
+    final allowedHeight = tester.getSize(allowed0).height;
+    expect(allowedHeight, greaterThan(0));
+    expect(tester.getSize(silenced0).height, closeTo(allowedHeight / 2, 0.01));
+    expect(tester.getSize(allowed6).height / 12, lessThan(allowedHeight / 2));
+    await tester.pump(const Duration(milliseconds: 300));
+
+    final apps = find.byKey(const ValueKey('insights-apps-entrance'));
+    tester.state<ScrollableState>(find.byType(Scrollable).first).position.jumpTo(230);
+    await tester.pump();
+    await tester.pump();
+    expect(apps, findsOneWidget);
+    final firstBar = find.byKey(const ValueKey('insights-app-bar-0'));
+    final secondBar = find.byKey(const ValueKey('insights-app-bar-1'));
+    expect(find.text('First app · 9'), findsOneWidget);
+    expect(find.text('Second app · 8'), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 300));
+    final firstValue = tester.widget<LinearProgressIndicator>(firstBar).value!;
+    final secondValue = tester.widget<LinearProgressIndicator>(secondBar).value!;
+    expect(firstValue, greaterThan(secondValue));
+    expect(firstValue, lessThan(1));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(tester.widget<LinearProgressIndicator>(firstBar).value, 1);
+
+    final week = find.byKey(const ValueKey('insights-week-comparison'));
+    tester.state<ScrollableState>(find.byType(Scrollable).first).position.jumpTo(450);
+    await tester.pump();
+    await tester.pump();
+    final bars = find.descendant(
+      of: week,
+      matching: find.byType(LinearProgressIndicator),
+    );
+    final difference = find.byKey(const ValueKey('insights-week-difference'));
+    expect(find.text('12 more recorded notifications than last week'), findsOneWidget);
+    expect(tester.widget<Opacity>(difference).opacity, 0);
+    await tester.pump(const Duration(milliseconds: 300));
+    final halfway = tester.widgetList<LinearProgressIndicator>(bars).toList();
+    expect(halfway[0].value!, greaterThan(0));
+    expect(halfway[1].value!, closeTo(halfway[0].value! * 5 / 17, 0.001));
+    expect(tester.widget<Opacity>(difference).opacity, 0);
+    await tester.pump(const Duration(milliseconds: 225));
+    expect(tester.widget<Opacity>(difference).opacity, greaterThan(0));
+    await tester.pump(const Duration(milliseconds: 75));
+    expect(tester.widget<Opacity>(difference).opacity, 1);
+    await tester.scrollUntilVisible(find.text('QUIET HOURS'), 160);
+    tester.state<ScrollableState>(find.byType(Scrollable).first).position.jumpTo(0);
+    await tester.pump();
+    expect(tester.getSize(allowed0).height, greaterThan(0));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Insights charts show final values with reduced motion', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(800, 1200);
+    tester.view.devicePixelRatio = 1;
+    const channel = MethodChannel('com.notificationhandler/bridge');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final now = DateTime.now();
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method != 'getInsights') return null;
+      return jsonEncode({
+        'enabled': true,
+        'coverage': [
+          {'startMs': now.subtract(const Duration(days: 20)).millisecondsSinceEpoch},
+        ],
+        'buckets': [
+          {
+            'packageName': 'example.first',
+            'appName': 'First app',
+            'hourMs': now.millisecondsSinceEpoch,
+            'allowed': 8,
+            'silenced': 4,
+          },
+        ],
+      });
+    });
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+      messenger.setMockMethodCallHandler(channel, null);
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.darkTheme,
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(disableAnimations: true),
+          child: child!,
+        ),
+        home: const InsightsScreen(),
+      ),
+    );
+    await tester.pump();
+    expect(tester.getSize(find.byKey(const ValueKey('insights-day-allowed-6'))).height, greaterThan(0));
+    await tester.ensureVisible(find.byKey(const ValueKey('insights-app-bar-0')));
+    await tester.pump();
+    expect(tester.widget<LinearProgressIndicator>(
+      find.byKey(const ValueKey('insights-app-bar-0')),
+    ).value, 1);
+    await tester.ensureVisible(find.byKey(const ValueKey('insights-week-comparison')));
+    await tester.pump();
+    expect(tester.widget<Opacity>(
+      find.byKey(const ValueKey('insights-week-difference')),
+    ).opacity, 1);
+    expect(tester.getTopLeft(find.text('QUIET HOURS')).dy,
+        greaterThan(tester.getTopLeft(find.text('PREVIOUS WEEK')).dy));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('Dashboard opens the Insights report and returns', (
     tester,
   ) async {
@@ -1905,8 +2224,8 @@ void main() {
       for (final section in [
         (title: 'DAILY ACTIVITY', icon: Icons.bar_chart_rounded),
         (title: 'BUSIEST APPS', icon: Icons.apps_rounded),
-        (title: 'QUIET HOURS', icon: Icons.bedtime_rounded),
         (title: 'PREVIOUS WEEK', icon: Icons.history_rounded),
+        (title: 'QUIET HOURS', icon: Icons.bedtime_rounded),
       ]) {
         await tester.scrollUntilVisible(find.text(section.title), 200);
         final heading = find
@@ -1998,6 +2317,7 @@ void main() {
       );
       await flushFontsAndSettle(tester);
       await tester.scrollUntilVisible(find.text('PREVIOUS WEEK'), 200);
+      await tester.pumpAndSettle();
       final card = find.byKey(const ValueKey('insights-week-comparison'));
       expect(
         find.descendant(
@@ -2014,6 +2334,7 @@ void main() {
       );
       if (!scenario.complete) {
         expect(bars, findsNothing);
+        expect(find.byKey(const ValueKey('insights-week-difference')), findsNothing);
         expect(
           find.descendant(
             of: card,
@@ -2024,6 +2345,14 @@ void main() {
           findsOneWidget,
         );
       } else {
+        if (scenario.current == 0 && scenario.previous == 0) {
+          expect(
+            tester.widget<Opacity>(
+              find.byKey(const ValueKey('insights-week-difference')),
+            ).opacity,
+            1,
+          );
+        }
         expect(
           find.descendant(of: card, matching: find.text('This week')),
           findsOneWidget,
@@ -2076,6 +2405,8 @@ void main() {
   for (final scenario in [
     (width: 390.0, dark: false),
     (width: 390.0, dark: true),
+    (width: 800.0, dark: false),
+    (width: 800.0, dark: true),
     (width: 1024.0, dark: false),
     (width: 1024.0, dark: true),
   ]) {
@@ -2369,6 +2700,176 @@ void main() {
     await flushFontsAndSettle(tester);
     expect(find.byType(MainNavigationShell), findsOneWidget);
     expect(find.text('Clear Log'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Dashboard animates loaded and updated counts', (tester) async {
+    const channel = MethodChannel('com.notificationhandler/bridge');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final initial = Completer<String>();
+    var events = List.generate(
+      20,
+      (index) => {'id': '$index', 'isBlocked': true},
+    );
+    var firstRead = true;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'getActivityLog') {
+        if (firstRead) {
+          firstRead = false;
+          return initial.future;
+        }
+        return jsonEncode(events);
+      }
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.lightTheme,
+        home: DashboardScreen(repository: repository, view: DashboardView.home),
+      ),
+    );
+    Finder count() => find.descendant(
+      of: find.byKey(const ValueKey('dashboard-count-Intercepted')),
+      matching: find.byType(Text),
+    );
+    expect(tester.widget<Text>(count()).data, '–');
+    initial.complete(jsonEncode(events));
+    await tester.pump();
+    await tester.pump();
+    expect(tester.widget<Text>(count()).data, '0');
+    expect(tester.widget<Text>(count()).semanticsLabel, '20');
+    await tester.pump(const Duration(milliseconds: 250));
+    final halfway = int.parse(tester.widget<Text>(count()).data!);
+    expect(halfway, greaterThan(0));
+    expect(halfway, lessThan(20));
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(tester.widget<Text>(count()).data, '20');
+
+    events = List.generate(40, (index) => {'id': '$index', 'isBlocked': true});
+    await messenger.handlePlatformMessage(
+      channel.name,
+      const StandardMethodCodec().encodeMethodCall(
+        const MethodCall('onActivityUpdated'),
+      ),
+      (_) {},
+    );
+    await tester.pump();
+    await tester.pump();
+    expect(tester.widget<Text>(count()).data, '20');
+    expect(tester.widget<Text>(count()).semanticsLabel, '40');
+    await tester.pump(const Duration(milliseconds: 250));
+    final changed = int.parse(tester.widget<Text>(count()).data!);
+    expect(changed, greaterThan(20));
+    expect(changed, lessThan(40));
+    events = List.generate(
+      10,
+      (index) => {'id': '$index', 'isBlocked': true},
+    );
+    await messenger.handlePlatformMessage(
+      channel.name,
+      const StandardMethodCodec().encodeMethodCall(
+        const MethodCall('onActivityUpdated'),
+      ),
+      (_) {},
+    );
+    await tester.pump();
+    await tester.pump();
+    expect(tester.widget<Text>(count()).data, '$changed');
+    expect(tester.widget<Text>(count()).semanticsLabel, '10');
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(int.parse(tester.widget<Text>(count()).data!), lessThan(changed));
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(tester.widget<Text>(count()).data, '10');
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('Dashboard greeting and counts respect reduced motion', (
+    tester,
+  ) async {
+    const channel = MethodChannel('com.notificationhandler/bridge');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'getActivityLog') {
+        return jsonEncode(
+          List.generate(20, (index) => {'id': '$index', 'isBlocked': true}),
+        );
+      }
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+    Widget dashboard({required bool active, required bool reduced}) =>
+        MaterialApp(
+          theme: AppTheme.lightTheme,
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context).copyWith(disableAnimations: reduced),
+            child: child!,
+          ),
+          home: DashboardScreen(
+            repository: repository,
+            view: DashboardView.home,
+            isActive: active,
+          ),
+        );
+
+    await tester.pumpWidget(dashboard(active: true, reduced: false));
+    await tester.pump();
+    final greeting = find.byKey(const ValueKey('dashboard-greeting-icon'));
+    Animation<double> animation() =>
+        tester
+                .widget<AnimatedBuilder>(
+                  find.descendant(
+                    of: greeting,
+                    matching: find.byType(AnimatedBuilder),
+                  ),
+                )
+                .animation
+            as Animation<double>;
+    expect(animation().value, lessThan(1));
+    await tester.pumpWidget(dashboard(active: false, reduced: false));
+    expect(animation().value, 1);
+    final count = find.descendant(
+      of: find.byKey(const ValueKey('dashboard-count-Intercepted')),
+      matching: find.byType(Text),
+    );
+    expect(tester.widget<Text>(count).data, '20');
+    await tester.pumpWidget(dashboard(active: true, reduced: false));
+    expect(animation().value, 0);
+    expect(tester.widget<Text>(count).data, '20');
+    await tester.pumpWidget(dashboard(active: true, reduced: true));
+    await tester.pump();
+    expect(animation().value, 1);
+    expect(tester.widget<Text>(count).data, '20');
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('Dashboard animations fit enlarged text on a tablet', (
+    tester,
+  ) async {
+    mockEmptyActivityBridge();
+    tester.view.physicalSize = const Size(800, 1200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.darkTheme,
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(
+            context,
+          ).copyWith(textScaler: const TextScaler.linear(1.5)),
+          child: child!,
+        ),
+        home: DashboardScreen(repository: repository, view: DashboardView.home),
+      ),
+    );
+    await flushFontsAndSettle(tester);
     expect(tester.takeException(), isNull);
   });
 

@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderAbstractViewport;
 import 'package:google_fonts/google_fonts.dart';
 
 import '../../domain/models/insights.dart';
@@ -8,6 +9,7 @@ import '../../platform/android_notification_platform.dart';
 import '../theme/app_theme.dart';
 import '../widgets/stitch_header.dart';
 import '../widgets/metric_card_style.dart';
+import '../widgets/animated_metric_count.dart';
 
 class InsightsScreen extends StatefulWidget {
   const InsightsScreen({super.key});
@@ -166,29 +168,32 @@ class _InsightsScreenState extends State<InsightsScreen>
           ),
         ],
         const SizedBox(height: 16),
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Expanded(
-              child: _metricCard(
-                context,
-                'Recorded',
-                allowed + silenced,
-                background: isDark
-                    ? AppTheme.darkSurfaceContainerHigh
-                    : AppTheme.lightSurfaceContainerHighest,
+        _InsightsSummaryKeepAlive(
+          key: const ValueKey('insights-summary'),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: _metricCard(
+                  context,
+                  'Recorded',
+                  allowed + silenced,
+                  background: isDark
+                      ? AppTheme.darkSurfaceContainerHigh
+                      : AppTheme.lightSurfaceContainerHighest,
+                ),
               ),
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: _metricCard(
-                context,
-                'Silenced',
-                silenced,
-                background: AppTheme.interceptedCardBackground(isDark: isDark),
+              const SizedBox(width: 8),
+              Expanded(
+                child: _metricCard(
+                  context,
+                  'Silenced',
+                  silenced,
+                  background: AppTheme.interceptedCardBackground(isDark: isDark),
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
         const SizedBox(height: 8),
         Text(
@@ -200,133 +205,148 @@ class _InsightsScreenState extends State<InsightsScreen>
           style: bodyStyle,
         ),
         const SizedBox(height: 16),
-        _card(context, 'Daily activity', [
-          SizedBox(
-            key: const ValueKey('insights-daily-chart'),
-            height: 112 + MediaQuery.textScalerOf(context).scale(30),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: List.generate(7, (i) {
-                final day = totals[i];
-                final total = day.allowed + day.silenced;
-                final scale = maxDay == 0 ? 0.0 : 100.0 / maxDay;
-                return Expanded(
-                  child: Semantics(
-                    label:
-                        '${weekday[days[i].weekday - 1]}: $total recorded, ${day.silenced} silenced${i == 6 ? ', today partial' : ''}',
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.end,
-                      children: [
-                        if (maxDay > 0)
+        _InsightsSectionEntrance(
+          key: const ValueKey('insights-daily-entrance'),
+          enabled: maxDay > 0,
+          builder: (context, progress) => _card(context, 'Daily activity', [
+            SizedBox(
+              key: const ValueKey('insights-daily-chart'),
+              height: 112 + MediaQuery.textScalerOf(context).scale(30),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: List.generate(7, (i) {
+                  final day = totals[i];
+                  final total = day.allowed + day.silenced;
+                  final scale = maxDay == 0 ? 0.0 : 100.0 / maxDay;
+                  final growth = _staggeredProgress(progress, i, 7);
+                  return Expanded(
+                    child: Semantics(
+                      label:
+                          '${weekday[days[i].weekday - 1]}: $total recorded, ${day.silenced} silenced${i == 6 ? ', today partial' : ''}',
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.end,
+                        children: [
+                          if (maxDay > 0)
+                            FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Text(
+                                '$total',
+                                style: Theme.of(context).textTheme.labelSmall,
+                              ),
+                            ),
+                          SizedBox(
+                            height: 100,
+                            child: Stack(
+                              alignment: Alignment.bottomCenter,
+                              children: [
+                                if (maxDay == 0)
+                                  Column(
+                                    mainAxisAlignment:
+                                        MainAxisAlignment.spaceBetween,
+                                    children: List.generate(
+                                      3,
+                                      (_) => Container(
+                                        height: 1,
+                                        color: muted.withValues(alpha: 0.2),
+                                      ),
+                                    ),
+                                  ),
+                                Column(
+                                  mainAxisAlignment: MainAxisAlignment.end,
+                                  children: [
+                                    Container(
+                                      key: ValueKey('insights-day-allowed-$i'),
+                                      height: day.allowed * scale * growth,
+                                      width: 18,
+                                      color: secondary,
+                                    ),
+                                    Container(
+                                      key: ValueKey('insights-day-silenced-$i'),
+                                      height: day.silenced * scale * growth,
+                                      width: 18,
+                                      color: primary,
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(height: 4),
                           FittedBox(
                             fit: BoxFit.scaleDown,
                             child: Text(
-                              '$total',
+                              i == 6 ? 'Today' : weekday[days[i].weekday - 1],
                               style: Theme.of(context).textTheme.labelSmall,
                             ),
                           ),
-                        SizedBox(
-                          height: 100,
-                          child: Stack(
-                            alignment: Alignment.bottomCenter,
-                            children: [
-                              if (maxDay == 0)
-                                Column(
-                                  mainAxisAlignment:
-                                      MainAxisAlignment.spaceBetween,
-                                  children: List.generate(
-                                    3,
-                                    (_) => Container(
-                                      height: 1,
-                                      color: muted.withValues(alpha: 0.2),
-                                    ),
-                                  ),
-                                ),
-                              Column(
-                                mainAxisAlignment: MainAxisAlignment.end,
-                                children: [
-                                  Container(
-                                    height: day.allowed * scale,
-                                    width: 18,
-                                    color: secondary,
-                                  ),
-                                  Container(
-                                    height: day.silenced * scale,
-                                    width: 18,
-                                    color: primary,
-                                  ),
-                                ],
-                              ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        FittedBox(
-                          fit: BoxFit.scaleDown,
-                          child: Text(
-                            i == 6 ? 'Today' : weekday[days[i].weekday - 1],
-                            style: Theme.of(context).textTheme.labelSmall,
-                          ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
-                  ),
-                );
-              }),
+                  );
+                }),
+              ),
             ),
-          ),
-          const SizedBox(height: 8),
-          Wrap(
-            spacing: 16,
-            children: [
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(Icons.square, color: primary, size: 12),
-                  const SizedBox(width: 4),
-                  const Text('Silenced'),
-                ],
-              ),
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(Icons.square, color: secondary, size: 12),
-                  const SizedBox(width: 4),
-                  const Text('Allowed'),
-                ],
-              ),
-            ],
-          ),
-        ], icon: Icons.bar_chart_rounded),
-        _card(context, 'Busiest apps', [
-          if (ranked.isEmpty)
-            const Text('No recorded apps in this period.')
-          else
-            for (final app in ranked.take(5))
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 6),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 16,
+              children: [
+                Row(
+                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    Text('${app.value.$1} · ${app.value.$2}'),
-                    const SizedBox(height: 4),
-                    LinearProgressIndicator(
-                      value: app.value.$2 / ranked.first.value.$2,
-                    ),
+                    Icon(Icons.square, color: primary, size: 12),
+                    const SizedBox(width: 4),
+                    const Text('Silenced'),
                   ],
                 ),
-              ),
-        ], icon: Icons.apps_rounded),
-        _card(context, 'Quiet hours', [
-          Text(
-            silenced == 0
-                ? 'No silenced notifications recorded in this period.'
-                : 'Most silenced around ${MaterialLocalizations.of(context).formatTimeOfDay(TimeOfDay(hour: busiestHour, minute: 0))} (${hours[busiestHour]} recorded).',
-          ),
-        ], icon: Icons.bedtime_rounded),
-        KeyedSubtree(
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.square, color: secondary, size: 12),
+                    const SizedBox(width: 4),
+                    const Text('Allowed'),
+                  ],
+                ),
+              ],
+            ),
+          ], icon: Icons.bar_chart_rounded),
+        ),
+        _InsightsSectionEntrance(
+          key: const ValueKey('insights-apps-entrance'),
+          enabled: ranked.isNotEmpty,
+          builder: (context, progress) => _card(context, 'Busiest apps', [
+            if (ranked.isEmpty)
+              const Text('No recorded apps in this period.')
+            else
+              for (final (index, app) in ranked.take(5).indexed)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 6),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('${app.value.$1} · ${app.value.$2}'),
+                      const SizedBox(height: 4),
+                      ExcludeSemantics(
+                        child: LinearProgressIndicator(
+                          key: ValueKey('insights-app-bar-$index'),
+                          value:
+                              app.value.$2 /
+                              ranked.first.value.$2 *
+                              _staggeredProgress(
+                                progress,
+                                index,
+                                ranked.take(5).length,
+                              ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+          ], icon: Icons.apps_rounded),
+        ),
+        _InsightsSectionEntrance(
           key: const ValueKey('insights-week-comparison'),
-          child: _card(context, 'Previous week', [
+          enabled: complete && (allowed + silenced > 0 || prior > 0),
+          builder: (context, progress) => _card(context, 'Previous week', [
             if (complete) ...[
               _comparisonRow(
                 context,
@@ -334,6 +354,7 @@ class _InsightsScreenState extends State<InsightsScreen>
                 allowed + silenced,
                 math.max(allowed + silenced, prior),
                 primary,
+                Curves.easeOut.transform((progress / 0.75).clamp(0, 1)),
               ),
               const SizedBox(height: 14),
               _comparisonRow(
@@ -342,44 +363,52 @@ class _InsightsScreenState extends State<InsightsScreen>
                 prior,
                 math.max(allowed + silenced, prior),
                 secondary,
+                Curves.easeOut.transform((progress / 0.75).clamp(0, 1)),
               ),
               const SizedBox(height: 16),
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 8,
-                ),
-                decoration: BoxDecoration(
-                  color: Theme.of(context).colorScheme.surfaceContainerHighest,
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    ExcludeSemantics(
-                      child: Icon(
-                        difference == 0
-                            ? Icons.remove_rounded
-                            : difference > 0
-                            ? Icons.north_east_rounded
-                            : Icons.south_east_rounded,
-                        size: 18,
-                        color: primary,
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Flexible(
-                      child: Text(
-                        difference == 0
-                            ? 'Same as last week'
-                            : '${difference.abs()} ${difference > 0 ? 'more' : 'fewer'} recorded notifications than last week',
-                        style: GoogleFonts.plusJakartaSans(
-                          fontWeight: FontWeight.w600,
-                          color: Theme.of(context).colorScheme.onSurface,
+              Opacity(
+                key: const ValueKey('insights-week-difference'),
+                opacity: ((progress - 0.75) / 0.25).clamp(0, 1),
+                alwaysIncludeSemantics: true,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 8,
+                  ),
+                  decoration: BoxDecoration(
+                    color: Theme.of(context)
+                        .colorScheme
+                        .surfaceContainerHighest,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      ExcludeSemantics(
+                        child: Icon(
+                          difference == 0
+                              ? Icons.remove_rounded
+                              : difference > 0
+                              ? Icons.north_east_rounded
+                              : Icons.south_east_rounded,
+                          size: 18,
+                          color: primary,
                         ),
                       ),
-                    ),
-                  ],
+                      const SizedBox(width: 8),
+                      Flexible(
+                        child: Text(
+                          difference == 0
+                              ? 'Same as last week'
+                              : '${difference.abs()} ${difference > 0 ? 'more' : 'fewer'} recorded notifications than last week',
+                          style: GoogleFonts.plusJakartaSans(
+                            fontWeight: FontWeight.w600,
+                            color: Theme.of(context).colorScheme.onSurface,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ] else
@@ -388,6 +417,13 @@ class _InsightsScreenState extends State<InsightsScreen>
               ),
           ], icon: Icons.history_rounded),
         ),
+        _card(context, 'Quiet hours', [
+          Text(
+            silenced == 0
+                ? 'No silenced notifications recorded in this period.'
+                : 'Most silenced around ${MaterialLocalizations.of(context).formatTimeOfDay(TimeOfDay(hour: busiestHour, minute: 0))} (${hours[busiestHour]} recorded).',
+          ),
+        ], icon: Icons.bedtime_rounded),
       ],
     );
   }
@@ -398,6 +434,7 @@ class _InsightsScreenState extends State<InsightsScreen>
     int count,
     int maximum,
     Color color,
+    double progress,
   ) {
     final colors = Theme.of(context).colorScheme;
     return Column(
@@ -419,7 +456,7 @@ class _InsightsScreenState extends State<InsightsScreen>
         const SizedBox(height: 6),
         ExcludeSemantics(
           child: LinearProgressIndicator(
-            value: maximum == 0 ? 0 : count / maximum,
+            value: maximum == 0 ? 0 : count / maximum * progress,
             minHeight: 8,
             borderRadius: BorderRadius.circular(4),
             backgroundColor: colors.surfaceContainerHighest,
@@ -459,8 +496,8 @@ class _InsightsScreenState extends State<InsightsScreen>
           FittedBox(
             fit: BoxFit.scaleDown,
             alignment: Alignment.centerLeft,
-            child: Text(
-              '$count',
+            child: AnimatedMetricCount(
+              count: count,
               style: GoogleFonts.newsreader(
                 fontSize: 26,
                 height: 34 / 26,
@@ -530,4 +567,139 @@ class _InsightsScreenState extends State<InsightsScreen>
       ),
     ),
   );
+}
+
+double _staggeredProgress(double progress, int index, int count) {
+  final delay = count <= 1 ? 0.0 : 0.4 * index / (count - 1);
+  return Curves.easeOut.transform(((progress - delay) / 0.6).clamp(0, 1));
+}
+
+class _InsightsSummaryKeepAlive extends StatefulWidget {
+  const _InsightsSummaryKeepAlive({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  State<_InsightsSummaryKeepAlive> createState() =>
+      _InsightsSummaryKeepAliveState();
+}
+
+class _InsightsSummaryKeepAliveState extends State<_InsightsSummaryKeepAlive>
+    with AutomaticKeepAliveClientMixin {
+  @override
+  bool get wantKeepAlive => true;
+
+  @override
+  Widget build(BuildContext context) {
+    super.build(context);
+    return widget.child;
+  }
+}
+
+class _InsightsSectionEntrance extends StatefulWidget {
+  const _InsightsSectionEntrance({
+    super.key,
+    required this.enabled,
+    required this.builder,
+  });
+
+  final bool enabled;
+  final Widget Function(BuildContext context, double progress) builder;
+
+  @override
+  State<_InsightsSectionEntrance> createState() =>
+      _InsightsSectionEntranceState();
+}
+
+class _InsightsSectionEntranceState extends State<_InsightsSectionEntrance>
+    with SingleTickerProviderStateMixin, AutomaticKeepAliveClientMixin {
+  late final AnimationController _animation = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 600),
+  );
+  ScrollPosition? _position;
+  bool _started = false;
+  bool _reducedMotion = false;
+
+  @override
+  bool get wantKeepAlive => true;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final position = Scrollable.maybeOf(context)?.position;
+    if (_position != position) {
+      _position?.removeListener(_scheduleVisibilityCheck);
+      _position = position;
+      _position?.addListener(_scheduleVisibilityCheck);
+    }
+    _reducedMotion = MediaQuery.disableAnimationsOf(context);
+    if (_reducedMotion) {
+      _animation.value = 1;
+      _started = true;
+    } else {
+      _scheduleVisibilityCheck();
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant _InsightsSectionEntrance oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!oldWidget.enabled && widget.enabled) {
+      _started = false;
+      _scheduleVisibilityCheck();
+    } else if (oldWidget.enabled && !widget.enabled) {
+      _animation.value = 1;
+    }
+  }
+
+  void _scheduleVisibilityCheck() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _checkVisibility();
+    });
+  }
+
+  void _checkVisibility() {
+    final position = _position;
+    final box = context.findRenderObject();
+    if (!widget.enabled ||
+        _reducedMotion ||
+        position == null ||
+        !position.hasViewportDimension ||
+        box is! RenderBox ||
+        !box.hasSize ||
+        !box.attached) {
+      return;
+    }
+    final viewport = RenderAbstractViewport.of(box);
+    final top = viewport.getOffsetToReveal(box, 0).offset;
+    final visible =
+        top < position.pixels + position.viewportDimension &&
+        top + box.size.height > position.pixels;
+    if (visible && !_started) {
+      _started = true;
+      _animation.forward(from: 0);
+    } else if (!visible && _animation.isAnimating) {
+      _animation.value = 1;
+    }
+  }
+
+  @override
+  void dispose() {
+    _position?.removeListener(_scheduleVisibilityCheck);
+    _animation.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    super.build(context);
+    return AnimatedBuilder(
+      animation: _animation,
+      builder: (context, _) => widget.builder(
+        context,
+        !widget.enabled || _reducedMotion ? 1 : _animation.value,
+      ),
+    );
+  }
 }
