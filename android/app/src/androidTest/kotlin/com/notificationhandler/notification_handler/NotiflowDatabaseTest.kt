@@ -40,6 +40,41 @@ class NotiflowDatabaseTest {
         )
 
     @Test
+    fun cloneWindowsEventsAndHeldNotificationsKeepTheirProfileIdentity() {
+        val now = System.currentTimeMillis()
+        val original = database.upsertWindow("com.example.chat", "Chat", "Original", now - 1000, now + 60000)
+        val clone = database.upsertWindow("com.example.chat", "Chat (Dual)", "Clone", now - 1000, now + 60000, 999)
+        assertNotEquals(original, clone)
+        assertTrue(database.recordEvent(event("original", now), original, 2000))
+        assertTrue(database.recordEvent(event("clone", now).copy(userId = 999), clone, 2000))
+        database.holdNotification("clone", "com.example.chat", clone, now + 60000, 999)
+
+        assertEquals(999, database.getHeld("clone")!!.userId)
+        assertEquals(setOf(0, 999), database.getOpenWindows(now).map { it.userId }.toSet())
+        val events = JSONArray(database.getEventsJson(0))
+        assertEquals(setOf(0, 999), (0 until events.length()).map { events.getJSONObject(it).getInt("userId") }.toSet())
+        val digest = JSONArray(database.getDigestJson(now))
+        assertEquals(setOf(0, 999), (0 until digest.length()).map { digest.getJSONObject(it).getInt("userId") }.toSet())
+        val activity = org.json.JSONObject(database.getBackupSnapshot(setOf("silenced", "digest"), false, now + 120000))
+            .getJSONObject("activity")
+        for (field in listOf("events", "windows")) {
+            val entries = activity.getJSONArray(field)
+            assertEquals(setOf(0, 999), (0 until entries.length()).map { entries.getJSONObject(it).getInt("userId") }.toSet())
+        }
+
+        database.close()
+        database = NotiflowDatabase(context, name)
+        assertEquals(999, database.getHeld("clone")!!.userId)
+        assertEquals(2, JSONArray(database.getDigestJson(now)).length())
+        database.resetAllData()
+        database.close()
+        database = NotiflowDatabase(context, name)
+        assertTrue(database.getAllHeld().isEmpty())
+        assertEquals(0, JSONArray(database.getEventsJson(0)).length())
+        assertEquals(0, JSONArray(database.getDigestJson(now)).length())
+    }
+
+    @Test
     fun sensitiveNewEventsAreHiddenWithoutChangingExistingOrImportedContent() {
         database.recordEvent(event("old", 1000, "Before"), null, 2000)
         val old = database.writableDatabase
@@ -226,6 +261,7 @@ class NotiflowDatabaseTest {
         val events = JSONArray(database.getEventsJson(0))
         assertEquals(1, events.length())
         assertEquals("Before upgrade", events.getJSONObject(0).getString("title"))
+        assertEquals(0, events.getJSONObject(0).getInt("userId"))
         assertFalse(events.getJSONObject(0).getBoolean("isHistoryOnly"))
         assertTrue(JSONArray(database.getDigestJson(100000)).getJSONObject(0).getBoolean("reviewed"))
         fun backupId(table: String): String =

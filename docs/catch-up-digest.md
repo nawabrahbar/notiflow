@@ -19,6 +19,10 @@ When Notiflow silences an app during a rule window, the user has to open the Act
 **Decided & Current Implementation**
 
 - **Rule-end snooze-and-release is unchanged:** A digest record in SQLite (`rule_windows`) is tied to a **rule window**, not a global focus session. Activity → Digest and Dashboard include active and ended windows. Android still releases snoozed originals automatically at `end_ms + 60_000L`.
+- **Profile-specific windows:** Original and cloned apps use separate windows
+  and held-notification rule reconciliation even when they share a package
+  name. Records created before profile IDs were stored default to the primary
+  profile. Activity backups retain the profile ID when present.
 - **Twice-daily Notiflow summary (supersedes per-rule-end notification):** Notiflow's own Catch-up Digest notification no longer fires on every rule end. Instead, **Daily Catch-up Summary** fires twice a day at customizable **Morning** (default `7:00 AM` / `420` minutes) and **Evening** (default `7:00 PM` / `1140` minutes) times (`>= 60` minutes apart in circular 24-hour distance, formatted in 12h or 24h per **24-Hour Time Format**).
 - **Elapsed-period scoping:** Each scheduled summary checks unnotified ended windows with unread non-summary events whose release time fell in `(windowStartMs, windowEndMs]`. Its count includes only unread events.
 - **Numeric release boundaries:** Release-time queries cast timestamp parameters to integers because SQLite arithmetic expressions do not inherit column affinity and Android `rawQuery` binds string arguments. A window is open before its release millisecond and due exactly at release; summary ranges exclude their start and include their end. Verify these boundaries with Android instrumentation, not compilation alone.

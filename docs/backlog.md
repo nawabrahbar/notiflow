@@ -586,7 +586,9 @@ TalkBack and manual device interaction were not exercised in this pass.
   Saved Rules, 24/7 coverage info note on `AppDetailsScreen`, immediate cancel
   without endless Digest windows for permanent blocks, and `held_notifications`
   caps (`MAX_HELD_TOTAL = 200`, `MAX_HELD_PER_PACKAGE = 50`). Automated tests
-  added; local test execution and device verification pending user run.
+  added. App Details greys out and disables **Add Schedule Rule** while
+  enabled blocking rules cover every minute of every day. Existing rules
+  remain, and the button is enabled when coverage becomes incomplete.
 
 ## Notification interception and Activity actions
 
@@ -654,8 +656,10 @@ TalkBack and manual device interaction were not exercised in this pass.
 - **Implementation:** Added `DualAppDetector.kt` (profile + `sbn.user`
   detection, dismissal persistence, Reset All clearing), `(packageName, userId)`
   app-key routing in `NativeScheduleStore.kt` and `ScheduleRepository`, bridge
-  methods (`getDetectedDualApps`, `dismissDualAppPrompt`), and the startup
+  methods (`getDetectedDualApps`, `dismissDualAppPrompt`), and the
   `showDualAppRulesSheet` prompt (`dual_app_sheet.dart`) in
-  `main_navigation_shell.dart`. Local test execution and dual-app device
-  verification pending user run.
+  `main_navigation_shell.dart`. The prompt is checked at startup, on resume,
+  and when returning to Dashboard. Activity, Digest and held records retain
+  profile IDs; records without one default to the primary profile. Dual-app
+  behavior still requires device verification.
 

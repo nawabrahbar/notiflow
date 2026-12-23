@@ -26,7 +26,7 @@ class NotiflowDatabase private constructor(context: Context, prepared: PreparedD
 
     companion object {
         const val DB_NAME = "notiflow.db"
-        private const val DB_VERSION = 6
+        private const val DB_VERSION = 7
         const val RETENTION_MS = 30L * 24 * 60 * 60 * 1000
         private const val MAX_TEXT_LENGTH = 1000
         /** A group summary posted this close to a real message of the same app repeats it. */
@@ -60,6 +60,7 @@ class NotiflowDatabase private constructor(context: Context, prepared: PreparedD
             CREATE TABLE notification_events (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 package_name TEXT NOT NULL,
+                user_id INTEGER NOT NULL DEFAULT 0,
                 app_name TEXT,
                 title TEXT,
                 message TEXT,
@@ -87,6 +88,7 @@ class NotiflowDatabase private constructor(context: Context, prepared: PreparedD
             CREATE TABLE rule_windows (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 package_name TEXT NOT NULL,
+                user_id INTEGER NOT NULL DEFAULT 0,
                 app_name TEXT,
                 rule_name TEXT,
                 start_ms INTEGER NOT NULL,
@@ -126,6 +128,19 @@ class NotiflowDatabase private constructor(context: Context, prepared: PreparedD
             db.execSQL("ALTER TABLE notification_events ADD COLUMN digest_read INTEGER NOT NULL DEFAULT 0")
             db.execSQL("UPDATE notification_events SET digest_read = 1 WHERE window_id IN (SELECT id FROM rule_windows WHERE reviewed = 1)")
         }
+        if (oldVersion < 7) {
+            createHeldTable(db)
+            for (table in listOf("notification_events", "rule_windows", "held_notifications")) {
+                val exists = db.rawQuery("PRAGMA table_info($table)", null).use { cursor ->
+                    var found = false
+                    while (cursor.moveToNext()) {
+                        if (cursor.getString(1) == "user_id") found = true
+                    }
+                    found
+                }
+                if (!exists) db.execSQL("ALTER TABLE $table ADD COLUMN user_id INTEGER NOT NULL DEFAULT 0")
+            }
+        }
     }
 
     private fun createInsightsTables(db: SQLiteDatabase) {
@@ -148,6 +163,7 @@ class NotiflowDatabase private constructor(context: Context, prepared: PreparedD
             CREATE TABLE IF NOT EXISTS held_notifications (
                 notification_key TEXT PRIMARY KEY,
                 package_name TEXT NOT NULL,
+                user_id INTEGER NOT NULL DEFAULT 0,
                 window_id INTEGER,
                 release_at_ms INTEGER NOT NULL
             )
@@ -175,7 +191,8 @@ class NotiflowDatabase private constructor(context: Context, prepared: PreparedD
         val ruleName: String?,
         val timeWindow: String?,
         val isGroupSummary: Boolean,
-        val isHistoryOnly: Boolean = false
+        val isHistoryOnly: Boolean = false,
+        val userId: Int = 0
     )
 
     /**
@@ -186,18 +203,18 @@ class NotiflowDatabase private constructor(context: Context, prepared: PreparedD
      * notification.
      */
     @Synchronized
-    fun upsertWindow(packageName: String, appName: String, ruleName: String?, startMs: Long, endMs: Long): Long {
+    fun upsertWindow(packageName: String, appName: String, ruleName: String?, startMs: Long, endMs: Long, userId: Int = 0): Long {
         val db = writableDatabase
         val handledEnd = db.rawQuery(
-            "SELECT MAX(end_ms) FROM rule_windows WHERE package_name = ? AND start_ms <= ? AND end_ms >= ? " +
+            "SELECT MAX(end_ms) FROM rule_windows WHERE package_name = ? AND user_id = ? AND start_ms <= ? AND end_ms >= ? " +
                 "AND digest_posted != 0",
-            arrayOf(packageName, endMs.toString(), startMs.toString())
+            arrayOf(packageName, userId.toString(), endMs.toString(), startMs.toString())
         ).use { c -> if (c.moveToFirst() && !c.isNull(0)) c.getLong(0) else null }
         val effectiveStart = if (handledEnd != null) minOf(endMs, maxOf(startMs, handledEnd)) else startMs
         db.rawQuery(
-            "SELECT id, start_ms FROM rule_windows WHERE package_name = ? AND start_ms <= ? AND end_ms >= ? " +
+            "SELECT id, start_ms FROM rule_windows WHERE package_name = ? AND user_id = ? AND start_ms <= ? AND end_ms >= ? " +
                 "AND digest_posted = 0 ORDER BY end_ms DESC LIMIT 1",
-            arrayOf(packageName, endMs.toString(), startMs.toString())
+            arrayOf(packageName, userId.toString(), endMs.toString(), startMs.toString())
         ).use { c ->
             if (c.moveToFirst()) {
                 val id = c.getLong(0)
@@ -214,6 +231,7 @@ class NotiflowDatabase private constructor(context: Context, prepared: PreparedD
         }
         val values = ContentValues().apply {
             put("package_name", packageName)
+            put("user_id", userId)
             put("app_name", appName)
             put("rule_name", ruleName)
             put("start_ms", effectiveStart)
@@ -261,6 +279,7 @@ class NotiflowDatabase private constructor(context: Context, prepared: PreparedD
         } else null
         val values = ContentValues().apply {
             put("package_name", input.packageName)
+            put("user_id", input.userId)
             put("app_name", input.appName)
             put("title", if (sensitive) SensitiveContent.HIDDEN else input.title.take(MAX_TEXT_LENGTH))
             put("message", if (sensitive) SensitiveContent.HIDDEN else input.message.take(MAX_TEXT_LENGTH))
@@ -278,7 +297,7 @@ class NotiflowDatabase private constructor(context: Context, prepared: PreparedD
             put("history_only", if (input.isHistoryOnly) 1 else 0)
         }
 
-        if (input.isGroupSummary && hasMessageSibling(db, input.packageName, input.postTimeMs)) return RecordOutcome(false)
+        if (input.isGroupSummary && hasMessageSibling(db, input.packageName, input.userId, input.postTimeMs)) return RecordOutcome(false)
 
         if (windowId != null && (input.notificationKey.isNotBlank() || input.conversationKey.isNotBlank())) {
             val existingId = findWindowDuplicate(db, windowId, input)
@@ -318,6 +337,7 @@ class NotiflowDatabase private constructor(context: Context, prepared: PreparedD
             val windowClause = if (windowId == null) "window_id IS NULL" else "window_id = ?"
             val args = mutableListOf(
                 input.packageName,
+                input.userId.toString(),
                 if (input.isBlocked) "silenced" else "allowed",
                 input.notificationKey,
                 (input.postTimeMs - dedupWindowMs).toString(),
@@ -325,7 +345,7 @@ class NotiflowDatabase private constructor(context: Context, prepared: PreparedD
             )
             if (windowId != null) args.add(windowId.toString())
             db.rawQuery(
-                "SELECT id FROM notification_events WHERE package_name = ? AND action = ? " +
+                "SELECT id FROM notification_events WHERE package_name = ? AND user_id = ? AND action = ? " +
                     "AND notification_key = ? AND post_time_ms BETWEEN ? AND ? AND $windowClause " +
                     "ORDER BY post_time_ms DESC, id DESC LIMIT 256",
                 args.toTypedArray()
@@ -338,9 +358,9 @@ class NotiflowDatabase private constructor(context: Context, prepared: PreparedD
 
         // Drop rapid repeats of the exact same notification (or its group summary).
         db.rawQuery(
-            "SELECT title, message, post_time_ms, notification_key, window_id FROM notification_events WHERE package_name = ? AND action = ? " +
+            "SELECT title, message, post_time_ms, notification_key, window_id FROM notification_events WHERE package_name = ? AND user_id = ? AND action = ? " +
                 "ORDER BY post_time_ms DESC, id DESC LIMIT 1",
-            arrayOf(input.packageName, if (input.isBlocked) "silenced" else "allowed")
+            arrayOf(input.packageName, input.userId.toString(), if (input.isBlocked) "silenced" else "allowed")
         ).use { c ->
             if (c.moveToFirst()) {
                 val withinWindow = kotlin.math.abs(input.postTimeMs - c.getLong(2)) <= dedupWindowMs
@@ -507,7 +527,7 @@ class NotiflowDatabase private constructor(context: Context, prepared: PreparedD
                         "e.category, e.post_time_ms, e.action, e.reason, e.rule_name, e.time_window, " +
                         "e.conversation_key, e.history_only, e.is_group_summary, e.delivery, " +
                         "w.backup_id, w.app_name, w.rule_name, w.start_ms, w.end_ms, " +
-                        "CASE WHEN EXISTS (SELECT 1 FROM notification_events unread WHERE unread.window_id = w.id AND unread.is_group_summary = 0 AND unread.digest_read = 0) THEN 0 ELSE 1 END, e.digest_read " +
+                        "CASE WHEN EXISTS (SELECT 1 FROM notification_events unread WHERE unread.window_id = w.id AND unread.is_group_summary = 0 AND unread.digest_read = 0) THEN 0 ELSE 1 END, e.digest_read, e.user_id, w.user_id " +
                         "FROM notification_events e LEFT JOIN rule_windows w ON e.window_id = w.id " +
                         "WHERE e.post_time_ms >= ? AND e.post_time_ms <= ? ORDER BY e.post_time_ms, e.id",
                     arrayOf(cutoff.toString(), nowMs.toString())
@@ -535,6 +555,7 @@ class NotiflowDatabase private constructor(context: Context, prepared: PreparedD
                         val event = JSONObject().apply {
                             put("id", cursor.getString(0))
                             put("packageName", cursor.getString(1))
+                            put("userId", cursor.getInt(23))
                             put("appName", cursor.getString(2) ?: "")
                             put("title", cursor.getString(3) ?: "")
                             put("message", cursor.getString(4) ?: "")
@@ -558,6 +579,7 @@ class NotiflowDatabase private constructor(context: Context, prepared: PreparedD
                                 windows.put(JSONObject().apply {
                                     put("id", id)
                                     put("packageName", cursor.getString(1))
+                                    put("userId", cursor.getInt(24))
                                     put("appName", cursor.getString(17) ?: "")
                                     put("ruleName", cursor.getString(18) ?: "")
                                     put("startMs", cursor.getLong(19))
@@ -707,6 +729,7 @@ class NotiflowDatabase private constructor(context: Context, prepared: PreparedD
                         if (localId == null) {
                             val values = ContentValues().apply {
                                 put("package_name", packageName)
+                                put("user_id", item.optInt("userId", 0))
                                 put("app_name", item.optString("appName"))
                                 put("rule_name", item.optString("ruleName").ifBlank { null })
                                 put("start_ms", item.getLong("startMs"))
@@ -747,6 +770,7 @@ class NotiflowDatabase private constructor(context: Context, prepared: PreparedD
                     val values = ContentValues().apply {
                         put("backup_id", backupId)
                         put("package_name", packageName)
+                        put("user_id", item.optInt("userId", 0))
                         put("app_name", item.optString("appName"))
                         put("title", item.optString("title").take(MAX_TEXT_LENGTH))
                         put("message", item.optString("message").take(MAX_TEXT_LENGTH))
@@ -821,11 +845,11 @@ class NotiflowDatabase private constructor(context: Context, prepared: PreparedD
         }
     }
 
-    private fun hasMessageSibling(db: SQLiteDatabase, packageName: String, postTimeMs: Long): Boolean =
+    private fun hasMessageSibling(db: SQLiteDatabase, packageName: String, userId: Int, postTimeMs: Long): Boolean =
         db.rawQuery(
-            "SELECT 1 FROM notification_events WHERE package_name = ? AND is_group_summary = 0 " +
+            "SELECT 1 FROM notification_events WHERE package_name = ? AND user_id = ? AND is_group_summary = 0 " +
                 "AND post_time_ms BETWEEN ? AND ? LIMIT 1",
-            arrayOf(packageName, (postTimeMs - SUMMARY_SIBLING_MS).toString(), (postTimeMs + SUMMARY_SIBLING_MS).toString())
+            arrayOf(packageName, userId.toString(), (postTimeMs - SUMMARY_SIBLING_MS).toString(), (postTimeMs + SUMMARY_SIBLING_MS).toString())
         ).use { it.moveToFirst() }
 
     private fun findWindowDuplicate(db: SQLiteDatabase, windowId: Long, input: EventInput): Long? {
@@ -874,27 +898,29 @@ class NotiflowDatabase private constructor(context: Context, prepared: PreparedD
                 var packageName: String? = null
                 var postTimeMs = 0L
                 var notificationKey: String? = null
+                var userId = 0
                 db.rawQuery(
-                    "SELECT package_name, post_time_ms, notification_key FROM notification_events WHERE id = ?",
+                    "SELECT package_name, post_time_ms, notification_key, user_id FROM notification_events WHERE id = ?",
                     arrayOf(id.toString())
                 ).use { c ->
                     if (c.moveToFirst()) {
                         packageName = c.getString(0)
                         postTimeMs = c.getLong(1)
                         notificationKey = c.getString(2)
+                        userId = c.getInt(3)
                     }
                 }
                 val pkg = packageName ?: continue
                 notificationKey?.takeIf { it.isNotBlank() }?.let(removedKeys::add)
                 db.delete("notification_events", "id = ?", arrayOf(id.toString()))
                 db.execSQL(
-                    "DELETE FROM notification_events WHERE is_group_summary = 1 AND package_name = ? " +
+                    "DELETE FROM notification_events WHERE is_group_summary = 1 AND package_name = ? AND user_id = ? " +
                         "AND post_time_ms BETWEEN ? AND ? AND NOT EXISTS (SELECT 1 FROM notification_events s " +
-                        "WHERE s.package_name = notification_events.package_name AND s.is_group_summary = 0 " +
+                        "WHERE s.package_name = notification_events.package_name AND s.user_id = notification_events.user_id AND s.is_group_summary = 0 " +
                         "AND s.post_time_ms BETWEEN notification_events.post_time_ms - ? " +
                         "AND notification_events.post_time_ms + ?)",
                     arrayOf<Any>(
-                        pkg, postTimeMs - SUMMARY_SIBLING_MS, postTimeMs + SUMMARY_SIBLING_MS,
+                        pkg, userId, postTimeMs - SUMMARY_SIBLING_MS, postTimeMs + SUMMARY_SIBLING_MS,
                         SUMMARY_SIBLING_MS, SUMMARY_SIBLING_MS
                     )
                 )
@@ -1080,9 +1106,9 @@ class NotiflowDatabase private constructor(context: Context, prepared: PreparedD
         val result = JSONArray()
         readableDatabase.rawQuery(
             "SELECT id, package_name, app_name, title, message, sub_text, category, post_time_ms, action, " +
-                "reason, rule_name, time_window, window_id, delivery, conversation_key, history_only, notification_key FROM notification_events e " +
+                "reason, rule_name, time_window, window_id, delivery, conversation_key, history_only, notification_key, user_id FROM notification_events e " +
                 "WHERE post_time_ms >= ? AND NOT (is_group_summary = 1 AND EXISTS (" +
-                "SELECT 1 FROM notification_events s WHERE s.package_name = e.package_name AND s.is_group_summary = 0 " +
+                "SELECT 1 FROM notification_events s WHERE s.package_name = e.package_name AND s.user_id = e.user_id AND s.is_group_summary = 0 " +
                 "AND s.post_time_ms BETWEEN e.post_time_ms - ? AND e.post_time_ms + ?)) " +
                 "ORDER BY post_time_ms DESC, id DESC",
             arrayOf(sinceMs.toString(), SUMMARY_SIBLING_MS.toString(), SUMMARY_SIBLING_MS.toString())
@@ -1095,6 +1121,8 @@ class NotiflowDatabase private constructor(context: Context, prepared: PreparedD
     private fun eventJson(c: android.database.Cursor): JSONObject = JSONObject().apply {
         put("id", c.getLong(0).toString())
         put("packageName", c.getString(1))
+        val userIdIdx = c.getColumnIndex("user_id")
+        put("userId", if (userIdIdx >= 0) c.getInt(userIdIdx) else 0)
         c.getString(2)?.takeIf { it.isNotBlank() }?.let { put("appName", it) }
         put("title", c.getString(3) ?: "")
         put("message", c.getString(4) ?: "")
@@ -1124,7 +1152,7 @@ class NotiflowDatabase private constructor(context: Context, prepared: PreparedD
         val windows = JSONArray()
         val db = readableDatabase
         db.rawQuery(
-            "SELECT w.id, w.package_name, w.app_name, w.rule_name, w.start_ms, w.end_ms " +
+            "SELECT w.id, w.package_name, w.app_name, w.rule_name, w.start_ms, w.end_ms, w.user_id " +
                 "FROM rule_windows w WHERE EXISTS (SELECT 1 FROM notification_events e " +
                 "WHERE e.window_id = w.id AND e.is_group_summary = 0) ORDER BY w.end_ms DESC, w.id DESC",
             null
@@ -1136,7 +1164,7 @@ class NotiflowDatabase private constructor(context: Context, prepared: PreparedD
                 var unreadCount = 0
                 db.rawQuery(
                     "SELECT id, package_name, app_name, title, message, sub_text, category, post_time_ms, action, " +
-                        "reason, rule_name, time_window, window_id, conversation_key, delivery, history_only, digest_revision, digest_read, notification_key FROM notification_events " +
+                        "reason, rule_name, time_window, window_id, conversation_key, delivery, history_only, digest_revision, digest_read, notification_key, user_id FROM notification_events " +
                         "WHERE window_id = ? AND is_group_summary = 0 ORDER BY post_time_ms DESC, id DESC",
                     arrayOf(windowId.toString())
                 ).use { ec ->
@@ -1152,6 +1180,7 @@ class NotiflowDatabase private constructor(context: Context, prepared: PreparedD
                 windows.put(JSONObject().apply {
                     put("id", windowId)
                     put("packageName", c.getString(1))
+                    put("userId", c.getInt(6))
                     put("appName", c.getString(2) ?: "")
                     c.getString(3)?.takeIf { it.isNotBlank() }?.let { put("ruleName", it) }
                     put("startMs", c.getLong(4))
@@ -1216,10 +1245,11 @@ class NotiflowDatabase private constructor(context: Context, prepared: PreparedD
         val key: String,
         val packageName: String,
         val windowId: Long?,
-        val releaseAtMs: Long
+        val releaseAtMs: Long,
+        val userId: Int = 0
     )
 
-    data class OpenWindow(val id: Long, val packageName: String, val startMs: Long, val endMs: Long)
+    data class OpenWindow(val id: Long, val packageName: String, val startMs: Long, val endMs: Long, val userId: Int = 0)
 
     data class DueWindow(val id: Long, val packageName: String, val appName: String, val endMs: Long, val count: Int, val events: List<DigestEventVersion>)
 
@@ -1237,7 +1267,7 @@ class NotiflowDatabase private constructor(context: Context, prepared: PreparedD
      * can cancel them instead of letting snoozed notifications pile up unbounded.
      */
     @Synchronized
-    fun holdNotification(key: String, packageName: String, windowId: Long?, releaseAtMs: Long): List<String> {
+    fun holdNotification(key: String, packageName: String, windowId: Long?, releaseAtMs: Long, userId: Int = 0): List<String> {
         val db = writableDatabase
         val evictedKeys = mutableListOf<String>()
         db.beginTransaction()
@@ -1245,6 +1275,7 @@ class NotiflowDatabase private constructor(context: Context, prepared: PreparedD
             db.insertWithOnConflict("held_notifications", null, ContentValues().apply {
                 put("notification_key", key)
                 put("package_name", packageName)
+                put("user_id", userId)
                 if (windowId != null) put("window_id", windowId) else putNull("window_id")
                 put("release_at_ms", releaseAtMs)
             }, SQLiteDatabase.CONFLICT_REPLACE)
@@ -1325,7 +1356,7 @@ class NotiflowDatabase private constructor(context: Context, prepared: PreparedD
     @Synchronized
     fun getHeld(key: String): HeldNotification? =
         readableDatabase.rawQuery(
-            "SELECT notification_key, package_name, window_id, release_at_ms FROM held_notifications WHERE notification_key = ?",
+            "SELECT notification_key, package_name, window_id, release_at_ms, user_id FROM held_notifications WHERE notification_key = ?",
             arrayOf(key)
         ).use { c -> if (c.moveToFirst()) heldFrom(c) else null }
 
@@ -1333,7 +1364,7 @@ class NotiflowDatabase private constructor(context: Context, prepared: PreparedD
     fun getAllHeld(): List<HeldNotification> {
         val result = mutableListOf<HeldNotification>()
         readableDatabase.rawQuery(
-            "SELECT notification_key, package_name, window_id, release_at_ms FROM held_notifications ORDER BY release_at_ms",
+            "SELECT notification_key, package_name, window_id, release_at_ms, user_id FROM held_notifications ORDER BY release_at_ms",
             null
         ).use { c -> while (c.moveToNext()) result.add(heldFrom(c)) }
         return result
@@ -1343,7 +1374,8 @@ class NotiflowDatabase private constructor(context: Context, prepared: PreparedD
         key = c.getString(0),
         packageName = c.getString(1),
         windowId = if (c.isNull(2)) null else c.getLong(2),
-        releaseAtMs = c.getLong(3)
+        releaseAtMs = c.getLong(3),
+        userId = c.getInt(4)
     )
 
     @Synchronized
@@ -1377,10 +1409,10 @@ class NotiflowDatabase private constructor(context: Context, prepared: PreparedD
     fun getOpenWindows(nowMs: Long): List<OpenWindow> {
         val result = mutableListOf<OpenWindow>()
         readableDatabase.rawQuery(
-            "SELECT id, package_name, start_ms, end_ms FROM rule_windows WHERE end_ms + 60000 > CAST(? AS INTEGER) AND digest_posted = 0",
+            "SELECT id, package_name, start_ms, end_ms, user_id FROM rule_windows WHERE end_ms + 60000 > CAST(? AS INTEGER) AND digest_posted = 0",
             arrayOf(nowMs.toString())
         ).use { c ->
-            while (c.moveToNext()) result.add(OpenWindow(c.getLong(0), c.getString(1), c.getLong(2), c.getLong(3)))
+            while (c.moveToNext()) result.add(OpenWindow(c.getLong(0), c.getString(1), c.getLong(2), c.getLong(3), c.getInt(4)))
         }
         return result
     }

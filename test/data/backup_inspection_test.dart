@@ -54,6 +54,38 @@ void main() {
     expect(inspected.payload['settings'], {'phoneSoundEnabled': 'obsolete'});
   });
 
+  test('validates profile identity between Activity events and Digest windows', () async {
+    final payload = backup()
+      ..['activity'] = {
+        'events': [
+          {
+            'id': 'event',
+            'packageName': 'com.example',
+            'userId': 999,
+            'timestampMs': 1000,
+            'action': 'silenced',
+            'historyOnly': false,
+            'windowId': 'window',
+          },
+        ],
+        'windows': [
+          {
+            'id': 'window',
+            'packageName': 'com.example',
+            'userId': 999,
+            'startMs': 0,
+            'endMs': 2000,
+          },
+        ],
+        'ranges': [],
+      };
+    await inspectBackup(jsonEncode(payload));
+    final activity = payload['activity'] as Map<String, dynamic>;
+    final window = (activity['windows'] as List).single as Map<String, dynamic>;
+    window['userId'] = 0;
+    await expectLater(inspectBackup(jsonEncode(payload)), throwsFormatException);
+  });
+
   test(
     'rejects unknown versions, modes, identities and orphaned rules',
     () async {

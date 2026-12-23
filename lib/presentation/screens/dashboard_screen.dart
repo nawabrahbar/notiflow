@@ -761,7 +761,7 @@ class DashboardScreenState extends State<DashboardScreen>
       children: [
         for (final app in sorted)
           _buildAppCard(
-            key: ValueKey('history-app-${app.packageName}'),
+            key: ValueKey('history-app-${app.appKey}'),
             app: app,
             isDark: isDark,
             container: surface,
@@ -1807,7 +1807,7 @@ class DashboardScreenState extends State<DashboardScreen>
     }
 
     return _buildAppCard(
-      key: ValueKey('rules-app-${app.packageName}'),
+      key: ValueKey('rules-app-${app.appKey}'),
       app: app,
       isDark: isDark,
       container: container,

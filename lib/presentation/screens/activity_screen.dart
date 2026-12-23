@@ -241,17 +241,18 @@ class ActivityScreenState extends State<ActivityScreen>
   }
 
   void _rebuildDisplay() {
-    final Map<String, ManagedApp> appsByPkg = {
-      for (final a in widget.repository.allManagedApps) a.packageName: a,
+    final Map<String, ManagedApp> appsByKey = {
+      for (final a in widget.repository.allManagedApps) a.appKey: a,
     };
 
     Map<String, dynamic> toDisplay(Map<String, dynamic> raw) {
       final pkg = raw['packageName'] as String? ?? 'Unknown App';
-      final managedApp = appsByPkg[pkg];
+      final userId = (raw['userId'] as num?)?.toInt() ?? 0;
+      final managedApp = appsByKey[userId == 0 ? pkg : '$pkg#$userId'];
       final installedApp = _appsCache.appFor(pkg);
       final rawAppName = (raw['appName'] as String?)?.trim() ?? '';
       final displayName =
-          [managedApp?.displayName, installedApp?.displayName, rawAppName]
+          [managedApp?.displayName, rawAppName, if (userId == 0) installedApp?.displayName]
               .map((name) => name?.trim() ?? '')
               .firstWhere(
                 (name) => name.isNotEmpty && name != pkg,
@@ -274,6 +275,7 @@ class ActivityScreenState extends State<ActivityScreen>
       return <String, dynamic>{
         'id': raw['id']?.toString() ?? '',
         'packageName': pkg,
+        'userId': userId,
         'icon': appIconFallback(displayName, context: AppIconContext.activity),
         'iconBytes': iconBytes,
         'appName': displayName,

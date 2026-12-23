@@ -162,77 +162,96 @@ class NotificationHandlerListenerService : NotificationListenerService(), HeldNo
         val evaluationTimeMs = System.currentTimeMillis()
         val postTime = if (sbn.postTime > 0) sbn.postTime else evaluationTimeMs
 
-        // Phase 1 (synchronous fast-path): decide from memory and hide before heads-up pop-up renders.
-        val fast = scheduleStore.evaluateFast(
-            packageName = packageName,
-            evaluationTimeMs = evaluationTimeMs,
-            category = category,
-            notificationKey = key,
-            canSnooze = canSnooze,
-            userId = userId
-        )
+        // Keep the hide and its pending hold visible to Reset All as one operation.
+        synchronized(NativeScheduleStore.resetLock) {
+            val fast = scheduleStore.evaluateFast(
+                packageName = packageName,
+                evaluationTimeMs = evaluationTimeMs,
+                category = category,
+                notificationKey = key,
+                canSnooze = canSnooze,
+                userId = userId
+            )
 
-        if (fast.decision.shouldBlock || fast.decision.isManagedOrOverridden) {
-            PendingIntentCache.put(key, packageName, notification?.contentIntent)
-        }
+            if (fast.decision.shouldBlock || fast.decision.isManagedOrOverridden) {
+                PendingIntentCache.put(key, packageName, notification?.contentIntent)
+            }
 
-        var hiddenAction = NativeScheduleStore.FastHideOutcome.NONE
-        if (fast.decision.shouldBlock) {
-            val snoozeMs = fast.snoozeDurationMs
-            if (snoozeMs != null) {
-                if (snooze(key, snoozeMs)) {
-                    hiddenAction = NativeScheduleStore.FastHideOutcome.SNOOZED
+            var hiddenAction = NativeScheduleStore.FastHideOutcome.NONE
+            if (fast.decision.shouldBlock) {
+                val snoozeMs = fast.snoozeDurationMs
+                if (snoozeMs != null) {
+                    if (snooze(key, snoozeMs)) {
+                        hiddenAction = NativeScheduleStore.FastHideOutcome.SNOOZED
+                        NativeScheduleStore.pendingHeldKeys[key] = fast.resetGeneration
+                    } else {
+                        cancelNotification(key)
+                        hiddenAction = NativeScheduleStore.FastHideOutcome.CANCELLED
+                    }
                 } else {
                     cancelNotification(key)
                     hiddenAction = NativeScheduleStore.FastHideOutcome.CANCELLED
                 }
-            } else {
-                cancelNotification(key)
-                hiddenAction = NativeScheduleStore.FastHideOutcome.CANCELLED
             }
-        }
 
-        if (userId == 0 &&
-            !fast.decision.shouldBlock &&
-            !fast.decision.isManagedOrOverridden &&
-            !fast.isKnownHeld &&
-            NativeScheduleStore.isHeldKeysLoaded
-        ) {
-            return
-        }
-
-        val shortcutId = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            notification?.shortcutId ?: ""
-        } else ""
-        val tickerText = notification?.tickerText?.toString()?.trim() ?: ""
-
-        // Phase 2 (asynchronous): extract full text, resolve app label, write SQLite, and schedule digest.
-        enqueueWorker {
-            val (title, message, subText) = extractNotificationText(extras, tickerText)
-            val appName = resolveAppName(packageName)
-            if (userId != 0) {
-                val displayName = if (appName == packageName) "" else appName
-                DualAppDetector.recordDetectedClone(applicationContext, packageName, userId, displayName)
+            if (userId == 0 &&
+                !fast.decision.shouldBlock &&
+                !fast.decision.isManagedOrOverridden &&
+                !fast.isKnownHeld &&
+                NativeScheduleStore.isHeldKeysLoaded
+            ) {
+                return
             }
-            val isSelfMessage = isOwnMessage(extras, title)
-            scheduleStore.recordFastPathNotification(
-                packageName = packageName,
-                postTimeMs = postTime,
-                appName = appName,
-                title = title,
-                message = message,
-                subText = subText,
-                category = category,
-                isGroupSummary = isGroupSummary,
-                notificationKey = key,
-                conversationKey = shortcutId,
-                evaluationTimeMs = evaluationTimeMs,
-                isSelfMessage = isSelfMessage,
-                fast = fast,
-                hiddenAction = hiddenAction,
-                controller = this,
-                userId = userId
-            )
+
+            val shortcutId = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                notification?.shortcutId ?: ""
+            } else ""
+            val tickerText = notification?.tickerText?.toString()?.trim() ?: ""
+
+            // Phase 2 (asynchronous): extract full text, resolve app label, write SQLite, and schedule digest.
+            enqueueWorker {
+                try {
+                    val (title, message, subText) = extractNotificationText(extras, tickerText)
+                    val appName = resolveAppName(packageName)
+                    synchronized(NativeScheduleStore.resetLock) workerLock@{
+                        if (fast.resetGeneration != NativeScheduleStore.resetGeneration) return@workerLock
+                        if (userId != 0) {
+                            val displayName = if (appName == packageName) "" else appName
+                            DualAppDetector.recordDetectedClone(applicationContext, packageName, userId, displayName)
+                        }
+                        val isSelfMessage = isOwnMessage(extras, title)
+                        scheduleStore.recordFastPathNotification(
+                            packageName = packageName,
+                            postTimeMs = postTime,
+                            appName = appName,
+                            title = title,
+                            message = message,
+                            subText = subText,
+                            category = category,
+                            isGroupSummary = isGroupSummary,
+                            notificationKey = key,
+                            conversationKey = shortcutId,
+                            evaluationTimeMs = evaluationTimeMs,
+                            isSelfMessage = isSelfMessage,
+                            fast = fast,
+                            hiddenAction = hiddenAction,
+                            controller = this,
+                            userId = userId
+                        )
+                        NativeScheduleStore.pendingHeldKeys.remove(key, fast.resetGeneration)
+                    }
+                } catch (error: Exception) {
+                    Log.e(TAG, "Failed to process notification; releasing any pending hold", error)
+                    synchronized(NativeScheduleStore.resetLock) {
+                        if (fast.resetGeneration == NativeScheduleStore.resetGeneration &&
+                            NativeScheduleStore.pendingHeldKeys[key] == fast.resetGeneration &&
+                            snooze(key, DigestPlanner.RELEASE_NOW_MS)
+                        ) {
+                            NativeScheduleStore.pendingHeldKeys.remove(key, fast.resetGeneration)
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -278,6 +297,9 @@ class NotificationHandlerListenerService : NotificationListenerService(), HeldNo
      * died between fast-path `snooze()` and the async DB write), and re-apply rules.
      */
     private fun checkHeldAfterConnect() {
+        val generation = synchronized(NativeScheduleStore.resetLock) {
+            NativeScheduleStore.resetGeneration
+        }
         val present = HashSet<String>()
         val snoozedList = mutableListOf<StatusBarNotification>()
         try {
@@ -295,12 +317,15 @@ class NotificationHandlerListenerService : NotificationListenerService(), HeldNo
             return
         }
         enqueueWorker {
-            scheduleStore.syncHeldKeysFromDb()
-            scheduleStore.dropLostHeld(present)
-            adoptOrphanedSnoozed(snoozedList)
-            scheduleStore.reconcileHeld(this)
-            DigestNotifier.postDueIfScheduled(applicationContext)
-            DigestNotifier.rescheduleAll(applicationContext)
+            synchronized(NativeScheduleStore.resetLock) workerLock@{
+                if (generation != NativeScheduleStore.resetGeneration) return@workerLock
+                scheduleStore.syncHeldKeysFromDb()
+                scheduleStore.dropLostHeld(present)
+                adoptOrphanedSnoozed(snoozedList)
+                scheduleStore.reconcileHeld(this)
+                DigestNotifier.postDueIfScheduled(applicationContext)
+                DigestNotifier.rescheduleAll(applicationContext)
+            }
         }
     }
 

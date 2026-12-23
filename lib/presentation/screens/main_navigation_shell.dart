@@ -63,8 +63,13 @@ class MainNavigationShellState extends State<MainNavigationShell>
   static bool _showingRateDialog = false;
   static bool _showingDualAppSheet = false;
   bool _startupReady = false;
+  bool _startupChecksComplete = false;
   bool _updatesReady = false;
   bool _insightsOpen = false;
+  bool _dualAppCheckInProgress = false;
+  bool _dualAppPromptShownThisForeground = false;
+  late int _dualAppResetGeneration;
+  final Set<String> _presentedDualAppKeys = {};
   final AppUpdateController _updates = AppUpdateController();
   late final AppRatingController _rating;
   final ValueNotifier<int> _overnightSettingsTrigger = ValueNotifier<int>(0);
@@ -79,11 +84,12 @@ class MainNavigationShellState extends State<MainNavigationShell>
   void initState() {
     super.initState();
     _currentIndex = widget.initialIndex;
+    _dualAppResetGeneration = widget.repository.resetGeneration;
     _rating = widget.ratingController ?? AppRatingController();
     AndroidNotificationPlatform.addOpenDigestListener(_onOpenDigest);
     AndroidNotificationPlatform.addOpenInsightsListener(_onOpenInsights);
     WidgetsBinding.instance.addObserver(this);
-    widget.repository.addListener(_checkManagedAppsInstalled);
+    widget.repository.addListener(_onRepositoryChanged);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       // Load the shared app list in the background once the dashboard is visible.
       _warmInstalledApps();
@@ -99,7 +105,7 @@ class MainNavigationShellState extends State<MainNavigationShell>
     AndroidNotificationPlatform.removeOpenDigestListener(_onOpenDigest);
     AndroidNotificationPlatform.removeOpenInsightsListener(_onOpenInsights);
     WidgetsBinding.instance.removeObserver(this);
-    widget.repository.removeListener(_checkManagedAppsInstalled);
+    widget.repository.removeListener(_onRepositoryChanged);
     _overnightSettingsTrigger.dispose();
     _updates.dispose();
     super.dispose();
@@ -107,6 +113,9 @@ class MainNavigationShellState extends State<MainNavigationShell>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.hidden || state == AppLifecycleState.paused) {
+      _dualAppPromptShownThisForeground = false;
+    }
     if (state == AppLifecycleState.resumed) {
       widget.repository.refreshGlobalOverrides().catchError((Object error) {
         debugPrint('Could not refresh Quick Mute on resume: $error');
@@ -121,6 +130,16 @@ class MainNavigationShellState extends State<MainNavigationShell>
   Future<void> _warmInstalledApps() async {
     await InstalledAppsCache.instance.ensureLoaded();
     await _checkManagedAppsInstalled();
+  }
+
+  void _onRepositoryChanged() {
+    final generation = widget.repository.resetGeneration;
+    if (_dualAppResetGeneration != generation) {
+      _dualAppResetGeneration = generation;
+      _presentedDualAppKeys.clear();
+      _dualAppPromptShownThisForeground = false;
+    }
+    _checkManagedAppsInstalled();
   }
 
   Future<void> _checkManagedAppsInstalled({bool force = false}) =>
@@ -146,6 +165,7 @@ class MainNavigationShellState extends State<MainNavigationShell>
     if (!mounted) return;
     await _maybeShowRatePrompt();
     if (!mounted) return;
+    _startupChecksComplete = true;
     await _maybeShowDualAppPrompt();
   }
 
@@ -209,7 +229,22 @@ class MainNavigationShellState extends State<MainNavigationShell>
   }
 
   Future<void> _maybeShowDualAppPrompt() async {
-    if (!_canShowDashboardPrompt()) return;
+    if (!_startupChecksComplete ||
+        _dualAppCheckInProgress ||
+        _dualAppPromptShownThisForeground ||
+        !_canShowDashboardPrompt()) {
+      return;
+    }
+    _dualAppCheckInProgress = true;
+    try {
+      await _checkForDualAppPrompt();
+    } finally {
+      _dualAppCheckInProgress = false;
+    }
+  }
+
+  Future<void> _checkForDualAppPrompt() async {
+    final resetGeneration = _dualAppResetGeneration;
     List<DetectedDualApp> detected;
     try {
       detected = await AndroidNotificationPlatform.getDetectedDualApps();
@@ -217,7 +252,12 @@ class MainNavigationShellState extends State<MainNavigationShell>
       debugPrint('Could not fetch detected dual apps: $error');
       return;
     }
-    if (!mounted || !_canShowDashboardPrompt() || detected.isEmpty) return;
+    if (!mounted ||
+        resetGeneration != _dualAppResetGeneration ||
+        !_canShowDashboardPrompt() ||
+        detected.isEmpty) {
+      return;
+    }
 
     final allActiveApps = [
       ...widget.repository.managedApps,
@@ -232,7 +272,10 @@ class MainNavigationShellState extends State<MainNavigationShell>
     DetectedDualApp? candidate;
     ManagedApp? originalApp;
     for (final dualApp in detected) {
-      if (knownAppKeys.contains(dualApp.appKey)) continue;
+      if (knownAppKeys.contains(dualApp.appKey) ||
+          _presentedDualAppKeys.contains(dualApp.appKey)) {
+        continue;
+      }
       final original = originalsByPackage[dualApp.packageName];
       if (original == null) continue;
       final rules = widget.repository.getRulesForApp(original.id);
@@ -244,28 +287,47 @@ class MainNavigationShellState extends State<MainNavigationShell>
 
     if (candidate == null || originalApp == null) return;
     if (!_canShowDashboardPrompt()) return;
+    final selectedCandidate = candidate;
+    final selectedOriginal = originalApp;
 
     _showingDualAppSheet = true;
+    _dualAppPromptShownThisForeground = true;
+    _presentedDualAppKeys.add(selectedCandidate.appKey);
     try {
-      final originalRules = widget.repository.getRulesForApp(originalApp.id);
+      final originalRules = widget.repository.getRulesForApp(selectedOriginal.id);
       final result = await showDualAppRulesSheet(
         context,
-        dualApp: candidate,
-        originalApp: originalApp,
+        dualApp: selectedCandidate,
+        originalApp: selectedOriginal,
         originalRules: originalRules,
         use24HourFormat: widget.repository.use24HourFormat,
       );
-      if (!mounted) return;
+      if (!mounted || resetGeneration != _dualAppResetGeneration) return;
       if (result == true) {
         try {
+          if (widget.repository.allManagedApps.any(
+            (app) => app.appKey == selectedCandidate.appKey,
+          )) {
+            return;
+          }
+          final currentOriginal = widget.repository.allManagedApps
+              .where((app) => app.id == selectedOriginal.id)
+              .firstOrNull;
+          if (currentOriginal == null ||
+              currentOriginal.isDormantVault ||
+              currentOriginal.appKey != selectedOriginal.appKey ||
+              (!currentOriginal.isHistoryOnly &&
+                  widget.repository.getRulesForApp(currentOriginal.id).isEmpty)) {
+            throw StateError('The original app no longer has rules.');
+          }
           await widget.repository.applyRulesToDualApp(
-            dualApp: candidate,
-            originalApp: originalApp,
+            dualApp: selectedCandidate,
+            originalApp: currentOriginal,
           );
           if (mounted) {
             AppToast.show(
               context,
-              message: 'Applied rules to ${candidate.displayName}.',
+              message: 'Applied rules to ${selectedCandidate.displayName}.',
             );
           }
         } catch (error) {
@@ -273,14 +335,14 @@ class MainNavigationShellState extends State<MainNavigationShell>
           if (mounted) {
             AppToast.show(
               context,
-              message: 'Could not apply rules to ${candidate.displayName}.',
+              message: 'Could not apply rules to ${selectedCandidate.displayName}.',
               type: AppToastType.error,
             );
           }
         }
       } else if (result == false) {
         await AndroidNotificationPlatform.dismissDualAppPrompt(
-          candidate.appKey,
+          selectedCandidate.appKey,
         );
       }
     } on Exception catch (error) {
@@ -293,6 +355,12 @@ class MainNavigationShellState extends State<MainNavigationShell>
   Future<void> _resumeUpdates() async {
     await _maybeShowWhatsNew();
     if (mounted && _updatesReady) await _checkUpdates();
+    if (mounted) await _maybeShowDualAppPrompt();
+  }
+
+  Future<void> _showDashboardPrompts() async {
+    await _maybeShowWhatsNew();
+    if (mounted) await _maybeShowDualAppPrompt();
   }
 
   Future<void> _checkUpdates() async {
@@ -392,7 +460,7 @@ class MainNavigationShellState extends State<MainNavigationShell>
         });
         if (_startupReady) {
           WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (mounted) _maybeShowWhatsNew();
+            if (mounted) _showDashboardPrompts();
           });
         }
       }

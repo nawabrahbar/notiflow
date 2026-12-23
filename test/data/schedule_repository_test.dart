@@ -1494,6 +1494,86 @@ void main() {
   });
 
   group('Phase 1 regressions (NF-019, NF-020)', () {
+    test('recreating a clone rule preserves its profile and original rules', () async {
+      SharedPreferences.setMockInitialValues({});
+      final platform = MockPlatformService();
+      final repo = ScheduleRepository(platformService: platform);
+      await repo.initialize();
+      final original = ManagedApp(
+        id: 'original',
+        packageName: 'com.chat',
+        displayName: 'Chat',
+        createdAt: DateTime(2026),
+        updatedAt: DateTime(2026),
+      );
+      final clone = original.copyWith(id: 'clone', userId: 999);
+      ScheduleRule rule(String id, String appId) => ScheduleRule(
+        id: id,
+        appId: appId,
+        mode: ScheduleMode.allDayBlock,
+        startTime: const TimeOfDayValue(hour: 0, minute: 0),
+        endTime: const TimeOfDayValue(hour: 23, minute: 59),
+        daysOfWeek: {1, 2, 3, 4, 5, 6, 7},
+        createdAt: DateTime(2026),
+        updatedAt: DateTime(2026),
+      );
+      await repo.saveRule(rule('original-rule', original.id), newApp: original);
+      await repo.saveRule(rule('clone-rule', clone.id), newApp: clone);
+      await repo.deleteRule('clone-rule');
+      await repo.saveRule(rule('replacement', clone.id), ensureApp: clone);
+
+      expect(repo.getRulesForApp(original.id).single.id, 'original-rule');
+      expect(repo.getRulesForApp(clone.id).single.id, 'replacement');
+      expect(repo.managedApps.firstWhere((app) => app.id == clone.id).userId, 999);
+      expect(platform.lastSyncedApps.map((app) => app.userId), containsAll([0, 999]));
+      final restarted = ScheduleRepository(platformService: platform);
+      await restarted.initialize();
+      expect(restarted.getRulesForApp(clone.id).single.id, 'replacement');
+    });
+
+    test('rule recovery remaps only to the same profile and rejects reused IDs', () async {
+      SharedPreferences.setMockInitialValues({});
+      final repo = ScheduleRepository(platformService: MockPlatformService());
+      await repo.initialize();
+      final original = ManagedApp(
+        id: 'original',
+        packageName: 'com.chat',
+        displayName: 'Chat',
+        createdAt: DateTime(2026),
+        updatedAt: DateTime(2026),
+      );
+      final clone = original.copyWith(id: 'current-clone', userId: 999);
+      ScheduleRule rule(String id, String appId) => ScheduleRule(
+        id: id,
+        appId: appId,
+        mode: ScheduleMode.allDayBlock,
+        startTime: const TimeOfDayValue(hour: 0, minute: 0),
+        endTime: const TimeOfDayValue(hour: 23, minute: 59),
+        daysOfWeek: {1, 2, 3, 4, 5, 6, 7},
+        createdAt: DateTime(2026),
+        updatedAt: DateTime(2026),
+      );
+      await repo.saveRule(rule('original-rule', original.id), newApp: original);
+      await repo.saveRule(rule('clone-rule', clone.id), newApp: clone);
+      await repo.saveRule(
+        rule('remapped', 'old-clone'),
+        ensureApp: clone.copyWith(id: 'old-clone', packageName: 'COM.CHAT'),
+      );
+      expect(repo.getRulesForApp(clone.id).map((r) => r.id), contains('remapped'));
+      await expectLater(
+        repo.saveRule(rule('bad', original.id), ensureApp: clone),
+        throwsStateError,
+      );
+      await expectLater(
+        repo.saveRule(
+          rule('duplicate', 'another-clone'),
+          newApp: clone.copyWith(id: 'another-clone'),
+        ),
+        throwsStateError,
+      );
+      expect(repo.getRulesForApp(original.id).map((r) => r.id), ['original-rule']);
+    });
+
     test('delete last rule then save new rule with ensureApp restores app without orphans', () async {
       SharedPreferences.setMockInitialValues({});
       final platform = MockPlatformService();

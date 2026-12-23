@@ -584,6 +584,8 @@ class NativeScheduleStore(context: Context) {
         // Shared across listener and bridge NativeScheduleStore instances so rule edits
         // and resets keep the listener's fast-path held index consistent.
         internal val heldKeys = java.util.concurrent.ConcurrentHashMap<String, Long>()
+        internal val pendingHeldKeys = mutableMapOf<String, Long>()
+        internal var resetGeneration = 0L
 
         @Volatile
         var isHeldKeysLoaded: Boolean = false
@@ -617,7 +619,8 @@ class NativeScheduleStore(context: Context) {
         val snoozeDurationMs: Long? = null,
         val releaseAtMs: Long? = null,
         val isKnownHeld: Boolean = false,
-        val payloadSnapshot: String? = null
+        val payloadSnapshot: String? = null,
+        val resetGeneration: Long = NativeScheduleStore.resetGeneration
     )
 
     init {
@@ -835,6 +838,7 @@ class NativeScheduleStore(context: Context) {
         controller: HeldNotificationController? = null,
         userId: Int = 0
     ) = synchronized(resetLock) {
+        if (fast.resetGeneration != resetGeneration) return@synchronized
         reloadIfChanged()
         var effectiveDecision = fast.decision
         var effectiveHiddenAction = hiddenAction
@@ -950,7 +954,7 @@ class NativeScheduleStore(context: Context) {
             notificationKey.isNotBlank() && effectiveReleaseAtMs != null
         ) {
             try {
-                val evicted = database.holdNotification(notificationKey, packageName, windowId, effectiveReleaseAtMs)
+                val evicted = database.holdNotification(notificationKey, packageName, windowId, effectiveReleaseAtMs, userId)
                 heldKeys[notificationKey] = effectiveReleaseAtMs
                 cancelEvictedHeld(evicted, controller)
                 DigestNotifier.reschedule(appContext)
@@ -1026,7 +1030,7 @@ class NativeScheduleStore(context: Context) {
             )
         }
         try {
-            val evicted = database.holdNotification(notificationKey, packageName, windowId, action.releaseAtMs)
+            val evicted = database.holdNotification(notificationKey, packageName, windowId, action.releaseAtMs, userId)
             heldKeys[notificationKey] = action.releaseAtMs
             cancelEvictedHeld(evicted, controller)
         } catch (_: Exception) {
@@ -1168,7 +1172,7 @@ class NativeScheduleStore(context: Context) {
                 onActivityUpdatedListener?.invoke()
                 return decision.copy(isReturningOriginal = true)
             }
-            val window = silencedWindowFor(held.packageName, nowMs)
+            val window = silencedWindowFor(held.packageName, nowMs, userId = held.userId)
             val action = DigestPlanner.holdAction(true, canSnooze, window, nowMs)
             if (action is DigestPlanner.HoldAction.Snooze) {
                 database.updateHeldRelease(held.key, action.releaseAtMs)
@@ -1233,15 +1237,19 @@ class NativeScheduleStore(context: Context) {
         try {
             val now = System.currentTimeMillis()
             val eval = NativeScheduleEvaluator().apply { parsePayload(prefs.getString(KEY_PAYLOAD, null)) }
-            val windows = HashMap<String, Pair<Long, Long>?>()
-            val blocked = HashMap<String, Boolean>()
-            fun windowFor(pkg: String) = windows.getOrPut(pkg) { eval.findSilencedWindow(pkg, now) }
-            fun blockedFor(pkg: String) = blocked.getOrPut(pkg) { eval.evaluateNotification(pkg, now).shouldBlock }
+            val windows = HashMap<Pair<String, Int>, Pair<Long, Long>?>()
+            val blocked = HashMap<Pair<String, Int>, Boolean>()
+            fun windowFor(pkg: String, userId: Int) = windows.getOrPut(pkg to userId) {
+                eval.findSilencedWindow(pkg, now, userId = userId)
+            }
+            fun blockedFor(pkg: String, userId: Int) = blocked.getOrPut(pkg to userId) {
+                eval.evaluateNotification(pkg, now, userId = userId).shouldBlock
+            }
 
             var changed = false
             val currentMinute = now - Math.floorMod(now, DigestPlanner.MINUTE_MS)
             for (w in database.getOpenWindows(now)) {
-                val current = windowFor(w.packageName)
+                val current = windowFor(w.packageName, w.userId)
                 if (current == null) {
                     database.updateWindowEnd(w.id, maxOf(w.startMs, currentMinute - DigestPlanner.MINUTE_MS))
                     changed = true
@@ -1253,7 +1261,8 @@ class NativeScheduleStore(context: Context) {
 
             for (held in database.getAllHeld()) {
                 val action = DigestPlanner.reconcileHeld(
-                    held.releaseAtMs, blockedFor(held.packageName), windowFor(held.packageName), now
+                    held.releaseAtMs, blockedFor(held.packageName, held.userId),
+                    windowFor(held.packageName, held.userId), now
                 )
                 when (action) {
                     is DigestPlanner.HeldAction.Resnooze ->
@@ -1316,17 +1325,19 @@ class NativeScheduleStore(context: Context) {
         userId: Int = 0
     ): Long? {
         return try {
+            val displayName = if (userId != 0 && appName.isNotBlank() && appName != packageName &&
+                !appName.endsWith("(Dual)", ignoreCase = true)) "$appName (Dual)" else appName
             val effectiveReason = reason ?: if (isBlocked) "Silenced by schedule rule" else "Allowed by schedule window"
             val windowId = if (isBlocked) {
                 silencedWindowFor(packageName, postTimeMs, userId = userId)?.let { (start, end) ->
-                    database.upsertWindow(packageName, appName, ruleName, start, end)
+                    database.upsertWindow(packageName, displayName, ruleName, start, end, userId)
                 }
             } else null
 
             val recorded = database.recordEvent(
                 NotiflowDatabase.EventInput(
                     packageName = packageName,
-                    appName = appName,
+                    appName = displayName,
                     title = title,
                     message = message,
                     subText = subText,
@@ -1339,7 +1350,8 @@ class NativeScheduleStore(context: Context) {
                     ruleName = ruleName,
                     timeWindow = timeWindow,
                     isGroupSummary = isGroupSummary,
-                    isHistoryOnly = isHistoryOnly
+                    isHistoryOnly = isHistoryOnly,
+                    userId = userId
                 ),
                 windowId,
                 DEDUP_WINDOW_MS
@@ -1403,9 +1415,11 @@ class NativeScheduleStore(context: Context) {
     }
 
     fun resetAllData(controller: HeldNotificationController?) = synchronized(resetLock) {
+        resetGeneration++
         cleanupLegacyPhoneSound()
         val held = database.getAllHeld()
-        check(held.isEmpty() || controller != null) {
+        val heldKeysToRelease = held.map { it.key }.toSet() + pendingHeldKeys.keys
+        check(heldKeysToRelease.isEmpty() || controller != null) {
             "Notification access is needed to release held notifications"
         }
         val emptyPayload = """{"managedApps":[],"schedules":[],"overrides":[],"unmanagedAppsUntouched":true,"vipEmergencyBypass":true}"""
@@ -1418,13 +1432,14 @@ class NativeScheduleStore(context: Context) {
         onGlobalOverridesUpdatedListener?.invoke()
         QuickMuteWidgetProvider.refreshAll(appContext)
 
-        for (notification in held) {
-            check(controller!!.snooze(notification.key, DigestPlanner.RELEASE_NOW_MS)) {
+        for (key in heldKeysToRelease) {
+            check(controller!!.snooze(key, DigestPlanner.RELEASE_NOW_MS)) {
                 "Could not release a held notification"
             }
         }
         database.resetAllData()
         heldKeys.clear()
+        pendingHeldKeys.clear()
         PendingIntentCache.clear()
         DualAppDetector.reset(appContext)
         windowCache.clear()

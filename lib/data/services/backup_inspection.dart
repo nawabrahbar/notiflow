@@ -176,7 +176,7 @@ Future<InspectedBackup> inspectBackup(String content) async {
         throw const FormatException('Backup contains invalid Activity data.');
       }
       final validCategories = {'history', 'digest', 'silenced', 'allowed'};
-      final windowPackages = <String, String>{};
+      final windowApps = <String, (String, int)>{};
       for (final raw in activity['windows'] as List) {
         if (raw is! Map ||
             raw['id'] is! String ||
@@ -186,12 +186,16 @@ Future<InspectedBackup> inspectBackup(String content) async {
             raw['startMs'] is! int ||
             raw['endMs'] is! int ||
             (raw['startMs'] as int) > (raw['endMs'] as int) ||
-            windowPackages.containsKey(raw['id'])) {
+            (raw.containsKey('userId') && raw['userId'] is! int) ||
+            windowApps.containsKey(raw['id'])) {
           throw const FormatException(
             'Backup contains an invalid Digest window.',
           );
         }
-        windowPackages[raw['id'] as String] = raw['packageName'] as String;
+        windowApps[raw['id'] as String] = (
+          raw['packageName'] as String,
+          raw['userId'] as int? ?? 0,
+        );
       }
       for (final raw in activity['events'] as List) {
         if (raw is! Map ||
@@ -201,7 +205,8 @@ Future<InspectedBackup> inspectBackup(String content) async {
             (raw['packageName'] as String).isEmpty ||
             raw['timestampMs'] is! int ||
             !const {'allowed', 'silenced'}.contains(raw['action']) ||
-            raw['historyOnly'] is! bool) {
+            raw['historyOnly'] is! bool ||
+            (raw.containsKey('userId') && raw['userId'] is! int)) {
           throw const FormatException(
             'Backup contains an invalid Activity event.',
           );
@@ -214,7 +219,8 @@ Future<InspectedBackup> inspectBackup(String content) async {
         }
         if (windowId != null &&
             (windowId is! String ||
-                windowPackages[windowId] != raw['packageName'])) {
+                windowApps[windowId] !=
+                    (raw['packageName'], raw['userId'] as int? ?? 0))) {
           throw const FormatException(
             'Backup event references an invalid Digest window.',
           );

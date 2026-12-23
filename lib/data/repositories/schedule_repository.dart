@@ -65,6 +65,7 @@ class ScheduleRepository extends ChangeNotifier {
   int _overnightStartMinutes = defaultOvernightStartMinutes;
   int _overnightEndMinutes = defaultOvernightEndMinutes;
   bool _isInitialized = false;
+  int _resetGeneration = 0;
   int _globalRequest = 0;
   int _globalMutations = 0;
   bool _nativeGlobalsInitialized = false;
@@ -188,6 +189,7 @@ class ScheduleRepository extends ChangeNotifier {
   }
 
   bool get isInitialized => _isInitialized;
+  int get resetGeneration => _resetGeneration;
   bool get unmanagedAppsUntouched => _unmanagedAppsUntouched;
   bool get vipEmergencyBypass => _vipEmergencyBypass;
   String get defaultScheduleMode => _defaultScheduleMode;
@@ -446,6 +448,7 @@ class ScheduleRepository extends ChangeNotifier {
 
   /// Clears local configuration after the native reset has completed.
   Future<void> resetAllData() async {
+    ++_resetGeneration;
     ++_globalRequest;
     _globalOverrideError = null;
     _managedApps.clear();
@@ -612,7 +615,8 @@ class ScheduleRepository extends ChangeNotifier {
   /// When [ensureApp] is provided and no managed app currently exists for
   /// [rule.appId] (for example after deleting an app's last rule while still
   /// on AppDetailsScreen), the app is atomically restored or remapped to an
-  /// existing entry for the same package so orphaned schedules cannot occur.
+  /// existing entry for the same package and user so orphaned schedules cannot
+  /// occur.
   Future<void> saveRule(
     ScheduleRule rule, {
     bool autoSaveTemplate = true,
@@ -621,30 +625,40 @@ class ScheduleRepository extends ChangeNotifier {
   }) async {
     var effectiveRule = rule;
     if (newApp != null) {
-      final existing = _managedAppForPackage(newApp.packageName);
+      final existing = _managedAppForIdentity(newApp);
       if (newApp.id != effectiveRule.appId ||
           (existing != null && existing.id != newApp.id) ||
           _managedApps.any(
             (app) =>
-                app.id == newApp.id && app.packageName != newApp.packageName,
+                app.id == newApp.id &&
+                (app.packageName.toLowerCase() !=
+                        newApp.packageName.toLowerCase() ||
+                    app.userId != newApp.userId),
           )) {
         throw StateError('The selected app configuration has changed.');
       }
       if (existing == null) _managedApps.add(newApp);
-    } else if (ensureApp != null &&
-        !_managedApps.any((app) => app.id == effectiveRule.appId)) {
-      final existingByPackage = _managedAppForPackage(ensureApp.packageName);
-      if (existingByPackage != null) {
-        effectiveRule = effectiveRule.copyWith(appId: existingByPackage.id);
-      } else {
-        _managedApps.add(
-          ensureApp.copyWith(
-            id: effectiveRule.appId,
-            isHistoryOnly: false,
-            isDormantVault: false,
-            updatedAt: DateTime.now(),
-          ),
-        );
+    } else if (ensureApp != null) {
+      final existingById = _managedApps
+          .where((app) => app.id == effectiveRule.appId)
+          .firstOrNull;
+      final existingByIdentity = _managedAppForIdentity(ensureApp);
+      if (existingById != null && existingById != existingByIdentity) {
+        throw StateError('The selected app configuration has changed.');
+      }
+      if (existingById == null) {
+        if (existingByIdentity != null) {
+          effectiveRule = effectiveRule.copyWith(appId: existingByIdentity.id);
+        } else {
+          _managedApps.add(
+            ensureApp.copyWith(
+              id: effectiveRule.appId,
+              isHistoryOnly: false,
+              isDormantVault: false,
+              updatedAt: DateTime.now(),
+            ),
+          );
+        }
       }
     }
     _promoteHistoryApp(effectiveRule.appId);
@@ -814,6 +828,17 @@ class ScheduleRepository extends ChangeNotifier {
     final lower = packageName.toLowerCase();
     for (final a in _managedApps) {
       if (a.packageName.toLowerCase() == lower) return a;
+    }
+    return null;
+  }
+
+  ManagedApp? _managedAppForIdentity(ManagedApp app) {
+    final lower = app.packageName.toLowerCase();
+    for (final existing in _managedApps) {
+      if (existing.packageName.toLowerCase() == lower &&
+          existing.userId == app.userId) {
+        return existing;
+      }
     }
     return null;
   }

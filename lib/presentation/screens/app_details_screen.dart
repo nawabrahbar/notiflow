@@ -131,6 +131,7 @@ class AppDetailsScreen extends StatelessWidget {
             : currentApp.category ?? 'Applications';
 
         final rules = repository.getRulesForApp(currentApp.id);
+        final hasFullWeekBlock = isCovered24x7ByBlockRules(rules);
         final override = repository.getOverrideForApp(currentApp.id);
 
         return PopScope(
@@ -917,7 +918,7 @@ class AppDetailsScreen extends StatelessWidget {
                       }),
                     ],
 
-                    if (isCovered24x7ByBlockRules(rules)) ...[
+                    if (hasFullWeekBlock) ...[
                       Container(
                         key: const ValueKey('app-details-24-7-info-note'),
                         margin: const EdgeInsets.only(bottom: 12),
@@ -975,88 +976,106 @@ class AppDetailsScreen extends StatelessWidget {
                     const SizedBox(height: 12),
 
                     // Dashed "+ Add Schedule Rule" Card Button
-                    GestureDetector(
-                      onTap: () {
-                        Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (_) => ScheduleEditorScreen(
-                              repository: repository,
-                              targetApp: currentApp,
-                              existingRule: null,
+                    Semantics(
+                      button: true,
+                      enabled: !hasFullWeekBlock,
+                      child: GestureDetector(
+                        key: const ValueKey('add-schedule-rule'),
+                        onTap: hasFullWeekBlock ? null : () {
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => ScheduleEditorScreen(
+                                repository: repository,
+                                targetApp: currentApp,
+                                existingRule: null,
+                              ),
                             ),
+                          );
+                        },
+                        behavior: HitTestBehavior.opaque,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 16,
+                            vertical: 14,
                           ),
-                        );
-                      },
-                      behavior: HitTestBehavior.opaque,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 16,
-                          vertical: 14,
-                        ),
-                        decoration: BoxDecoration(
-                          color: cardBg,
-                          borderRadius: BorderRadius.circular(16),
-                          border: Border.all(
-                            color: primaryCol.withValues(alpha: 0.5),
-                            style: BorderStyle.solid,
-                            width: 1.5,
+                          decoration: BoxDecoration(
+                            color: hasFullWeekBlock
+                                ? Color.alphaBlend(
+                                    textMain.withValues(alpha: 0.12),
+                                    cardBg,
+                                  )
+                                : cardBg,
+                            borderRadius: BorderRadius.circular(16),
+                            border: Border.all(
+                              color: hasFullWeekBlock
+                                  ? textMain.withValues(alpha: 0.2)
+                                  : primaryCol.withValues(alpha: 0.5),
+                              style: BorderStyle.solid,
+                              width: 1.5,
+                            ),
+                            boxShadow: [
+                              BoxShadow(
+                                color: Colors.black.withValues(
+                                  alpha: isDark ? 0.2 : 0.03,
+                                ),
+                                blurRadius: 4,
+                                offset: const Offset(0, 1),
+                              ),
+                            ],
                           ),
-                          boxShadow: [
-                            BoxShadow(
-                              color: Colors.black.withValues(
-                                alpha: isDark ? 0.2 : 0.03,
+                          child: Row(
+                            children: [
+                              Container(
+                                width: 40,
+                                height: 40,
+                                decoration: BoxDecoration(
+                                  color: hasFullWeekBlock
+                                      ? textMain.withValues(alpha: 0.12)
+                                      : primaryCol.withValues(alpha: 0.15),
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                                child: Icon(
+                                  Icons.add_circle_outline_rounded,
+                                  color: hasFullWeekBlock
+                                      ? textMain.withValues(alpha: 0.6)
+                                      : primaryCol,
+                                  size: 22,
+                                ),
                               ),
-                              blurRadius: 4,
-                              offset: const Offset(0, 1),
-                            ),
-                          ],
-                        ),
-                        child: Row(
-                          children: [
-                            Container(
-                              width: 40,
-                              height: 40,
-                              decoration: BoxDecoration(
-                                color: primaryCol.withValues(alpha: 0.15),
-                                borderRadius: BorderRadius.circular(12),
-                              ),
-                              child: Icon(
-                                Icons.add_circle_outline_rounded,
-                                color: primaryCol,
-                                size: 22,
-                              ),
-                            ),
-                            const SizedBox(width: 14),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    'Add Schedule Rule',
-                                    style: GoogleFonts.plusJakartaSans(
-                                      fontSize: 14.5,
-                                      fontWeight: FontWeight.w700,
-                                      color: textMain,
+                              const SizedBox(width: 14),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      'Add Schedule Rule',
+                                      style: GoogleFonts.plusJakartaSans(
+                                        fontSize: 14.5,
+                                        fontWeight: FontWeight.w700,
+                                        color: hasFullWeekBlock
+                                            ? textMain.withValues(alpha: 0.6)
+                                            : textMain,
+                                      ),
                                     ),
-                                  ),
-                                  const SizedBox(height: 2),
-                                  Text(
-                                    'Define custom quiet hours & focus',
-                                    style: GoogleFonts.plusJakartaSans(
-                                      fontSize: 12,
-                                      color: textMuted,
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      'Define custom quiet hours & focus',
+                                      style: GoogleFonts.plusJakartaSans(
+                                        fontSize: 12,
+                                        color: textMuted,
+                                      ),
                                     ),
-                                  ),
-                                ],
+                                  ],
+                                ),
                               ),
-                            ),
-                            Icon(
-                              Icons.chevron_right_rounded,
-                              color: textMuted,
-                              size: 20,
-                            ),
-                          ],
+                              Icon(
+                                Icons.chevron_right_rounded,
+                                color: textMuted,
+                                size: 20,
+                              ),
+                            ],
+                          ),
                         ),
                       ),
                     ),

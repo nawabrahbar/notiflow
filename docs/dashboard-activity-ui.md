@@ -54,7 +54,16 @@ app's home screen when the cached intent is unavailable or expired.
 In **Apps → Rules**, apps with Permanent / Always Block (`allDayBlock`) rules
 display permanent-block summaries, and **App Details** surfaces a clear
 informational note whenever an app's active rules cover 24/7 so users know
-notifications are cancelled rather than snoozed indefinitely.
+notifications are cancelled rather than snoozed indefinitely. When enabled
+blocking rules together cover every minute of every day, including an enabled
+Permanent Block, **Add Schedule Rule** is disabled and greyed out in App
+Details without extra disabled-state text. The control is enabled again when
+coverage is incomplete. Existing rules remain.
+
+Activity and Digest distinguish original and cloned apps by Android profile.
+Their conversations and Digest windows remain separate even when their package
+names match. Legacy records without profile information remain attributed to
+the primary profile. Clear Log's app selection remains package-scoped.
 
 ## Scoped Clear Log
 

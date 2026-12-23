@@ -87,6 +87,11 @@ persist past a reset.
 Detected Dual/Cloned app records and prompt dismissals are cleared natively via
 `DualAppDetector.reset(context)` during Reset All.
 
+Notification work queued before Reset All must not restore cleared Activity,
+Digest, clone detection or cached intents afterward. A snoozed notification
+waiting for its database write is included in the release step; reset and the
+listener's decide-and-hide step share the native reset lock.
+
 ## Maintenance
 
 Whenever a feature adds or changes stored user data, settings, caches containing

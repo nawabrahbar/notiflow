@@ -11372,6 +11372,41 @@ void main() {
       expect(
         isCovered24x7ByBlockRules([
           makeRule(
+            id: 'first',
+            mode: ScheduleMode.blockDuring,
+            endH: 11,
+            endM: 59,
+          ),
+          makeRule(
+            id: 'second',
+            mode: ScheduleMode.blockDuring,
+            startH: 12,
+            startM: 1,
+            endH: 23,
+            endM: 59,
+          ),
+        ]),
+        isFalse,
+      );
+      expect(
+        isCovered24x7ByBlockRules([
+          makeRule(
+            id: 'weekday',
+            mode: ScheduleMode.allDayBlock,
+            days: const {1, 2, 3, 4, 5},
+          ),
+          makeRule(
+            id: 'weekend',
+            mode: ScheduleMode.allDayBlock,
+            days: const {6, 7},
+            enabled: false,
+          ),
+        ]),
+        isFalse,
+      );
+      expect(
+        isCovered24x7ByBlockRules([
+          makeRule(
             id: 'r1',
             mode: ScheduleMode.blockDuring,
             startH: 0,
@@ -11628,6 +11663,88 @@ void main() {
       (size: const Size(1024, 1100), mode: ThemeMode.dark),
     ]) {
       testWidgets(
+        'AppDetailsScreen disables adding rules for combined full-week blocks ($scenario)',
+        (tester) async {
+          tester.view.physicalSize = scenario.size;
+          tester.view.devicePixelRatio = 1;
+          addTearDown(() {
+            tester.view.resetPhysicalSize();
+            tester.view.resetDevicePixelRatio();
+          });
+
+          final now = DateTime.now();
+          final app = ManagedApp(
+            id: 'app_full_week',
+            packageName: 'com.example.social',
+            displayName: 'Social Stream',
+            createdAt: now,
+            updatedAt: now,
+          );
+          await repository.addApp(app);
+          for (final (id, start, end) in [
+            ('morning', 0, 12),
+            ('evening', 11, 23),
+          ]) {
+            await repository.saveRule(
+              ScheduleRule(
+                id: id,
+                appId: app.id,
+                mode: ScheduleMode.blockDuring,
+                startTime: TimeOfDayValue(hour: start, minute: 0),
+                endTime: TimeOfDayValue(
+                  hour: end,
+                  minute: end == 23 ? 59 : 0,
+                ),
+                daysOfWeek: const {1, 2, 3, 4, 5, 6, 7},
+                createdAt: now,
+                updatedAt: now,
+              ),
+            );
+          }
+
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: AppTheme.lightTheme,
+              darkTheme: AppTheme.darkTheme,
+              themeMode: scenario.mode,
+              home: AppDetailsScreen(repository: repository, app: app),
+            ),
+          );
+          await flushFontsAndSettle(tester);
+
+          final addRule = find.byKey(const ValueKey('add-schedule-rule'));
+          final semantics = find.ancestor(
+            of: addRule,
+            matching: find.byType(Semantics),
+          ).first;
+          final card = find.descendant(
+            of: addRule,
+            matching: find.byType(Container),
+          ).first;
+          final disabledBackground =
+              (tester.widget<Container>(card).decoration! as BoxDecoration)
+                  .color;
+          expect(tester.widget<GestureDetector>(addRule).onTap, isNull);
+          expect(tester.widget<Semantics>(semantics).properties.enabled, isFalse);
+          expect(
+            find.text('Disable Permanent Block to add a rule'),
+            findsNothing,
+          );
+
+          await repository.toggleRuleEnabled('evening', false);
+          await flushFontsAndSettle(tester);
+          expect(tester.widget<GestureDetector>(addRule).onTap, isNotNull);
+          expect(tester.widget<Semantics>(semantics).properties.enabled, isTrue);
+          expect(
+            (tester.widget<Container>(card).decoration! as BoxDecoration).color,
+            isNot(disabledBackground),
+          );
+          expect(repository.getRulesForApp(app.id), hasLength(2));
+          expect(tester.takeException(), isNull);
+        },
+      );
+
+      testWidgets(
         'AppDetailsScreen shows PERMANENT label and 24/7 info note ($scenario)',
         (tester) async {
           tester.view.physicalSize = scenario.size;
@@ -11680,6 +11797,24 @@ void main() {
           expect(
             find.textContaining('saved to Activity rather than held for Catch-up Digest'),
             findsOneWidget,
+          );
+          final addRule = find.byKey(const ValueKey('add-schedule-rule'));
+          expect(tester.widget<GestureDetector>(addRule).onTap, isNull);
+          final disabledTextColor = tester
+              .widget<Text>(find.text('Add Schedule Rule'))
+              .style!
+              .color;
+          expect(
+            find.text('Disable Permanent Block to add a rule'),
+            findsNothing,
+          );
+          expect(find.text('Define custom quiet hours & focus'), findsOneWidget);
+          await repository.toggleRuleEnabled('rule_perm_1', false);
+          await flushFontsAndSettle(tester);
+          expect(tester.widget<GestureDetector>(addRule).onTap, isNotNull);
+          expect(
+            tester.widget<Text>(find.text('Add Schedule Rule')).style!.color,
+            isNot(disabledTextColor),
           );
           expect(tester.takeException(), isNull);
         },
