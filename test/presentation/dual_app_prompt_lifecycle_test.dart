@@ -55,6 +55,7 @@ void main() {
   late ScheduleRepository repository;
   late List<Map<String, Object>> detected;
   late Set<String> dismissed;
+  late Map<String, int> promptCounts;
   Completer<String?>? pendingDetection;
 
   setUp(() async {
@@ -67,6 +68,7 @@ void main() {
     await repository.initialize();
     detected = [];
     dismissed = {};
+    promptCounts = {};
     pendingDetection = null;
     final messenger =
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
@@ -86,13 +88,21 @@ void main() {
                 .where(
                   (item) => !dismissed.contains(
                     '${item['packageName']}#${item['userId']}',
-                  ),
+                  ) &&
+                      (promptCounts['${item['packageName']}#${item['userId']}'] ?? 0) < 3,
                 )
                 .toList(),
           );
-        case 'dismissDualAppPrompt':
-          dismissed.add((call.arguments as Map)['appKey'] as String);
-          return null;
+        case 'claimDualAppPrompt':
+          final key = (call.arguments as Map)['appKey'] as String;
+          final count = promptCounts[key] ?? 0;
+          if (count >= 3 || dismissed.contains(key)) return false;
+          promptCounts[key] = count + 1;
+          return true;
+        case 'releaseDualAppPrompt':
+          final key = (call.arguments as Map)['appKey'] as String;
+          promptCounts[key] = (promptCounts[key] ?? 1) - 1;
+          return false;
         default:
           return null;
       }
@@ -156,7 +166,7 @@ void main() {
     await settle(tester);
   }
 
-  testWidgets('new clones are checked on resume, one sheet per foreground', (
+  testWidgets('a clone is prompted at most three times on later foregrounds', (
     tester,
   ) async {
     await seedOriginal();
@@ -166,7 +176,7 @@ void main() {
     await settle(tester);
     expect(find.byKey(const ValueKey('dual-app-sheet')), findsNothing);
 
-    detected.addAll([clone(999), clone(998)]);
+    detected.add(clone(999));
     await resume(tester);
     expect(find.textContaining('Chat clone 999'), findsWidgets);
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
@@ -175,12 +185,17 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('dual-app-not-now')));
     await settle(tester);
     expect(find.byKey(const ValueKey('dual-app-sheet')), findsNothing);
-    expect(dismissed, contains('com.chat#999'));
+    expect(promptCounts['com.chat#999'], 1);
 
     await resume(tester);
-    expect(find.textContaining('Chat clone 998'), findsWidgets);
+    expect(find.textContaining('Chat clone 999'), findsWidgets);
     await tester.tap(find.byKey(const ValueKey('dual-app-not-now')));
     await settle(tester);
+    await resume(tester);
+    expect(find.textContaining('Chat clone 999'), findsWidgets);
+    await tester.tap(find.byKey(const ValueKey('dual-app-not-now')));
+    await settle(tester);
+    expect(promptCounts['com.chat#999'], 3);
     await resume(tester);
     expect(find.byKey(const ValueKey('dual-app-sheet')), findsNothing);
   });
@@ -222,8 +237,41 @@ void main() {
     },
   );
 
+  testWidgets('a newly detected unconfigured clone is shown above another page', (
+    tester,
+  ) async {
+    final key = GlobalKey<MainNavigationShellState>();
+    await tester.pumpWidget(
+      MaterialApp(home: MainNavigationShell(key: key, repository: repository)),
+    );
+    await settle(tester);
+    Navigator.of(key.currentContext!).push(
+      MaterialPageRoute<void>(
+        builder: (_) => const Scaffold(body: Text('Another page')),
+      ),
+    );
+    await settle(tester);
+    detected.add(clone(999));
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    await messenger.handlePlatformMessage(
+      bridge.name,
+      const StandardMethodCodec().encodeMethodCall(
+        const MethodCall('onDualAppsChanged'),
+      ),
+      (_) {},
+    );
+    await settle(tester);
+    expect(find.byKey(const ValueKey('dual-app-sheet')), findsOneWidget);
+    expect(find.textContaining('A cloned app was detected:'), findsOneWidget);
+    expect(find.byKey(const ValueKey('dual-app-apply')), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('dual-app-not-now')));
+    await settle(tester);
+    expect(find.text('Another page'), findsOneWidget);
+  });
+
   testWidgets(
-    'returning to dashboard skips configured clones and does not repeat a dismissed sheet',
+    'other tabs skip configured clones and retry dismissed sheets on resume',
     (tester) async {
       await seedOriginal();
       final original = repository.managedApps.single;
@@ -247,15 +295,14 @@ void main() {
         ),
       );
       await settle(tester);
-      expect(find.byKey(const ValueKey('dual-app-sheet')), findsNothing);
-      key.currentState!.switchTab(MainNavigationShell.dashboardTab);
-      await settle(tester);
       expect(find.textContaining('Chat clone 998'), findsWidgets);
       Navigator.of(tester.element(find.byKey(const ValueKey('dual-app-sheet'))))
           .pop();
       await settle(tester);
       await resume(tester);
-      expect(find.byKey(const ValueKey('dual-app-sheet')), findsNothing);
+      expect(find.textContaining('Chat clone 998'), findsWidgets);
+      await tester.tap(find.byKey(const ValueKey('dual-app-not-now')));
+      await settle(tester);
       expect(repository.getRulesForApp(configured.id).single.id, 'custom-rule');
     },
   );
@@ -304,11 +351,12 @@ void main() {
     expect(find.byKey(const ValueKey('dual-app-sheet')), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('dual-app-not-now')));
     await settle(tester);
-    expect(dismissed, contains('com.chat#999'));
+    expect(promptCounts['com.chat#999'], 1);
 
     // The Settings reset clears native detection before resetting the repository.
     detected.clear();
     dismissed.clear();
+    promptCounts.clear();
     await repository.resetAllData();
     await seedOriginal();
     detected.add(clone(999));

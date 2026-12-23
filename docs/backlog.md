@@ -647,19 +647,26 @@ TalkBack and manual device interaction were not exercised in this pass.
 - **Request:** Support separate rules, Activity/Digest attribution and
   History-only tracking for Dual/Cloned apps (e.g., Xiaomi 2× WhatsApp).
 - **Confirmed behavior:** Key rules by `(packageName, userId)` with `userId = 0`
-  default for backwards compatibility. Detect cloned apps via
+  default for backwards compatibility. Detect accessible cloned apps via
   `LauncherApps.getProfiles()` and non-zero `sbn.user`. Unconfigured cloned
-  apps remain unmanaged (allowed) by default. When a detected clone's original
-  app is managed in Notiflow, present a bottom sheet conforming to
-  `docs/bottom-sheet-protocol.md` and `docs/ui-design-protocol.md` showing the
-  original app's rules with **Apply same rules** and **Not now** actions.
+  apps remain unmanaged (allowed) by default and are listed separately in
+  Add Apps. Inform users of detected clones on any app page; where the
+  original has rules or History recording, offer to copy them.
 - **Implementation:** Added `DualAppDetector.kt` (profile + `sbn.user`
-  detection, dismissal persistence, Reset All clearing), `(packageName, userId)`
+  detection, prompt-count persistence, Reset All clearing), `(packageName, userId)`
   app-key routing in `NativeScheduleStore.kt` and `ScheduleRepository`, bridge
-  methods (`getDetectedDualApps`, `dismissDualAppPrompt`), and the
+  methods, and the
   `showDualAppRulesSheet` prompt (`dual_app_sheet.dart`) in
-  `main_navigation_shell.dart`. The prompt is checked at startup, on resume,
-  and when returning to Dashboard. Activity, Digest and held records retain
+  `main_navigation_shell.dart`. While foregrounded, profile scans recur and
+  notification-detected clones trigger a check. A clone's prompt appears at
+  most three times, at most once per foreground session; configured clones are
+  not prompted. Previous Not now dismissals count as one appearance. Known
+  removals clear discovery/prompt state but retain saved rules; inaccessible
+  profiles remain unknown rather than being treated as removed. Android and
+  OEM profile visibility limits what can be detected and confirmed; a visible
+  original app is required to distinguish a clone from a profile-only app.
+  Activity,
+  Digest and held records retain
   profile IDs; records without one default to the primary profile. Dual-app
   behavior still requires device verification.
 

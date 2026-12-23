@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
@@ -9,6 +11,7 @@ import '../../data/services/installed_apps_cache.dart';
 import '../../data/services/app_update_controller.dart';
 import '../../domain/models/dual_app_detection.dart';
 import '../../domain/models/managed_app.dart';
+import '../../domain/models/schedule_rule.dart';
 import '../theme/app_theme.dart';
 import '../widgets/app_toast.dart';
 import '../widgets/dual_app_sheet.dart';
@@ -67,9 +70,9 @@ class MainNavigationShellState extends State<MainNavigationShell>
   bool _updatesReady = false;
   bool _insightsOpen = false;
   bool _dualAppCheckInProgress = false;
-  bool _dualAppPromptShownThisForeground = false;
   late int _dualAppResetGeneration;
   final Set<String> _presentedDualAppKeys = {};
+  Timer? _dualAppScanTimer;
   final AppUpdateController _updates = AppUpdateController();
   late final AppRatingController _rating;
   final ValueNotifier<int> _overnightSettingsTrigger = ValueNotifier<int>(0);
@@ -88,6 +91,11 @@ class MainNavigationShellState extends State<MainNavigationShell>
     _rating = widget.ratingController ?? AppRatingController();
     AndroidNotificationPlatform.addOpenDigestListener(_onOpenDigest);
     AndroidNotificationPlatform.addOpenInsightsListener(_onOpenInsights);
+    AndroidNotificationPlatform.addDualAppsChangedListener(_onDualAppsChanged);
+    _dualAppScanTimer = Timer.periodic(
+      const Duration(seconds: 15),
+      (_) => _maybeShowDualAppPrompt(),
+    );
     WidgetsBinding.instance.addObserver(this);
     widget.repository.addListener(_onRepositoryChanged);
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -104,6 +112,8 @@ class MainNavigationShellState extends State<MainNavigationShell>
   void dispose() {
     AndroidNotificationPlatform.removeOpenDigestListener(_onOpenDigest);
     AndroidNotificationPlatform.removeOpenInsightsListener(_onOpenInsights);
+    AndroidNotificationPlatform.removeDualAppsChangedListener(_onDualAppsChanged);
+    _dualAppScanTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     widget.repository.removeListener(_onRepositoryChanged);
     _overnightSettingsTrigger.dispose();
@@ -114,7 +124,7 @@ class MainNavigationShellState extends State<MainNavigationShell>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.hidden || state == AppLifecycleState.paused) {
-      _dualAppPromptShownThisForeground = false;
+      _presentedDualAppKeys.clear();
     }
     if (state == AppLifecycleState.resumed) {
       widget.repository.refreshGlobalOverrides().catchError((Object error) {
@@ -137,7 +147,6 @@ class MainNavigationShellState extends State<MainNavigationShell>
     if (_dualAppResetGeneration != generation) {
       _dualAppResetGeneration = generation;
       _presentedDualAppKeys.clear();
-      _dualAppPromptShownThisForeground = false;
     }
     _checkManagedAppsInstalled();
   }
@@ -181,8 +190,26 @@ class MainNavigationShellState extends State<MainNavigationShell>
         _updates.showNotice) {
       return false;
     }
+
     final lifecycle = WidgetsBinding.instance.lifecycleState;
     return lifecycle == null || lifecycle == AppLifecycleState.resumed;
+  }
+
+  bool _canShowDualAppPrompt() {
+    if (!_startupChecksComplete ||
+        !mounted ||
+        _showingWhatsNew ||
+        _showingRateDialog ||
+        _showingDualAppSheet ||
+        _updates.showNotice) {
+      return false;
+    }
+    final lifecycle = WidgetsBinding.instance.lifecycleState;
+    return lifecycle == null || lifecycle == AppLifecycleState.resumed;
+  }
+
+  void _onDualAppsChanged() {
+    _maybeShowDualAppPrompt();
   }
 
   Future<void> _maybeShowRatePrompt() async {
@@ -229,10 +256,7 @@ class MainNavigationShellState extends State<MainNavigationShell>
   }
 
   Future<void> _maybeShowDualAppPrompt() async {
-    if (!_startupChecksComplete ||
-        _dualAppCheckInProgress ||
-        _dualAppPromptShownThisForeground ||
-        !_canShowDashboardPrompt()) {
+    if (_dualAppCheckInProgress || !_canShowDualAppPrompt()) {
       return;
     }
     _dualAppCheckInProgress = true;
@@ -248,13 +272,13 @@ class MainNavigationShellState extends State<MainNavigationShell>
     List<DetectedDualApp> detected;
     try {
       detected = await AndroidNotificationPlatform.getDetectedDualApps();
-    } on Exception catch (error) {
-      debugPrint('Could not fetch detected dual apps: $error');
+    } catch (error, stack) {
+      debugPrint('Could not fetch detected dual apps: $error\n$stack');
       return;
     }
     if (!mounted ||
         resetGeneration != _dualAppResetGeneration ||
-        !_canShowDashboardPrompt() ||
+        !_canShowDualAppPrompt() ||
         detected.isEmpty) {
       return;
     }
@@ -263,7 +287,9 @@ class MainNavigationShellState extends State<MainNavigationShell>
       ...widget.repository.managedApps,
       ...widget.repository.historyApps,
     ];
-    final knownAppKeys = {for (final a in allActiveApps) a.appKey};
+    final knownAppKeys = {
+      for (final app in widget.repository.allManagedApps) app.appKey,
+    };
     final originalsByPackage = <String, ManagedApp>{
       for (final a in allActiveApps)
         if (a.userId == 0) a.packageName: a,
@@ -276,25 +302,32 @@ class MainNavigationShellState extends State<MainNavigationShell>
           _presentedDualAppKeys.contains(dualApp.appKey)) {
         continue;
       }
-      final original = originalsByPackage[dualApp.packageName];
-      if (original == null) continue;
-      final rules = widget.repository.getRulesForApp(original.id);
-      if (!original.isHistoryOnly && rules.isEmpty) continue;
       candidate = dualApp;
-      originalApp = original;
+      originalApp = originalsByPackage[dualApp.packageName];
       break;
     }
 
-    if (candidate == null || originalApp == null) return;
-    if (!_canShowDashboardPrompt()) return;
+    if (candidate == null || !_canShowDualAppPrompt()) return;
     final selectedCandidate = candidate;
     final selectedOriginal = originalApp;
 
-    _showingDualAppSheet = true;
-    _dualAppPromptShownThisForeground = true;
-    _presentedDualAppKeys.add(selectedCandidate.appKey);
+    var showingSheet = false;
     try {
-      final originalRules = widget.repository.getRulesForApp(selectedOriginal.id);
+      if (!await AndroidNotificationPlatform.claimDualAppPrompt(selectedCandidate)) {
+        return;
+      }
+      if (!mounted ||
+          resetGeneration != _dualAppResetGeneration ||
+          !_canShowDualAppPrompt()) {
+        await AndroidNotificationPlatform.releaseDualAppPrompt(selectedCandidate);
+        return;
+      }
+      _showingDualAppSheet = true;
+      showingSheet = true;
+      _presentedDualAppKeys.add(selectedCandidate.appKey);
+      final originalRules = selectedOriginal == null
+          ? <ScheduleRule>[]
+          : widget.repository.getRulesForApp(selectedOriginal.id);
       final result = await showDualAppRulesSheet(
         context,
         dualApp: selectedCandidate,
@@ -303,7 +336,7 @@ class MainNavigationShellState extends State<MainNavigationShell>
         use24HourFormat: widget.repository.use24HourFormat,
       );
       if (!mounted || resetGeneration != _dualAppResetGeneration) return;
-      if (result == true) {
+      if (result == true && selectedOriginal != null) {
         try {
           if (widget.repository.allManagedApps.any(
             (app) => app.appKey == selectedCandidate.appKey,
@@ -340,15 +373,11 @@ class MainNavigationShellState extends State<MainNavigationShell>
             );
           }
         }
-      } else if (result == false) {
-        await AndroidNotificationPlatform.dismissDualAppPrompt(
-          selectedCandidate.appKey,
-        );
       }
     } on Exception catch (error) {
       debugPrint('Could not show dual app sheet: $error');
     } finally {
-      _showingDualAppSheet = false;
+      if (showingSheet) _showingDualAppSheet = false;
     }
   }
 

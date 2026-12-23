@@ -68,6 +68,9 @@ class AndroidNotificationBridge(
         NativeScheduleStore.onGlobalOverridesUpdatedListener = {
             mainHandler.post { channel.invokeMethod("onGlobalOverridesUpdated", null) }
         }
+        DualAppDetector.onDetectedClonesChanged = {
+            mainHandler.post { channel.invokeMethod("onDualAppsChanged", null) }
+        }
     }
 
     private fun startPermissionGrantWatcher() {
@@ -838,13 +841,37 @@ class AndroidNotificationBridge(
                 }
             }
             "getDetectedDualApps" -> {
+                val includeDismissed = call.argument<Boolean>("includeDismissed") == true
                 executor.execute {
                     try {
-                        val json = DualAppDetector.getDetectedClonesJson(context)
+                        val json = DualAppDetector.getDetectedClonesJson(context, includeDismissed)
                         mainHandler.post { result.success(json) }
                     } catch (e: Exception) {
                         mainHandler.post {
                             result.error("DUAL_APPS_ERROR", "Could not read detected dual apps", e.message)
+                        }
+                    }
+                }
+            }
+            "claimDualAppPrompt", "releaseDualAppPrompt" -> {
+                val appKey = call.argument<String>("appKey")
+                val generation = call.argument<Number>("resetGeneration")?.toLong()
+                if (appKey.isNullOrBlank() || generation == null) {
+                    result.error("INVALID_ARGUMENT", "A dual app key and reset generation are required", null)
+                    return
+                }
+                executor.execute {
+                    try {
+                        val claimed = if (call.method == "claimDualAppPrompt") {
+                            DualAppDetector.claimClonePrompt(context, appKey, generation)
+                        } else {
+                            DualAppDetector.releaseClonePrompt(context, appKey, generation)
+                            false
+                        }
+                        mainHandler.post { result.success(claimed) }
+                    } catch (e: Exception) {
+                        mainHandler.post {
+                            result.error("DUAL_APPS_ERROR", "Could not save dual app prompt state", e.message)
                         }
                     }
                 }

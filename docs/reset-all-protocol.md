@@ -84,8 +84,9 @@ The in-memory exact-open `PendingIntentCache` is cleared by Reset All (as well
 as Clear Log and swipe-delete) so cached notification launch intents do not
 persist past a reset.
 
-Detected Dual/Cloned app records and prompt dismissals are cleared natively via
-`DualAppDetector.reset(context)` during Reset All.
+Detected Dual/Cloned app records, legacy dismissals and prompt counts are
+cleared natively via `DualAppDetector.reset(context)` during Reset All. Stale
+pre-reset scans and prompt claims must not recreate this state afterward.
 
 Notification work queued before Reset All must not restore cleared Activity,
 Digest, clone detection or cached intents afterward. A snoozed notification

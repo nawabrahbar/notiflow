@@ -15,13 +15,14 @@ import 'sheet_elements.dart';
 Future<bool?> showDualAppRulesSheet(
   BuildContext context, {
   required DetectedDualApp dualApp,
-  required ManagedApp originalApp,
+  required ManagedApp? originalApp,
   required List<ScheduleRule> originalRules,
   required bool use24HourFormat,
 }) {
   final isDark = Theme.of(context).brightness == Brightness.dark;
   return showModalBottomSheet<bool>(
     context: context,
+    useRootNavigator: true,
     isScrollControlled: true,
     useSafeArea: true,
     showDragHandle: true,
@@ -80,7 +81,7 @@ class _DualAppRulesSheetContent extends StatelessWidget {
   });
 
   final DetectedDualApp dualApp;
-  final ManagedApp originalApp;
+  final ManagedApp? originalApp;
   final List<ScheduleRule> originalRules;
   final bool use24HourFormat;
 
@@ -88,10 +89,14 @@ class _DualAppRulesSheetContent extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final originalName = _safeDisplayName(originalApp.displayName);
+    final originalName = originalApp == null
+        ? null
+        : _safeDisplayName(originalApp!.displayName);
     final dualName = _safeDisplayName(dualApp.displayName);
     final showHistoryOnly =
-        originalApp.isHistoryOnly && originalRules.isEmpty;
+        originalApp?.isHistoryOnly == true && originalRules.isEmpty;
+    final canCopy = originalApp != null &&
+        (showHistoryOnly || originalRules.isNotEmpty);
 
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -100,8 +105,11 @@ class _DualAppRulesSheetContent extends StatelessWidget {
         sheetHeading(context, 'Cloned app detected', Icons.copy_all_rounded),
         const SizedBox(height: 16),
         Text(
-          'You have a cloned copy of $originalName ($dualName). '
-          'Would you like to apply the same rules from $originalName?',
+          canCopy
+              ? 'You have a cloned copy of $originalName ($dualName). '
+                  'Would you like to apply the same rules from $originalName?'
+              : 'A cloned app was detected: $dualName. '
+                  'You can configure it separately in Add Apps.',
           style: theme.textTheme.bodyMedium?.copyWith(
             color: colors.onSurfaceVariant,
             height: 1.45,
@@ -133,7 +141,7 @@ class _DualAppRulesSheetContent extends StatelessWidget {
               ),
             ),
           ])
-        else
+        else if (canCopy)
           sheetPanel(context, [
             sheetSectionHeading(
               context,
@@ -162,13 +170,14 @@ class _DualAppRulesSheetContent extends StatelessWidget {
               ],
           ]),
         const SizedBox(height: 12),
-        Text(
-          'You can edit or separate rules for $dualName anytime in Apps.',
-          style: theme.textTheme.bodySmall?.copyWith(
-            color: colors.onSurfaceVariant,
-            height: 1.4,
+        if (canCopy)
+          Text(
+            'You can edit or separate rules for $dualName anytime in Apps.',
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: colors.onSurfaceVariant,
+              height: 1.4,
+            ),
           ),
-        ),
         const SizedBox(height: 24),
         Align(
           alignment: Alignment.centerRight,
@@ -183,14 +192,13 @@ class _DualAppRulesSheetContent extends StatelessWidget {
                 onPressed: () => Navigator.pop(context, false),
                 child: const Text('Not now'),
               ),
-              FilledButton(
-                key: const ValueKey('dual-app-apply'),
-                style: sheetPrimaryStyle(context),
-                onPressed: (!showHistoryOnly && originalRules.isEmpty)
-                    ? null
-                    : () => Navigator.pop(context, true),
-                child: const Text('Apply same rules'),
-              ),
+              if (canCopy)
+                FilledButton(
+                  key: const ValueKey('dual-app-apply'),
+                  style: sheetPrimaryStyle(context),
+                  onPressed: () => Navigator.pop(context, true),
+                  child: const Text('Apply same rules'),
+                ),
             ],
           ),
         ),

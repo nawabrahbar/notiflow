@@ -326,6 +326,7 @@ class AndroidNotificationPlatform
       _channel.invokeMethod<String>('pickBackupFile');
 
   static final Set<VoidCallback> _activityUpdatedListeners = {};
+  static final Set<VoidCallback> _dualAppsChangedListeners = {};
   static final Set<VoidCallback> _globalOverridesListeners = {};
   static final Set<VoidCallback> _openDigestListeners = {};
   static final Set<VoidCallback> _openInsightsListeners = {};
@@ -337,6 +338,7 @@ class AndroidNotificationPlatform
     _channel.setMethodCallHandler((call) async {
       final listeners = switch (call.method) {
         'onActivityUpdated' => _activityUpdatedListeners,
+        'onDualAppsChanged' => _dualAppsChangedListeners,
         'onGlobalOverridesUpdated' => _globalOverridesListeners,
         'openDigest' => _openDigestListeners,
         'openInsights' => _openInsightsListeners,
@@ -357,6 +359,15 @@ class AndroidNotificationPlatform
 
   static void removeActivityUpdatedListener(VoidCallback listener) {
     _activityUpdatedListeners.remove(listener);
+  }
+
+  static void addDualAppsChangedListener(VoidCallback listener) {
+    _dualAppsChangedListeners.add(listener);
+    _ensureMethodCallHandler();
+  }
+
+  static void removeDualAppsChangedListener(VoidCallback listener) {
+    _dualAppsChangedListeners.remove(listener);
   }
 
   /// Registers a listener invoked when the catch-up notification is tapped
@@ -545,12 +556,17 @@ class AndroidNotificationPlatform
   }
 
   /// Fetches detected cloned / dual-profile apps from the native Android layer.
-  static Future<List<DetectedDualApp>> getDetectedDualApps() async {
+  static Future<List<DetectedDualApp>> getDetectedDualApps({
+    bool includeDismissed = false,
+  }) async {
     try {
       final String? raw = await _channel.invokeMethod<String>(
         'getDetectedDualApps',
+        {'includeDismissed': includeDismissed},
       );
-      if (raw == null || raw.isEmpty) return [];
+      if (raw == null || raw.isEmpty) {
+        throw StateError('Detected dual apps were not returned.');
+      }
       final List<dynamic> decoded = jsonDecode(raw) as List<dynamic>;
       return decoded
           .map(
@@ -558,21 +574,23 @@ class AndroidNotificationPlatform
                 DetectedDualApp.fromJson(Map<String, dynamic>.from(e as Map)),
           )
           .toList();
-    } on Exception {
+    } on MissingPluginException {
       return [];
     }
   }
 
-  /// Marks a detected dual-app prompt as dismissed so it won't re-prompt.
-  static Future<void> dismissDualAppPrompt(String appKey) async {
-    if (appKey.isEmpty) return;
-    try {
-      await _channel.invokeMethod<void>('dismissDualAppPrompt', {
-        'appKey': appKey,
-      });
-    } on Exception {
-      // No-op when running in tests or non-Android platform
-    }
+  static Future<bool> claimDualAppPrompt(DetectedDualApp app) async =>
+      await _channel.invokeMethod<bool>('claimDualAppPrompt', {
+        'appKey': app.appKey,
+        'resetGeneration': app.resetGeneration,
+      }) ??
+      false;
+
+  static Future<void> releaseDualAppPrompt(DetectedDualApp app) async {
+    await _channel.invokeMethod<bool>('releaseDualAppPrompt', {
+      'appKey': app.appKey,
+      'resetGeneration': app.resetGeneration,
+    });
   }
 
   /// Fetches the triage activity log JSON from the native Android store.

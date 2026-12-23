@@ -482,8 +482,13 @@ class ScheduleRepository extends ChangeNotifier {
 
   /// Adds a new managed application.
   Future<void> addApp(ManagedApp app) async {
+    if (_managedApps.any((a) => a.id == app.id && a.appKey != app.appKey)) {
+      throw StateError('An app with this ID already exists.');
+    }
     _managedApps.removeWhere(
-      (a) => a.id == app.id || a.packageName == app.packageName,
+      (a) => a.id == app.id ||
+          (a.packageName.toLowerCase() == app.packageName.toLowerCase() &&
+              a.userId == app.userId),
     );
     _managedApps.add(app);
     await _persist();
@@ -525,8 +530,9 @@ class ScheduleRepository extends ChangeNotifier {
     required String packageName,
     required String displayName,
     Uint8List? iconBytes,
+    int userId = 0,
   }) async {
-    final existing = _managedAppForPackage(packageName);
+    final existing = _managedAppForPackage(packageName, userId: userId);
     if (existing != null) {
       if (!existing.isHistoryOnly) {
         throw StateError(
@@ -540,6 +546,7 @@ class ScheduleRepository extends ChangeNotifier {
       ManagedApp(
         id: 'history_${packageName}_${now.microsecondsSinceEpoch}',
         packageName: packageName,
+        userId: userId,
         displayName: displayName,
         iconBytes: iconBytes,
         isHistoryOnly: true,
@@ -824,10 +831,10 @@ class ScheduleRepository extends ChangeNotifier {
     await _persist();
   }
 
-  ManagedApp? _managedAppForPackage(String packageName) {
+  ManagedApp? _managedAppForPackage(String packageName, {int userId = 0}) {
     final lower = packageName.toLowerCase();
     for (final a in _managedApps) {
-      if (a.packageName.toLowerCase() == lower) return a;
+      if (a.packageName.toLowerCase() == lower && a.userId == userId) return a;
     }
     return null;
   }

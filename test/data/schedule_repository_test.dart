@@ -1250,6 +1250,26 @@ void main() {
       expect(mockPlatform.lastSyncedApps, isEmpty);
     });
 
+    test('history recording keeps original and clone separate', () async {
+      await repository.startHistoryOnly(
+        packageName: pkg,
+        displayName: 'History App (Dual)',
+        userId: 999,
+      );
+      await repository.startHistoryOnly(
+        packageName: pkg,
+        displayName: 'History App',
+      );
+      expect(repository.historyApps.map((app) => app.userId).toSet(), {0, 999});
+      final clone = repository.historyApps.singleWhere((app) => app.userId == 999);
+      await repository.stopHistoryOnly(clone.id);
+      expect(repository.historyApps.single.userId, 0);
+
+      final restarted = ScheduleRepository(platformService: mockPlatform);
+      await restarted.initialize();
+      expect(restarted.historyApps.single.userId, 0);
+    });
+
     test(
       'saving rules promotes the existing app and protects its schedules',
       () async {

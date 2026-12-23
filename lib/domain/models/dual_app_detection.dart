@@ -4,12 +4,14 @@ class DetectedDualApp {
   final int userId;
   final String displayName;
   final DateTime detectedAt;
+  final int resetGeneration;
 
   const DetectedDualApp({
     required this.packageName,
     required this.userId,
     required this.displayName,
     required this.detectedAt,
+    this.resetGeneration = 0,
   }) : assert(userId != 0, 'DetectedDualApp userId must be non-zero');
 
   /// Composite key identifying this cloned app (`<packageName>#<userId>`).
@@ -20,12 +22,14 @@ class DetectedDualApp {
     int? userId,
     String? displayName,
     DateTime? detectedAt,
+    int? resetGeneration,
   }) {
     return DetectedDualApp(
       packageName: packageName ?? this.packageName,
       userId: userId ?? this.userId,
       displayName: displayName ?? this.displayName,
       detectedAt: detectedAt ?? this.detectedAt,
+      resetGeneration: resetGeneration ?? this.resetGeneration,
     );
   }
 
@@ -35,6 +39,7 @@ class DetectedDualApp {
       'userId': userId,
       'displayName': displayName,
       'detectedAt': detectedAt.toIso8601String(),
+      'resetGeneration': resetGeneration,
     };
   }
 
@@ -59,6 +64,7 @@ class DetectedDualApp {
       userId: userId,
       displayName: json['displayName'] as String,
       detectedAt: detectedAt,
+      resetGeneration: (json['resetGeneration'] as num?)?.toInt() ?? 0,
     );
   }
 

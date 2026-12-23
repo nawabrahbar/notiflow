@@ -9,6 +9,7 @@ import '../../data/repositories/schedule_repository.dart';
 import '../../data/services/installed_apps_cache.dart';
 import '../../domain/engine/app_category.dart';
 import '../../domain/models/managed_app.dart';
+import '../../platform/android_notification_platform.dart';
 import '../../platform/notification_platform_interface.dart';
 import '../theme/app_theme.dart';
 import '../widgets/stitch_header.dart';
@@ -46,7 +47,8 @@ class AddAppsScreen extends StatefulWidget {
   State<AddAppsScreen> createState() => _AddAppsScreenState();
 }
 
-class _AddAppsScreenState extends State<AddAppsScreen> {
+class _AddAppsScreenState extends State<AddAppsScreen>
+    with WidgetsBindingObserver {
   final Set<String> _busyPackages = {};
   // Space kept free at the end of the list so the last app can scroll
   // fully above the floating search bar.
@@ -72,6 +74,10 @@ class _AddAppsScreenState extends State<AddAppsScreen> {
   late bool _cacheLoaded;
   final Set<String> _pendingIconPackages = {};
   bool _loadingIcons = false;
+  List<DiscoveredAppInfo> _detectedClones = const [];
+  int _cloneLoadGeneration = 0;
+  bool _cloneLoadFailed = false;
+  bool _cloneLoading = false;
 
   @override
   void initState() {
@@ -80,8 +86,46 @@ class _AddAppsScreenState extends State<AddAppsScreen> {
     _cacheLoaded = _cache.isLoaded;
     _cache.addListener(_onCacheChanged);
     _cache.ensureLoaded();
+    WidgetsBinding.instance.addObserver(this);
+    AndroidNotificationPlatform.addDualAppsChangedListener(_refreshClones);
+    _refreshClones();
     _searchController.addListener(() => setState(() {}));
     widget.repository.addListener(_onRepositoryChanged);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _refreshClones();
+  }
+
+  Future<void> _refreshClones() async {
+    final generation = ++_cloneLoadGeneration;
+    if (mounted) setState(() => _cloneLoading = true);
+    try {
+      final detected = await AndroidNotificationPlatform.getDetectedDualApps(
+        includeDismissed: true,
+      );
+      if (!mounted || generation != _cloneLoadGeneration) return;
+      setState(() {
+        _detectedClones = {
+          for (final clone in detected)
+            clone.appKey: DiscoveredAppInfo(
+              packageName: clone.packageName,
+              displayName: clone.displayName,
+              userId: clone.userId,
+            ),
+        }.values.toList();
+        _cloneLoadFailed = false;
+        _cloneLoading = false;
+      });
+    } catch (error, stack) {
+      debugPrint('Could not load cloned apps: $error\n$stack');
+      if (!mounted || generation != _cloneLoadGeneration) return;
+      setState(() {
+        _cloneLoadFailed = true;
+        _cloneLoading = false;
+      });
+    }
   }
 
   void _onCacheChanged() {
@@ -187,6 +231,8 @@ class _AddAppsScreenState extends State<AddAppsScreen> {
 
   @override
   void dispose() {
+    AndroidNotificationPlatform.removeDualAppsChangedListener(_refreshClones);
+    WidgetsBinding.instance.removeObserver(this);
     widget.repository.removeListener(_onRepositoryChanged);
     _cache.removeListener(_onCacheChanged);
     _searchController.dispose();
@@ -195,15 +241,15 @@ class _AddAppsScreenState extends State<AddAppsScreen> {
   }
 
   Future<void> _runAppAction(
-    String packageName,
+    String appKey,
     Future<void> Function() action,
   ) async {
-    if (_busyPackages.contains(packageName)) return;
-    setState(() => _busyPackages.add(packageName));
+    if (_busyPackages.contains(appKey)) return;
+    setState(() => _busyPackages.add(appKey));
     try {
       await action();
     } catch (error, stack) {
-      debugPrint('App action failed for $packageName: $error\n$stack');
+      debugPrint('App action failed for $appKey: $error\n$stack');
       if (!mounted) return;
       final cause = error is NativeSyncException ? error.cause : error;
       AppToast.show(
@@ -214,7 +260,7 @@ class _AddAppsScreenState extends State<AddAppsScreen> {
         type: AppToastType.error,
       );
     } finally {
-      if (mounted) setState(() => _busyPackages.remove(packageName));
+      if (mounted) setState(() => _busyPackages.remove(appKey));
     }
   }
 
@@ -223,6 +269,7 @@ class _AddAppsScreenState extends State<AddAppsScreen> {
       packageName: app.packageName,
       displayName: app.displayName,
       iconBytes: _cache.iconFor(app.packageName) ?? app.iconBytes,
+      userId: app.userId,
     );
     if (!mounted) return;
     AppToast.show(context, message: 'History on for ${app.displayName}');
@@ -232,13 +279,14 @@ class _AddAppsScreenState extends State<AddAppsScreen> {
     await _cache.loadIcons([app.packageName]);
     if (!mounted) return;
     final existing = widget.repository.historyApps
-        .where((a) => a.packageName == app.packageName)
+        .where((a) => a.appKey == app.appKey)
         .firstOrNull;
     final now = DateTime.now();
     final pendingApp = ManagedApp(
       id: 'app_${app.packageName}_${now.microsecondsSinceEpoch}',
       displayName: app.displayName,
       packageName: app.packageName,
+      userId: app.userId,
       iconBytes: _cache.iconFor(app.packageName) ?? app.iconBytes,
       createdAt: now,
       updatedAt: now,
@@ -254,7 +302,7 @@ class _AddAppsScreenState extends State<AddAppsScreen> {
     );
     if (saved == true && mounted) {
       final savedApp = widget.repository.managedApps
-          .where((a) => a.packageName == app.packageName)
+          .where((a) => a.appKey == app.appKey)
           .firstOrNull;
       if (savedApp != null) {
         await Navigator.of(context).push(
@@ -298,30 +346,53 @@ class _AddAppsScreenState extends State<AddAppsScreen> {
         : AppTheme.lightOnSecondaryContainer;
 
     final query = _searchController.text.trim().toLowerCase();
-    final managedPackageNames =
+    final managedAppKeys =
         (widget.historyManagement
                 ? widget.repository.allManagedApps.where(
                     (a) => !a.isHistoryOnly,
                   )
                 : widget.repository.managedApps)
-            .map((a) => a.packageName)
+            .map((a) => a.appKey)
             .toSet();
-    final historyPackages = widget.repository.historyApps
-        .map((a) => a.packageName)
+    final historyAppKeys = widget.repository.historyApps
+        .map((a) => a.appKey)
         .toSet();
 
-    final installedPackages = _cache.apps.map((a) => a.packageName).toSet();
-    final apps = [
+    final discoveredApps = [
       ..._cache.apps,
-      if (widget.historyManagement)
-        for (final app in widget.repository.historyApps)
-          if (!installedPackages.contains(app.packageName))
-            DiscoveredAppInfo(
-              packageName: app.packageName,
-              displayName: app.displayName,
-              iconBytes: app.iconBytes,
-            ),
+      for (final clone in _detectedClones)
+        DiscoveredAppInfo(
+          packageName: clone.packageName,
+          displayName: clone.displayName,
+          userId: clone.userId,
+          isSystemApp: _cache.appFor(clone.packageName)?.isSystemApp ?? false,
+          androidCategory:
+              _cache.appFor(clone.packageName)?.androidCategory ?? -1,
+        ),
     ];
+    final discoveredKeys = discoveredApps.map((a) => a.appKey).toSet();
+    final apps = [
+      ...discoveredApps,
+      for (final app in widget.repository.allManagedApps)
+        if (!discoveredKeys.contains(app.appKey) &&
+            (app.userId != 0 ||
+                (widget.historyManagement && app.isHistoryOnly)))
+          DiscoveredAppInfo(
+            packageName: app.packageName,
+            displayName: app.displayName,
+            iconBytes: app.iconBytes,
+            userId: app.userId,
+          ),
+    ];
+    final moveApps = <String, DiscoveredAppInfo>{};
+    for (final app in apps) {
+      moveApps.putIfAbsent(app.packageName, () => app);
+    }
+    final displayNameCounts = <String, int>{};
+    for (final app in apps) {
+      final name = app.displayName.toLowerCase();
+      displayNameCounts[name] = (displayNameCounts[name] ?? 0) + 1;
+    }
     final filteredApps = apps.where((app) {
       final matchesQuery =
           query.isEmpty ||
@@ -337,18 +408,18 @@ class _AddAppsScreenState extends State<AddAppsScreen> {
     if (widget.historyManagement) {
       filteredApps.sort((a, b) {
         final selected =
-            (historyPackages.contains(b.packageName) ? 1 : 0) -
-            (historyPackages.contains(a.packageName) ? 1 : 0);
+            (historyAppKeys.contains(b.appKey) ? 1 : 0) -
+            (historyAppKeys.contains(a.appKey) ? 1 : 0);
         if (selected != 0) return selected;
         final name = a.displayName.toLowerCase().compareTo(
           b.displayName.toLowerCase(),
         );
-        return name != 0 ? name : a.packageName.compareTo(b.packageName);
+        return name != 0 ? name : a.appKey.compareTo(b.appKey);
       });
     }
     _syncShownApps(
       filteredApps,
-      '$query|$_selectedCategory|${filteredApps.map((app) => app.packageName).join('|')}',
+      '$query|$_selectedCategory|${filteredApps.map((app) => app.appKey).join('|')}',
     );
 
     return Scaffold(
@@ -386,6 +457,22 @@ class _AddAppsScreenState extends State<AddAppsScreen> {
                   ),
                   child: Column(
                     children: [
+                      if (_cloneLoadFailed)
+                        Row(
+                          key: const ValueKey('clone-load-error'),
+                          children: [
+                            const Expanded(
+                              child: Text(
+                                'Could not refresh cloned apps. Some may be missing.',
+                              ),
+                            ),
+                            TextButton(
+                              key: const ValueKey('clone-load-retry'),
+                              onPressed: _cloneLoading ? null : _refreshClones,
+                              child: Text(_cloneLoading ? 'Retrying…' : 'Retry'),
+                            ),
+                          ],
+                        ),
                       if (widget.historyManagement) ...[
                         const Padding(
                           padding: EdgeInsets.only(bottom: 12),
@@ -516,9 +603,11 @@ class _AddAppsScreenState extends State<AddAppsScreen> {
                                                                     context,
                                                                     app:
                                                                         filteredApps[index],
-                                                                    isManaged: managedPackageNames.contains(
+                                                                    showProfile: filteredApps[index].userId != 0 &&
+                                                                        displayNameCounts[filteredApps[index].displayName.toLowerCase()]! > 1,
+                                                                    isManaged: managedAppKeys.contains(
                                                                       filteredApps[index]
-                                                                          .packageName,
+                                                                          .appKey,
                                                                     ),
                                                                     isDark:
                                                                         isDark,
@@ -566,9 +655,11 @@ class _AddAppsScreenState extends State<AddAppsScreen> {
                                                                       context,
                                                                       app:
                                                                           filteredApps[index],
-                                                                      isManaged: managedPackageNames.contains(
+                                                                      showProfile: filteredApps[index].userId != 0 &&
+                                                                          displayNameCounts[filteredApps[index].displayName.toLowerCase()]! > 1,
+                                                                      isManaged: managedAppKeys.contains(
                                                                         filteredApps[index]
-                                                                            .packageName,
+                                                                            .appKey,
                                                                       ),
                                                                       isDark:
                                                                           isDark,
@@ -635,7 +726,7 @@ class _AddAppsScreenState extends State<AddAppsScreen> {
                                             context,
                                             repository: widget.repository,
                                             category: _selectedCategory,
-                                            apps: apps,
+                                            apps: moveApps.values.toList(),
                                           );
                                           if (moved == true &&
                                               context.mounted) {
@@ -665,6 +756,7 @@ class _AddAppsScreenState extends State<AddAppsScreen> {
   Widget _buildAppItem(
     BuildContext context, {
     required DiscoveredAppInfo app,
+    required bool showProfile,
     required bool isManaged,
     required bool isDark,
     required Color container,
@@ -678,9 +770,14 @@ class _AddAppsScreenState extends State<AddAppsScreen> {
     required Color onSecContainer,
   }) {
     final historyApp = widget.repository.historyApps
-        .where((a) => a.packageName == app.packageName)
+        .where((a) => a.appKey == app.appKey)
         .firstOrNull;
-    final busy = _busyPackages.contains(app.packageName);
+    final busy = _busyPackages.contains(app.appKey);
+    final status = historyApp != null
+        ? (historyApp.isDormantVault ? 'Waiting for install' : 'History on')
+        : widget.historyManagement && isManaged
+        ? 'Using rules'
+        : appCategoryLabel(widget.repository.categoryForApp(app)).toUpperCase();
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
@@ -707,7 +804,7 @@ class _AddAppsScreenState extends State<AddAppsScreen> {
             ),
             clipBehavior: Clip.antiAlias,
             child: _AppIcon(
-              key: ValueKey('app-icon-${app.packageName}'),
+              key: ValueKey('app-icon-${app.appKey}'),
               app: app,
               placeholder: Icon(
                 appIconFallback(app.displayName),
@@ -736,14 +833,7 @@ class _AddAppsScreenState extends State<AddAppsScreen> {
                 ),
                 const SizedBox(height: 2),
                 Text(
-                  historyApp != null
-                      ? (historyApp.isDormantVault
-                            ? 'Waiting for install'
-                            : 'History on')
-                      : widget.historyManagement && isManaged
-                      ? 'Using rules'
-                      : appCategoryLabel(widget.repository.categoryForApp(app))
-                            .toUpperCase(),
+                  showProfile ? 'Profile ${app.userId} · $status' : status,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: GoogleFonts.plusJakartaSans(
@@ -761,11 +851,11 @@ class _AddAppsScreenState extends State<AddAppsScreen> {
           // Add / Configured Action
           if (!isManaged && widget.historyManagement) ...[
             Checkbox(
-              key: ValueKey('history-toggle-${app.packageName}'),
+              key: ValueKey('history-toggle-${app.appKey}'),
               value: historyApp != null,
               onChanged: busy
                   ? null
-                  : (selected) => _runAppAction(app.packageName, () async {
+                  : (selected) => _runAppAction(app.appKey, () async {
                       if (selected == true) {
                         await _recordHistory(app);
                       } else if (historyApp != null) {
@@ -783,10 +873,10 @@ class _AddAppsScreenState extends State<AddAppsScreen> {
             const SizedBox.shrink(),
           ] else if (historyApp != null) ...[
             TextButton(
-              key: ValueKey('add-app-${app.packageName}'),
+              key: ValueKey('add-app-${app.appKey}'),
               onPressed: busy
                   ? null
-                  : () => _runAppAction(app.packageName, () => _addApp(app)),
+                  : () => _runAppAction(app.appKey, () => _addApp(app)),
               child: const Text('Add rules'),
             ),
           ] else if (isManaged) ...[
@@ -811,7 +901,7 @@ class _AddAppsScreenState extends State<AddAppsScreen> {
               ),
               onPressed: () {
                 final managedApp = widget.repository.managedApps
-                    .where((a) => a.packageName == app.packageName)
+                    .where((a) => a.appKey == app.appKey)
                     .firstOrNull;
                 if (managedApp == null) return;
                 Navigator.of(context).push(
@@ -846,7 +936,7 @@ class _AddAppsScreenState extends State<AddAppsScreen> {
             ),
           ] else ...[
             ElevatedButton(
-              key: ValueKey('add-app-${app.packageName}'),
+              key: ValueKey('add-app-${app.appKey}'),
               style: ElevatedButton.styleFrom(
                 backgroundColor: isDark
                     ? AppTheme.darkPrimaryContainer
@@ -868,7 +958,7 @@ class _AddAppsScreenState extends State<AddAppsScreen> {
               ),
               onPressed: busy
                   ? null
-                  : () => _runAppAction(app.packageName, () => _addApp(app)),
+                  : () => _runAppAction(app.appKey, () => _addApp(app)),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
