@@ -371,6 +371,7 @@ flowchart TD
   * **Filter Bar**:
     - Filters in order: `All`, `Digest`, `History`, `Silenced`, `Allowed`.
     - **History** shows events captured through History-only tracking, not every event for currently selected apps. A floating **Manage apps** button appears only here, with Rules-style colours and the shared smooth scroll-driven label animation.
+    - The header filter sheet selects app profiles, local date ranges and, on Digest, unread records. App/date choices persist across tabs for the app session; **Apply** commits draft choices.
   * **Notification Event Stream**:
     - App icon, notification title, timestamp, and action badge (`SILENCED` in amber/coral, `ALLOWED` in green).
     - History-only events show a single **History** status pill in the same position as **Silenced** / **Allowed**, replacing rather than adding to that delivery-status pill. Quick Mute can still silence these events; All / History / Silenced share the same stored notification, not copies. Stopping recording or adding rules does not relabel old events.
@@ -380,31 +381,32 @@ flowchart TD
     - The log shows immediately; app names and icons come from the shared installed-apps list, and only icons of apps in the log are fetched.
     - Entries from apps that are no longer installed are greyed out and labelled *"Uninstalled"*.
     - **Swipe right to delete** (left to right) (phone and tablet): a soft light-red *"Delete"* background appears on the left and the card goes at once, with an *"Undo"* toast for 4 seconds; the database delete only happens when the toast closes without Undo. A grouped card deletes all of its messages. The details sheet also has a *"Delete"* button. Deleted messages also leave their Catch-Up Digest card; a digest card with nothing left disappears.
-    - **Digest cards** can be swiped right too, which deletes every message that rule window silenced (from the digest and the log), with the same Undo.
-  * **Header Action**: *"Clear Log"* button to wipe stored triage history.
+    - **Digest cards** can be swiped right too, deleting only matching records from Digest and the log, with the same Undo.
+  * **Clear Log** deletes matching records across Activity views, for selected app profiles or all matching profiles.
 
 ---
 
 ### Page 11: Settings Screen (`SettingsScreen`)
 
-* **Purpose**: Categorized central controls for Notification Access (Focus Shield), Saved Rules, notification & triage behavior, selective `.notiflow` backups, Dormant Vault, on-device privacy & audit, What's new, Rate Notiflow, updates, licenses, Reset All, and icon-only links to Notiflow's Instagram and Threads profiles. Full layout and responsive spec: [`docs/settings-layout.md`](docs/settings-layout.md).
+* **Purpose**: Categorized central controls for Notification Access (Focus Shield), Saved Rules, notification & triage behavior, Appearance, selective `.notiflow` backups, Dormant Vault, on-device privacy & audit, What's new, Rate Notiflow, updates, licenses, Reset All, and icon-only links to Notiflow's Instagram and Threads profiles. Full layout and responsive spec: [`docs/settings-layout.md`](docs/settings-layout.md).
 * **Responsive Navigation**:
-  * **Phone & Portrait Tablet (`< 900 dp`) — Root Hub → Sub-Pages**: Shows the conditional `AppUpdateNotice`, the **Focus Shield** status card (`Manage Notification Access`), a grouped card of five categories (each pushing a sub-page with a borderless header, Back button, category title, and `StitchThemeSwitch`), the Instagram and Threads icons with **Follow for updates!** at the bottom of the root hub, and the tappable **Notiflow** version footer (`100% On-Device · Zero Telemetry · Offline Engine`) on the About sub-page.
-  * **Wide Tablet (`>= 900 dp`) — Master-Detail Split View**: `340 dp` left master pane with `AppUpdateNotice`, a compact **Focus Shield** card (`ENGINE & BACKGROUND SERVICES`), the five-category selector, and the icon-only social links at the bottom; `Expanded` right detail pane displaying the selected category's sections.
-* **Five Settings Categories**:
+  * **Phone & Portrait Tablet (`< 900 dp`) — Root Hub → Sub-Pages**: Shows the conditional `AppUpdateNotice`, the **Focus Shield** status card (`Manage Notification Access`), six categories (each pushing a sub-page with a borderless header, Back button and category title), and social links.
+  * **Wide Tablet (`>= 900 dp`) — Master-Detail Split View**: `340 dp` left master pane with `AppUpdateNotice`, a compact **Focus Shield** card (`ENGINE & BACKGROUND SERVICES`), the six-category selector, and the icon-only social links at the bottom; `Expanded` right detail pane displaying the selected category's sections.
+* **Settings Categories**:
   1. **Saved Rules**: Fixed *Focus Hours* default rule (`DEFAULT`), custom saved rule templates (Edit / Delete), and **Add rule**.
   2. **Notifications & Behavior** (shows a live summary subtitle and an error-colored attention dot when either summary notification toggle is active without `POST_NOTIFICATIONS` permission):
      - **Triage & Automation Preferences**: **Keep Unmanaged Apps Untouched** and **24-Hour Time Format** toggles.
      - **Catch-up Digest**: **Daily Catch-up Summary** toggle (shows `NEEDS PERMISSION` only when permission is missing), customizable **Morning** (default `7:00 AM`) and **Evening** (default `7:00 PM`) time pickers (`>= 1 hour` apart, formatted in 12h/24h), one reset control that restores both defaults, and **Allow Notiflow Notifications** when needed.
      - **Overnight Quick Mute**: Customizable **Start** (default `9:00 PM`) and **End** (default `6:00 AM`) time pickers (`>= 1 hour` apart, formatted in 12h/24h) with one reset control restoring defaults; directly reachable by long-pressing **Overnight** on the Dashboard.
      - **Weekly Insights**: **Collect Insights** toggle and **Sunday Insights Summary** toggle (Sunday `9:00 AM` / `09:00` weekly recap; disabled when **Collect Insights** is off; shows `NEEDS PERMISSION` and **Allow Notiflow Notifications** only when permission is missing and Daily Catch-up Summary is off; no `ALLOWED` badge).
-  3. **Backup & Data**:
+  3. **Appearance**: System, Light or Dark theme, applied immediately.
+  4. **Backup & Data**:
      - **Rules Backup & Portability**: **Export Rules** / **Export Rules Backup** (opens selective export sheet before the system save picker), **Import Rules** / **Import Rules Backup** (opens system file picker and selective restore flow, then **Import complete** summary sheet), and **Dormant Vault** (`N APPS` / `N APP` pill opening the vaulted uninstalled-apps sheet).
      - **Insights Data**: **Weekly Insights Data** card and **Clear Insights data** action (clears 30-day aggregate counts while keeping Activity and settings).
      - **Danger Zone**: **Reset All** button opening a confirmation dialog to clear local apps, schedules, saved rules, overrides, Activity, Digest, and Insights while restoring default settings.
-  4. **Privacy & Security**:
+  5. **Privacy & Security**:
      - **On-Device Integrity & Storage**: **Encrypted Locally** (phone) / **Encrypted Local Storage** (tablet) with `AES-256` badge, **Zero Telemetry Guarantee** (*"No internet needed. Your data stays on this phone."* / *"this device"*), and **View Security & Privacy Audit Report** modal sheet.
-  5. **About & Updates**:
+  6. **About & Updates**:
      - **What's new** (opens the interactive What's New sheet) and **Rate Notiflow** (opens Google Play via native intent).
      - On phone (`< 600 dp`): **Open-source Licenses** entry; version checks use the Root Hub footer (`Notiflow vX.Y.Z`, showing status text only while checking/downloading/installing).
      - On tablet (`>= 600 dp`): **Diagnostics & System Metrics** plus the **Notiflow** version card with **Check for updates** (or active update action), conditional **Open Google Play**, and **Licenses**.
@@ -421,7 +423,7 @@ flowchart TD
   * **Step 2 Button (`Open Notification Access`)**: Directly opens Notification Access via `ACTION_NOTIFICATION_LISTENER_SETTINGS` where the toggle switch is now enabled.
 
 ### Borderless headers and soft scroll edges
-* Headers retain the single-page look: no bottom border, divider or added shadow. Titles and theme controls stay sharp.
+* Headers retain the single-page look: no bottom border, divider or added shadow. Titles and actions stay sharp.
 * `HeaderScrollTransition` in `lib/presentation/widgets/stitch_header.dart` softens the top **24 dp** of a scrolling viewport with a clipped, lightly blurred backdrop (sigma 4) and a gradient into the surrounding surface.
 * The effect appears only after vertical content has scrolled away from the top, fades in/out over **150 ms**, and disappears completely at the top. Reduced-motion mode switches immediately. Restored scroll positions and viewport/content size changes are handled; horizontal filters do not activate it.
 * Applied on phone and tablet to Dashboard, Rules, Settings, App Details, every schedule editor mode, Activity/Digest, Add Apps/History management, bulk rule panels/review, permission recovery, onboarding and import. Fixed filters and panel headings remain outside the effect: the transition follows their list's actual clipping edge.

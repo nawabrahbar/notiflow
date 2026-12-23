@@ -49,10 +49,15 @@ unchanged. See the [animation protocol](animation-protocol.md).
 
 Phone and tablet navigation is **Dashboard | Apps | Activity | Settings**.
 The Apps page header is **Apps**. Its Rules and History tabs have no counts or
-selected checkmark and default to Rules on each visit. Both sections show the
-same **MANAGED APPS** heading with their own count, including zero. Rules
-retains **Apply rules**; History rows open their recording actions. Each tab
-opens the relevant Add Apps flow. See [History-only tracking](history-only.md).
+selected checkmark and default to Rules on each visit. Rules groups managed apps
+under **RESTING NOW** when their current decision is muted and **CAN REACH YOU**
+when it is allowed. Paused and known uninstalled apps appear separately under
+**PAUSED & UNAVAILABLE**. Each heading shows its own count; the first two remain
+visible when empty. Grouping and card badges use the same decision and refresh
+with repository changes, schedule-minute boundaries, override transitions and
+foreground resume. Rules retains **Apply rules** and selection across groups.
+History keeps its **MANAGED APPS** heading and recording actions. Each tab opens
+the relevant Add Apps flow. See [History-only tracking](history-only.md).
 Rules and History app cards share their surface, outline, typography, icon
 slot, spacing and chevron. History cards show recording status and omit the
 Rules-only monitoring switch; tapping a History card opens its actions.
@@ -77,34 +82,69 @@ coverage is incomplete. Existing rules remain.
 Activity and Digest distinguish original and cloned apps by Android profile.
 Their conversations and Digest windows remain separate even when their package
 names match. Legacy records without profile information remain attributed to
-the primary profile. Clear Log's app selection remains package-scoped.
+the primary profile.
 
-## Scoped Clear Log
+## Activity filters and deletion
 
-Clear Log captures the active filter when opening its selection sheet.
-Only apps with entries in that scope appear. App rows use display names,
-icons or fallback icons, and the **APPS TO CLEAR** heading. The sheet uses the
-shared heading, section heading and panel elements also used by backup sheets.
+The Activity header opens a filter sheet for app profiles and dates. The Apps
+section starts expanded; its **Apps** heading toggles the list, with a chevron
+aligned to the right. Screen readers receive the selection
+summary. Initially the list shows up to ten app profiles; **+ more** reveals
+ten more per tap, expanding the list without a separate scroll area. With more
+than fifteen profiles, **Search apps** filters all display names locally and
+starts again with up to ten matching profiles. Clearing the search restores the
+first batch without changing selections; no matches are shown separately from
+no apps. The sheet itself scrolls without a visible scrollbar.
+Collapsing it preserves the draft selection. App choices are
+independent for original and cloned profiles.
+Original apps have no profile
+subtitle; identified clones have a smaller **Cloned** subtitle. When clone
+identity is uncertain or multiple profiles need distinguishing, the profile
+number remains visible. Date choices are All, Today,
+Last 7 days, Last 30 days and an inclusive custom range, interpreted as local
+calendar days. The Digest tab additionally offers Unread only at the top of
+the sheet, above the app and date sections. App and date
+filters stay applied across all five tabs; Unread is remembered but applies only
+to Digest. Filters last for the current app session and Reset All clears them.
+The filter icon indicates filters effective on the current tab. When any are
+effective, it shares a compact, softly outlined group with a clear icon whose
+inner edge rounds toward the icon. Each action retains a 48 dp touch target;
+the clear icon resets app, date and remembered Digest unread filters without
+opening the sheet. Clearing does not delete Activity records. The group returns
+to a single filter icon when no filters are effective on the current tab. Over
+250 ms, the filter icon slides left before the clear icon scales and fades in
+with the outline; on clearing, the clear icon and outline disappear before the filter
+icon returns. After applying in the sheet, filtering takes effect immediately,
+and the header transition begins once the sheet finishes closing so it remains
+visible. Reduced-motion settings show the final state immediately.
+Date preset rows use the denser radio-list layout while retaining accessible
+touch targets and normal text scaling.
 
-| Scope | Effect |
-| --- | --- |
-| All | Delete notification details and related Digest entries |
-| Digest | Remove Digest membership from active and ended windows; keep Activity records, Insights counts and held notifications |
-| History | Delete History-source records and their related Digest entries |
-| Silenced | Delete silenced records and related Digest entries |
-| Allowed | Delete allowed non-History records |
+The filter sheet shares Clear Activity's panel, app-row, icon and secondary
+button styling. Clear and Cancel scroll with the filters; a text-only Apply
+button floats above the content. At the bottom, the same Apply button aligns
+after Clear and Cancel, matching their height and corner radius;
+the actions wrap when needed for the available width or text scale.
+The sheet edits a draft. **Clear** resets the draft and **Apply** commits it;
+Cancel, Back or dismissal leave the applied filters unchanged. Counts and
+grouping use the matching events, not hidden events. Opening a filtered Digest
+card marks only displayed versions read. When Unread is active, read messages
+remain visible in the expanded card until it is closed; the card cannot be
+swiped during that temporary state.
 
-Deleting a record also removes it from other filters where that same record
-appeared; these are overlapping views, not independent copies. Insights counts
-remain. Recording configuration and schedules are unchanged.
+Clear Log captures matching records when the selection sheet opens. It lists
+only matching app profiles, using display names and icons. Its compact
+**APPS TO CLEAR** heading uses the shared small section-heading variant. The
+icon-only clear-all action has an accessible scope label and requires a
+confirmation; Clear selected applies to the selected profiles. Swiping a card
+offers Undo. Both actions delete the selected records from every Activity view,
+including Digest; hidden records and records that arrive or change after the
+snapshot are preserved. Delete failures and stale records are reported.
 
-The separate **Clear All** action sits above app selection and requires
-confirmation for the captured scope. Cancel returns to the sheet without
-clearing and preserves selections. **Clear selected** acts only on selected
-apps in that scope. Empty scopes report that they are already empty.
-This is not Reset All.
-New notifications in an active window can appear in Digest after it is
-cleared. Held notifications keep their existing release schedule.
+Activity views overlap rather than storing independent copies. Deletion does not
+clear Insights aggregates, schedules or held notifications, and does not delete
+the source app's notification. New notifications can appear in active Digest
+windows. Clear Log is not Reset All.
 
 ## Quick Mute presentation
 
@@ -152,8 +192,5 @@ alignment, and light/dark phone/tablet text contrast. Debug builds were
 installed and launched on the connected Android phone without clearing data.
 Installation is not proof of every visual or notification-policy scenario.
 
-Scoped deletion has widget and native instrumentation coverage in the
-repository; this documentation update did not rerun those suites. Further
-device checks should cover cancellation, overlapping History/Silenced records,
-Digest-only removal, newly arriving notifications while a clear sheet is open,
-TalkBack and extreme text scaling.
+Scoped deletion and filters have focused widget and database tests. Real-device
+checks should cover concurrent arrivals, TalkBack and extreme text scaling.

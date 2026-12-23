@@ -21,8 +21,8 @@ final ValueNotifier<ThemeMode> themeModeNotifier =
     ValueNotifier<ThemeMode>(ThemeMode.system);
 
 Future<void> updateAppThemeMode(ThemeMode mode) async {
+  final previousMode = themeModeNotifier.value;
   themeModeNotifier.value = mode;
-  final prefs = await SharedPreferences.getInstance();
   final String key;
   switch (mode) {
     case ThemeMode.light:
@@ -35,8 +35,21 @@ Future<void> updateAppThemeMode(ThemeMode mode) async {
       key = 'system';
       break;
   }
-  await prefs.setString('pref_theme_mode', key);
-  await AndroidNotificationPlatform.setAppThemeMode(key);
+  try {
+    final prefs = await SharedPreferences.getInstance();
+    if (!await prefs.setString('pref_theme_mode', key)) {
+      throw StateError('Could not save theme preference');
+    }
+  } catch (_) {
+    themeModeNotifier.value = previousMode;
+    rethrow;
+  }
+  try {
+    await const MethodChannel('com.notificationhandler/bridge')
+        .invokeMethod<void>('setAppThemeMode', {'mode': key});
+  } on MissingPluginException {
+    // Theme synchronization is unavailable on non-Android platforms.
+  }
 }
 
 /// Phones (shortest side under 600dp) stay in portrait; tablets may rotate.

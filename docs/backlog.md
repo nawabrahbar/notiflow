@@ -279,8 +279,10 @@ TalkBack and manual device interaction were not exercised in this pass.
   Dashboard Catch-up. Opening a window marks its currently seen notifications
   read, even while the rule is active. New notifications in that window make
   it unread again; the Dashboard count includes only unseen notifications.
-  Clearing Digest includes active windows, preserves Activity, Insights and
-  held notifications, and permits later notifications to appear again.
+  At the time this ticket was completed, clearing Digest preserved Activity,
+  Insights and held notifications. The newer Activity deletion behavior removes
+  matching Activity records across tabs while preserving Insights and held
+  notifications; later notifications can still appear again.
 - **Dependencies:** Existing rule-window eligibility, persisted reviewed state,
   Digest indicators and Dashboard pending counts; no dependency on another
   backlog item is established.

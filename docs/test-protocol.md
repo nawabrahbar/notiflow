@@ -77,6 +77,7 @@ Verified against the repository's existing test files:
 | --- | --- |
 | `test/domain/schedule_evaluator_test.dart` | Pure Dart schedule evaluation, overnight boundaries, recurrence days, overrides |
 | `test/domain/activity_grouping_test.dart` | Activity grouping and time-range summaries |
+| `test/domain/activity_filters_test.dart` | Activity date, app/profile and unread matching |
 | `test/domain/app_category_test.dart` | App category classification and sorting |
 | `test/domain/backup_rule_planner_test.dart` | Selective backup rule planning and merge helpers |
 | `test/domain/insights_test.dart` | Weekly Insights calculations, 7-day windows, coverage checks |
@@ -87,8 +88,12 @@ Verified against the repository's existing test files:
 | `test/data/app_rating_controller_test.dart` | Rate Notiflow eligibility, cooldown, prompt cap, `Reset All` wipe, themed dialog |
 | `test/platform/android_backup_snapshot_test.dart` | Platform channel serialization and error propagation for backup snapshots |
 | `test/platform/android_quick_mute_test.dart` | Atomic native Quick Mute commands, state decoding, commit/reconciliation/access error propagation |
+| `test/platform/android_activity_deletion_test.dart` | Versioned Activity deletion bridge payload and failures |
 | `test/presentation/quick_mute_widget_sync_test.dart` | Dashboard Quick Mute setup/failure/retry, expiry without a repository notification and responsive rendering |
 | `test/presentation/app_dialog_test.dart` | Shared themed dialogs (`AppConfirmationDialog`) layout, actions, themes |
+| `test/presentation/activity_filter_sheet_test.dart` | Filter-sheet selection, drafts, accessibility and layout |
+| `test/presentation/activity_filters_integration_test.dart` | Activity filtering, Digest review and version-safe scoped deletion |
+| `test/presentation/appearance_settings_test.dart` | Appearance selection, native synchronization, failure and reset |
 | `test/presentation/new_screens_test.dart` | End-to-end widget suite across Onboarding, Dashboard, Apps, Add Apps, App Details, Schedule Editor, Apply Rules, Activity/Digest, Clear Log, Insights, Dormant Vault, Updates, What's New, Rate Notiflow, Settings Hub/Split View, and Reset All |
 | `test/orientation_test.dart` | Portrait/landscape orientation and viewport adaptability |
 | `test/widget_test.dart` | Smoke widget test |

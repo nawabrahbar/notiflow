@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.SharedPreferences
 import android.app.AlarmManager
 import android.app.PendingIntent
+import androidx.core.app.NotificationManagerCompat
 import org.json.JSONObject
 import java.util.Calendar
 
@@ -1380,6 +1381,27 @@ class NativeScheduleStore(context: Context) {
 
     fun deleteActivityEvents(ids: List<Long>) = afterDelete {
         PendingIntentCache.removeByKeys(database.deleteEvents(ids))
+    }
+
+    class ActivityReconciliationException(
+        val deletion: NotiflowDatabase.ActivityDeletionResult,
+        cause: Exception
+    ) : Exception("Activity was deleted but notification reconciliation failed", cause)
+
+    fun deleteActivityEventVersions(
+        events: List<NotiflowDatabase.ActivityEventVersion>
+    ): NotiflowDatabase.ActivityDeletionResult {
+        val deletion = database.deleteActivityEventVersions(events)
+        try {
+            PendingIntentCache.removeByKeys(deletion.removedKeys)
+            if (deletion.deletedIds.isNotEmpty()) onActivityUpdatedListener?.invoke()
+            if (database.getShownUnreviewedWindows().isEmpty()) {
+                NotificationManagerCompat.from(appContext).cancel(DigestNotifier.NOTIFICATION_ID)
+            }
+        } catch (e: Exception) {
+            throw ActivityReconciliationException(deletion, e)
+        }
+        return deletion
     }
 
     fun deleteHistoryForApp(packageName: String) {

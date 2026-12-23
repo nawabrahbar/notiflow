@@ -136,7 +136,10 @@ When Notiflow silences an app during a rule window, the user has to open the Act
 - Opening an active or ended window marks the displayed event versions read after the database confirms the write. A subsequent arrival or update is unread, including when it races the review. Failures leave the indicator visible and show a retry message.
 - An identical repost with the same notification and conversation identity within the existing rapid-duplicate interval does not make a reviewed event unread; an identical later event, changed identity or changed displayed content does. An indistinguishable new alert inside that interval may still be treated as a repost. For redacted sensitive content, comparison uses a short-lived in-memory fingerprint; if it is unavailable after expiry or restart, the repost is conservatively treated as an update.
 - Database upgrades migrate existing window review state to its events, preserving reviewed and unread windows.
-- Digest-only Clear Log removes entries from active and ended windows without deleting their Activity records, Insights counts, or held notifications. Later notifications can appear in an active window again.
+- Clearing matching Digest records removes the same Activity records from all
+  tabs, while leaving Insights counts and held notifications intact. Later
+  notifications can appear in an active window again. See
+  [Activity filters and deletion](dashboard-activity-ui.md#activity-filters-and-deletion).
 - The Dashboard "review now" card counts only unreviewed items.
 - The next digest includes only new items.
 

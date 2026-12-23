@@ -202,7 +202,6 @@ class AppDetailsScreen extends StatelessWidget {
                         style: AppTheme.headerTitleStyle(context, textMain),
                       ),
                     ),
-                    const StitchThemeSwitch(),
                   ],
                 ),
               ),

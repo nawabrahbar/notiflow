@@ -533,7 +533,6 @@ class _ScheduleEditorScreenState extends State<ScheduleEditorScreen> {
                   style: AppTheme.headerTitleStyle(context, textMain),
                 ),
               ),
-              const StitchThemeSwitch(),
             ],
           ),
         ),

@@ -60,6 +60,10 @@ App update reminder dismissals and check cooldowns are memory-only and are
 cleared for the current Settings session on Reset All. Google Play owns any
 update download, which is not user data and is not cancelled by Reset All.
 
+Reset All returns Appearance to System in both Flutter and Android launch
+settings. It also clears the in-memory Activity app, date and unread filters
+for the current app session; filters are not persisted across restarts.
+
 Manual app-category overrides (`pref_app_categories`) are cleared in memory
 and from preferences by Reset All. Apps then use automatic classification
 again, including after restart. Portable backups do not include these overrides.

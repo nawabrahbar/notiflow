@@ -755,6 +755,50 @@ class AndroidNotificationBridge(
                     }
                 }
             }
+            "deleteActivityEventVersions" -> {
+                val items = call.argument<List<*>>("events")
+                fun version(item: Any?): Pair<Long, Long>? {
+                    val map = item as? Map<*, *> ?: return null
+                    val id = when (val value = map["id"]) {
+                        is Int -> value.toLong()
+                        is Long -> value
+                        is String -> value.toLongOrNull()
+                        else -> null
+                    }
+                    val revision = when (val value = map["revision"]) {
+                        is Int -> value.toLong()
+                        is Long -> value
+                        else -> null
+                    }
+                    return if (id == null || revision == null || id <= 0 || revision <= 0) null else id to revision
+                }
+                val events = items?.mapNotNull { item ->
+                    val pair = version(item) ?: return@mapNotNull null
+                    val summaries = (item as Map<*, *>)["hiddenSummaries"] as? List<*> ?: return@mapNotNull null
+                    val parsed = summaries.mapNotNull { version(it) }
+                    if (parsed.size != summaries.size) return@mapNotNull null
+                    NotiflowDatabase.ActivityEventVersion(
+                        pair.first, pair.second,
+                        parsed.map { NotiflowDatabase.ActivitySummaryVersion(it.first, it.second) }
+                    )
+                }
+                if (items == null || events == null || events.size != items.size || events.map { it.id }.distinct().size != events.size) {
+                    result.error("INVALID_ARGUMENT", "Unique Activity event versions are required", null)
+                    return
+                }
+                fun output(deletion: NotiflowDatabase.ActivityDeletionResult): Map<String, List<String>> =
+                    mapOf("deletedIds" to deletion.deletedIds.map(Long::toString), "staleIds" to deletion.staleIds.map(Long::toString))
+                dbExecutor.execute {
+                    try {
+                        val deletion = scheduleStore.deleteActivityEventVersions(events)
+                        mainHandler.post { result.success(output(deletion)) }
+                    } catch (e: NativeScheduleStore.ActivityReconciliationException) {
+                        mainHandler.post { result.error("ACTIVITY_RECONCILIATION_ERROR", e.message, output(e.deletion)) }
+                    } catch (e: Exception) {
+                        mainHandler.post { result.error("ACTIVITY_DELETE_ERROR", "Could not delete Activity", e.message) }
+                    }
+                }
+            }
             "deleteActivityEvents", "deleteDigestWindows" -> {
                 val ids = call.argument<List<Any>>("ids")
                     ?.mapNotNull { (it as? Number)?.toLong() ?: it.toString().toLongOrNull() }

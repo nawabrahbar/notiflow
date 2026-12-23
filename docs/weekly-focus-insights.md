@@ -49,7 +49,7 @@ started or there are no recorded events.
 ### Insights screen
 
 The dashboard card and report use the app's light/dark surfaces and typography.
-The report uses the standard page header and theme toggle; system Back returns
+The report uses the standard page header; system Back returns
 to the Dashboard. On tablets, report content remains centered and width-limited.
 The Recorded and Silenced summary counts animate from zero over 500 ms whenever
 the report is opened; later updates animate from the displayed value. With

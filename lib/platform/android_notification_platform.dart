@@ -645,6 +645,58 @@ class AndroidNotificationPlatform
     });
   }
 
+  /// Deletes only unchanged versions of the selected Activity records.
+  static Future<ActivityDeletionResult> deleteActivityEventVersions(
+    List<Map<String, dynamic>> events,
+  ) async {
+    if (events.isEmpty) return const ActivityDeletionResult([], []);
+    Map<String, int> version(Object? idValue, Object? revision) {
+      final id = int.tryParse(idValue.toString());
+      if (id == null || id <= 0 || revision is! int || revision <= 0) {
+        throw const FormatException('Invalid Activity event version');
+      }
+      return {'id': id, 'revision': revision};
+    }
+
+    final versions = events.map((event) {
+      final summaries = event['hiddenSummaryVersions'];
+      if (summaries is! List) {
+        throw const FormatException('Missing hidden summary snapshot');
+      }
+      final hiddenSummaries = summaries.map((summary) {
+        if (summary is! Map) {
+          throw const FormatException('Invalid hidden summary snapshot');
+        }
+        return version(summary['id'], summary['revision']);
+      }).toList();
+      return {
+        ...version(event['id'], event['activityRevision']),
+        'hiddenSummaries': hiddenSummaries,
+      };
+    }).toList();
+    final result = await _channel.invokeMethod<Object?>(
+      'deleteActivityEventVersions',
+      {'events': versions},
+    );
+    if (result is! Map ||
+        result['deletedIds'] is! List ||
+        result['staleIds'] is! List ||
+        !(result['deletedIds'] as List).every((id) => id is String) ||
+        !(result['staleIds'] as List).every((id) => id is String)) {
+      throw const FormatException('Invalid Activity deletion result');
+    }
+    final deleted = List<String>.from(result['deletedIds'] as List);
+    final stale = List<String>.from(result['staleIds'] as List);
+    final expected = versions.map((item) => item['id'].toString()).toSet();
+    final received = [...deleted, ...stale];
+    if (received.length != expected.length ||
+        received.toSet().length != received.length ||
+        !received.every(expected.contains)) {
+      throw const FormatException('Invalid Activity deletion result');
+    }
+    return ActivityDeletionResult(deleted, stale);
+  }
+
   /// Deletes single activity log entries (and their digest copies).
   static Future<void> deleteActivityEvents(List<String> ids) async {
     if (ids.isEmpty) return;
@@ -682,6 +734,13 @@ class AndroidNotificationPlatform
       // No-op when running in tests or non-Android platform
     }
   }
+}
+
+class ActivityDeletionResult {
+  const ActivityDeletionResult(this.deletedIds, this.staleIds);
+
+  final List<String> deletedIds;
+  final List<String> staleIds;
 }
 
 class DigestNotificationSettings {

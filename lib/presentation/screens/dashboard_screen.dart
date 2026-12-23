@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -230,6 +231,8 @@ class DashboardScreenState extends State<DashboardScreen>
   bool _fabExtended = true;
   bool _showHistoryApps = false;
   final Set<String> _busyHistoryApps = {};
+  Timer? _rulesRefreshTimer;
+  bool _isForeground = true;
 
   bool get _isHome => widget.view == DashboardView.home;
 
@@ -239,6 +242,7 @@ class DashboardScreenState extends State<DashboardScreen>
       _showHistoryApps = false;
       _selectedAppIds.clear();
     });
+    _scheduleRulesRefresh();
   }
 
   @override
@@ -249,6 +253,8 @@ class DashboardScreenState extends State<DashboardScreen>
     _platform = PlatformFactory.createPlatformService();
     _checkPermission();
     InstalledAppsCache.instance.addListener(_onInstalledAppsChanged);
+    widget.repository.addListener(_scheduleRulesRefresh);
+    _scheduleRulesRefresh();
     if (_isHome) {
       AndroidNotificationPlatform.addActivityUpdatedListener(
         _loadDigestSummary,
@@ -267,6 +273,8 @@ class DashboardScreenState extends State<DashboardScreen>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     InstalledAppsCache.instance.removeListener(_onInstalledAppsChanged);
+    widget.repository.removeListener(_scheduleRulesRefresh);
+    _rulesRefreshTimer?.cancel();
     AndroidNotificationPlatform.removeActivityUpdatedListener(
       _loadDigestSummary,
     );
@@ -282,9 +290,53 @@ class DashboardScreenState extends State<DashboardScreen>
   }
 
   @override
+  void didUpdateWidget(covariant DashboardScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.repository != widget.repository) {
+      oldWidget.repository.removeListener(_scheduleRulesRefresh);
+      widget.repository.addListener(_scheduleRulesRefresh);
+    }
+    if (oldWidget.repository != widget.repository ||
+        oldWidget.isActive != widget.isActive ||
+        oldWidget.view != widget.view) {
+      _scheduleRulesRefresh();
+    }
+  }
+
+  void _scheduleRulesRefresh() {
+    _rulesRefreshTimer?.cancel();
+    if (_isHome ||
+        !widget.isActive ||
+        !_isForeground ||
+        _showHistoryApps ||
+        widget.repository.managedApps.isEmpty) {
+      return;
+    }
+    final now = DateTime.now();
+    var next = DateTime(now.year, now.month, now.day, now.hour, now.minute + 1);
+    void consider(DateTime? candidate) {
+      if (candidate != null && candidate.isAfter(now) && candidate.isBefore(next)) {
+        next = candidate;
+      }
+    }
+    for (final app in widget.repository.managedApps) {
+      consider(widget.repository.evaluateApp(app, now).nextTransitionTime);
+    }
+    consider(widget.repository.scheduledGlobalMute?.startDateTime);
+    _rulesRefreshTimer = Timer(next.difference(now), () {
+      if (!mounted) return;
+      setState(() {});
+      _scheduleRulesRefresh();
+    });
+  }
+
+  @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    _isForeground = state == AppLifecycleState.resumed;
+    _scheduleRulesRefresh();
     if (state == AppLifecycleState.resumed) {
       _checkPermission();
+      if (!_isHome && widget.isActive && mounted) setState(() {});
       if (_isHome) _loadDigestSummary();
       if (_isHome) _loadInsights();
       if (_isHome) _loadActivityCounts();
@@ -808,7 +860,12 @@ class DashboardScreenState extends State<DashboardScreen>
     }
   }
 
-  Widget _buildManagedAppsHeader(int count, bool isDark) {
+  Widget _buildManagedAppsHeader(
+    int count,
+    bool isDark, {
+    String label = 'MANAGED APPS',
+    String countKey = 'managed-apps-count',
+  }) {
     final textMuted = isDark
         ? AppTheme.darkOnSurfaceVariant
         : AppTheme.lightOnSurfaceVariant;
@@ -821,7 +878,7 @@ class DashboardScreenState extends State<DashboardScreen>
     return Row(
       children: [
         Text(
-          'MANAGED APPS',
+          label,
           style: GoogleFonts.plusJakartaSans(
             fontSize: 11,
             fontWeight: FontWeight.w700,
@@ -838,7 +895,7 @@ class DashboardScreenState extends State<DashboardScreen>
           ),
           child: Text(
             '$count',
-            key: const ValueKey('managed-apps-count'),
+            key: ValueKey(countKey),
             style: GoogleFonts.plusJakartaSans(
               fontSize: 11,
               fontWeight: FontWeight.w700,
@@ -1635,6 +1692,42 @@ class DashboardScreenState extends State<DashboardScreen>
                     ],
                   );
 
+                  final restingApps = <ManagedApp>[];
+                  final reachableApps = <ManagedApp>[];
+                  final unavailableApps = <ManagedApp>[];
+                  final now = DateTime.now();
+                  for (final app in apps) {
+                    if (!app.enabled ||
+                        InstalledAppsCache.instance.isUninstalled(app.packageName)) {
+                      unavailableApps.add(app);
+                    } else if (widget.repository.evaluateApp(app, now).isBlocked) {
+                      restingApps.add(app);
+                    } else {
+                      reachableApps.add(app);
+                    }
+                  }
+                  final rulesSections = [
+                    (
+                      label: 'RESTING NOW',
+                      countKey: 'rules-resting-count',
+                      apps: restingApps,
+                      isBlocked: true,
+                    ),
+                    (
+                      label: 'CAN REACH YOU',
+                      countKey: 'rules-reachable-count',
+                      apps: reachableApps,
+                      isBlocked: false,
+                    ),
+                    if (unavailableApps.isNotEmpty)
+                      (
+                        label: 'PAUSED & UNAVAILABLE',
+                        countKey: 'rules-unavailable-count',
+                        apps: unavailableApps,
+                        isBlocked: false,
+                      ),
+                  ];
+
                   // RIGHT PANEL WIDGET (Managed Apps List)
                   final rightColumnContent = Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1700,10 +1793,31 @@ class DashboardScreenState extends State<DashboardScreen>
                         const SizedBox(height: 12),
                       ],
 
-                      _buildManagedAppsHeader(apps.length, isDark),
-                      const SizedBox(height: 12),
-
-                      // Managed Apps Cards
+                      for (final section in rulesSections) ...[
+                        _buildManagedAppsHeader(
+                          section.apps.length,
+                          isDark,
+                          label: section.label,
+                          countKey: section.countKey,
+                        ),
+                        const SizedBox(height: 12),
+                        for (final app in section.apps)
+                          _buildManagedAppCard(
+                            context,
+                            app: app,
+                            isBlocked: section.isBlocked,
+                            isDark: isDark,
+                            container: container,
+                            containerHigh: containerHigh,
+                            borderCol: borderCol,
+                            textMain: textMain,
+                            textMuted: textMuted,
+                            primary: primary,
+                            secondary: secondary,
+                            secContainer: secContainer,
+                            onSecContainer: onSecContainer,
+                          ),
+                      ],
                       if (apps.isEmpty) ...[
                         Container(
                           padding: const EdgeInsets.symmetric(
@@ -1755,46 +1869,106 @@ class DashboardScreenState extends State<DashboardScreen>
                             ],
                           ),
                         ),
-                      ] else ...[
-                        ...apps.map((app) {
-                          return _buildManagedAppCard(
-                            context,
-                            app: app,
-                            isDark: isDark,
-                            container: container,
-                            containerHigh: containerHigh,
-                            borderCol: borderCol,
-                            textMain: textMain,
-                            textMuted: textMuted,
-                            primary: primary,
-                            secondary: secondary,
-                            secContainer: secContainer,
-                            onSecContainer: onSecContainer,
-                          );
-                        }),
                       ],
                     ],
                   );
 
                   if (!_isHome) {
-                    final tabs = SegmentedButton<bool>(
-                      showSelectedIcon: false,
-                      segments: const [
-                        ButtonSegment(
-                          value: false,
-                          label: Text('Rules'),
+                    final colors = Theme.of(context).colorScheme;
+                    final tabAnimationDuration =
+                        MediaQuery.disableAnimationsOf(context)
+                        ? Duration.zero
+                        : const Duration(milliseconds: 500);
+                    final tabs = Container(
+                      key: const ValueKey('apps-mode-selector'),
+                      padding: const EdgeInsets.all(3),
+                      decoration: BoxDecoration(
+                        color: colors.surfaceContainerHighest,
+                        borderRadius: BorderRadius.circular(999),
+                        border: Border.all(
+                          color: colors.outlineVariant.withValues(alpha: 0.65),
                         ),
-                        ButtonSegment(
-                          value: true,
-                          label: Text('History'),
-                        ),
-                      ],
-                      selected: {_showHistoryApps},
-                      onSelectionChanged: (selection) => setState(() {
-                        _showHistoryApps = selection.single;
-                        _selectedAppIds.clear();
-                        _fabExtended = true;
-                      }),
+                      ),
+                      child: Stack(
+                        children: [
+                          Positioned.fill(
+                            child: IgnorePointer(
+                              child: AnimatedAlign(
+                                duration: tabAnimationDuration,
+                                curve: Curves.easeInOutCubic,
+                                alignment: _showHistoryApps
+                                    ? AlignmentDirectional.centerEnd
+                                    : AlignmentDirectional.centerStart,
+                                child: FractionallySizedBox(
+                                  widthFactor: 0.5,
+                                  heightFactor: 1,
+                                  child: DecoratedBox(
+                                    key: const ValueKey('apps-mode-indicator'),
+                                    decoration: ShapeDecoration(
+                                      color: colors.primary,
+                                      shape: const StadiumBorder(),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                          Row(
+                            children: [
+                              for (final (history, label) in const [
+                                (false, 'Rules'),
+                                (true, 'History'),
+                              ])
+                                Expanded(
+                                  child: MergeSemantics(
+                                    child: Semantics(
+                                      selected: _showHistoryApps == history,
+                                      inMutuallyExclusiveGroup: true,
+                                      child: TextButton(
+                                        key: ValueKey('apps-mode-$label'),
+                                        onPressed: () {
+                                          if (_showHistoryApps == history) return;
+                                          setState(() {
+                                            _showHistoryApps = history;
+                                            _selectedAppIds.clear();
+                                            _fabExtended = true;
+                                          });
+                                          _scheduleRulesRefresh();
+                                        },
+                                        style: TextButton.styleFrom(
+                                          minimumSize: const Size(0, 48),
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 8,
+                                            vertical: 12,
+                                          ),
+                                          shape: const StadiumBorder(),
+                                          backgroundColor: Colors.transparent,
+                                          foregroundColor:
+                                              _showHistoryApps == history
+                                              ? colors.onPrimary
+                                              : colors.onSurfaceVariant,
+                                        ),
+                                        child: TweenAnimationBuilder<Color?>(
+                                          tween: ColorTween(
+                                            end: _showHistoryApps == history
+                                                ? colors.onPrimary
+                                                : colors.onSurfaceVariant,
+                                          ),
+                                          duration: tabAnimationDuration,
+                                          curve: Curves.easeInOutCubic,
+                                          builder: (context, color, _) => Text(
+                                            label,
+                                            style: TextStyle(color: color),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ],
+                      ),
                     );
                     // Bottom space keeps the last card clear of the floating buttons.
                     final Widget list = isTablet
@@ -1903,6 +2077,7 @@ class DashboardScreenState extends State<DashboardScreen>
   Widget _buildManagedAppCard(
     BuildContext context, {
     required ManagedApp app,
+    required bool isBlocked,
     required bool isDark,
     required Color container,
     required Color containerHigh,
@@ -1916,8 +2091,6 @@ class DashboardScreenState extends State<DashboardScreen>
   }) {
     final allRules = widget.repository.getRulesForApp(app.id);
     final rule = widget.repository.getRuleForApp(app.id);
-    final decision = widget.repository.evaluateApp(app);
-    final isBlocked = decision.isBlocked;
     final isSelected = _selectedAppIds.contains(app.id);
     final isSelectionMode = _selectedAppIds.isNotEmpty;
     // Rules stay so the user can delete them; reinstalling restores the card.

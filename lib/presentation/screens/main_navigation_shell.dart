@@ -76,6 +76,7 @@ class MainNavigationShellState extends State<MainNavigationShell>
   final AppUpdateController _updates = AppUpdateController();
   late final AppRatingController _rating;
   final ValueNotifier<int> _overnightSettingsTrigger = ValueNotifier<int>(0);
+  final ValueNotifier<bool> _activityFilterActive = ValueNotifier<bool>(false);
   final GlobalKey<ActivityScreenState> _activityKey =
       GlobalKey<ActivityScreenState>();
   final GlobalKey<DashboardScreenState> _dashboardKey =
@@ -112,18 +113,22 @@ class MainNavigationShellState extends State<MainNavigationShell>
   void dispose() {
     AndroidNotificationPlatform.removeOpenDigestListener(_onOpenDigest);
     AndroidNotificationPlatform.removeOpenInsightsListener(_onOpenInsights);
-    AndroidNotificationPlatform.removeDualAppsChangedListener(_onDualAppsChanged);
+    AndroidNotificationPlatform.removeDualAppsChangedListener(
+      _onDualAppsChanged,
+    );
     _dualAppScanTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     widget.repository.removeListener(_onRepositoryChanged);
     _overnightSettingsTrigger.dispose();
+    _activityFilterActive.dispose();
     _updates.dispose();
     super.dispose();
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.hidden || state == AppLifecycleState.paused) {
+    if (state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.paused) {
       _presentedDualAppKeys.clear();
     }
     if (state == AppLifecycleState.resumed) {
@@ -313,13 +318,17 @@ class MainNavigationShellState extends State<MainNavigationShell>
 
     var showingSheet = false;
     try {
-      if (!await AndroidNotificationPlatform.claimDualAppPrompt(selectedCandidate)) {
+      if (!await AndroidNotificationPlatform.claimDualAppPrompt(
+        selectedCandidate,
+      )) {
         return;
       }
       if (!mounted ||
           resetGeneration != _dualAppResetGeneration ||
           !_canShowDualAppPrompt()) {
-        await AndroidNotificationPlatform.releaseDualAppPrompt(selectedCandidate);
+        await AndroidNotificationPlatform.releaseDualAppPrompt(
+          selectedCandidate,
+        );
         return;
       }
       _showingDualAppSheet = true;
@@ -350,7 +359,9 @@ class MainNavigationShellState extends State<MainNavigationShell>
               currentOriginal.isDormantVault ||
               currentOriginal.appKey != selectedOriginal.appKey ||
               (!currentOriginal.isHistoryOnly &&
-                  widget.repository.getRulesForApp(currentOriginal.id).isEmpty)) {
+                  widget.repository
+                      .getRulesForApp(currentOriginal.id)
+                      .isEmpty)) {
             throw StateError('The original app no longer has rules.');
           }
           await widget.repository.applyRulesToDualApp(
@@ -368,7 +379,8 @@ class MainNavigationShellState extends State<MainNavigationShell>
           if (mounted) {
             AppToast.show(
               context,
-              message: 'Could not apply rules to ${selectedCandidate.displayName}.',
+              message:
+                  'Could not apply rules to ${selectedCandidate.displayName}.',
               type: AppToastType.error,
             );
           }
@@ -556,6 +568,17 @@ class MainNavigationShellState extends State<MainNavigationShell>
     }
   }
 
+  List<Widget> _activityHeaderActions() =>
+      _currentIndex == MainNavigationShell.activityTab
+      ? [
+          ActivityFilterButton(
+            active: _activityFilterActive,
+            onPressed: () => _activityKey.currentState?.openFilters(),
+            onClear: () => _activityKey.currentState?.clearFilters(),
+          ),
+        ]
+      : const [];
+
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
@@ -587,11 +610,13 @@ class MainNavigationShellState extends State<MainNavigationShell>
             key: _appsKey,
             repository: widget.repository,
             view: DashboardView.rules,
+            isActive: _currentIndex == MainNavigationShell.rulesTab,
           ),
           ActivityScreen(
             key: _activityKey,
             repository: widget.repository,
             isEmbedded: true,
+            filterActiveNotifier: _activityFilterActive,
           ),
           SettingsScreen(
             repository: widget.repository,
@@ -694,7 +719,11 @@ class MainNavigationShellState extends State<MainNavigationShell>
                 Expanded(
                   child: Column(
                     children: [
-                      StitchHeader(title: _getTitle(), showEmblem: false),
+                      StitchHeader(
+                        title: _getTitle(),
+                        showEmblem: false,
+                        actions: _activityHeaderActions(),
+                      ),
                       if (_updatesReady) AppUpdateNotice(controller: _updates),
                       Expanded(
                         child: IndexedStack(
@@ -718,7 +747,11 @@ class MainNavigationShellState extends State<MainNavigationShell>
           },
           child: Scaffold(
             backgroundColor: bg,
-            appBar: StitchHeader(title: _getTitle(), showEmblem: false),
+            appBar: StitchHeader(
+              title: _getTitle(),
+              showEmblem: false,
+              actions: _activityHeaderActions(),
+            ),
             body: Column(
               children: [
                 if (_updatesReady) AppUpdateNotice(controller: _updates),

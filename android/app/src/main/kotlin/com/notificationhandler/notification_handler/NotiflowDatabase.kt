@@ -26,7 +26,7 @@ class NotiflowDatabase private constructor(context: Context, prepared: PreparedD
 
     companion object {
         const val DB_NAME = "notiflow.db"
-        private const val DB_VERSION = 7
+        private const val DB_VERSION = 9
         const val RETENTION_MS = 30L * 24 * 60 * 60 * 1000
         private const val MAX_TEXT_LENGTH = 1000
         /** A group summary posted this close to a real message of the same app repeats it. */
@@ -79,6 +79,8 @@ class NotiflowDatabase private constructor(context: Context, prepared: PreparedD
                 history_only INTEGER NOT NULL DEFAULT 0,
                 digest_revision INTEGER NOT NULL DEFAULT 1,
                 digest_read INTEGER NOT NULL DEFAULT 0,
+                activity_revision INTEGER NOT NULL DEFAULT 1,
+                suppressed_summary_revision INTEGER,
                 backup_id TEXT NOT NULL UNIQUE
             )
             """.trimIndent()
@@ -105,6 +107,7 @@ class NotiflowDatabase private constructor(context: Context, prepared: PreparedD
         db.execSQL("CREATE INDEX idx_windows_package_end ON rule_windows(package_name, end_ms)")
         createHeldTable(db)
         createInsightsTables(db)
+        createActivityRevisionTrigger(db)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -141,6 +144,32 @@ class NotiflowDatabase private constructor(context: Context, prepared: PreparedD
                 if (!exists) db.execSQL("ALTER TABLE $table ADD COLUMN user_id INTEGER NOT NULL DEFAULT 0")
             }
         }
+        if (oldVersion < 8) {
+            db.execSQL("ALTER TABLE notification_events ADD COLUMN activity_revision INTEGER NOT NULL DEFAULT 1")
+            createActivityRevisionTrigger(db)
+        }
+        if (oldVersion < 9) {
+            db.execSQL("ALTER TABLE notification_events ADD COLUMN suppressed_summary_revision INTEGER")
+        }
+    }
+
+    private fun createActivityRevisionTrigger(db: SQLiteDatabase) {
+        db.execSQL(
+            """CREATE TRIGGER initialize_activity_revision AFTER INSERT ON notification_events
+                BEGIN
+                    UPDATE notification_events SET activity_revision = abs(random() % 4611686018427387903) + 1 WHERE id = NEW.id;
+                END""".trimIndent()
+        )
+        db.execSQL(
+            """CREATE TRIGGER update_activity_revision AFTER UPDATE OF
+                package_name, user_id, app_name, title, message, sub_text, category,
+                post_time_ms, notification_key, conversation_key, action, reason,
+                rule_name, time_window, window_id, is_group_summary, delivery,
+                history_only, digest_revision, digest_read, backup_id ON notification_events
+                BEGIN
+                    UPDATE notification_events SET activity_revision = activity_revision + 1 WHERE id = NEW.id;
+                END""".trimIndent()
+        )
     }
 
     private fun createInsightsTables(db: SQLiteDatabase) {
@@ -932,6 +961,92 @@ class NotiflowDatabase private constructor(context: Context, prepared: PreparedD
         return removedKeys
     }
 
+    data class ActivitySummaryVersion(val id: Long, val revision: Long)
+    data class ActivityEventVersion(
+        val id: Long,
+        val revision: Long,
+        val hiddenSummaries: List<ActivitySummaryVersion> = emptyList()
+    )
+    data class ActivityDeletionResult(
+        val deletedIds: List<Long>,
+        val staleIds: List<Long>,
+        val removedKeys: List<String>
+    )
+
+    /** Deletes matching snapshot versions atomically; changed or missing rows are left alone. */
+    @Synchronized
+    fun deleteActivityEventVersions(events: List<ActivityEventVersion>): ActivityDeletionResult {
+        require(events.all { event ->
+            event.id > 0 && event.revision > 0 &&
+                event.hiddenSummaries.all { it.id > 0 && it.revision > 0 }
+        } && events.map { it.id }.distinct().size == events.size)
+        val db = writableDatabase
+        val deleted = mutableListOf<Long>()
+        val stale = mutableListOf<Long>()
+        val keys = mutableSetOf<String>()
+        val summaries = mutableSetOf<ActivitySummaryVersion>()
+        var committed = false
+        db.beginTransaction()
+        try {
+            for (event in events) {
+                for (summary in event.hiddenSummaries) {
+                    val related = db.rawQuery(
+                        "SELECT 1 FROM notification_events e JOIN notification_events s " +
+                            "ON s.package_name = e.package_name AND s.user_id = e.user_id " +
+                            "AND s.post_time_ms BETWEEN e.post_time_ms - ? AND e.post_time_ms + ? " +
+                            "WHERE e.id = ? AND e.activity_revision = ? AND e.is_group_summary = 0 " +
+                            "AND s.id = ? AND s.activity_revision = ? AND s.is_group_summary = 1",
+                        arrayOf(
+                            SUMMARY_SIBLING_MS.toString(), SUMMARY_SIBLING_MS.toString(),
+                            event.id.toString(), event.revision.toString(),
+                            summary.id.toString(), summary.revision.toString()
+                        )
+                    ).use { it.moveToFirst() }
+                    if (related) summaries.add(summary)
+                }
+                var key: String? = null
+                db.rawQuery(
+                    "SELECT notification_key FROM notification_events WHERE id = ? AND activity_revision = ?",
+                    arrayOf(event.id.toString(), event.revision.toString())
+                ).use { if (it.moveToFirst()) key = it.getString(0) }
+                val count = db.delete(
+                    "notification_events", "id = ? AND activity_revision = ?",
+                    arrayOf(event.id.toString(), event.revision.toString())
+                )
+                if (count == 1) {
+                    deleted.add(event.id)
+                    key?.takeIf { it.isNotBlank() }?.let(keys::add)
+                } else {
+                    stale.add(event.id)
+                }
+            }
+            for (summary in summaries) {
+                db.update(
+                    "notification_events",
+                    ContentValues().apply { put("suppressed_summary_revision", summary.revision) },
+                    "id = ? AND activity_revision = ? AND is_group_summary = 1 AND NOT EXISTS " +
+                        "(SELECT 1 FROM notification_events s WHERE s.package_name = notification_events.package_name " +
+                        "AND s.user_id = notification_events.user_id AND s.is_group_summary = 0 " +
+                        "AND s.post_time_ms BETWEEN notification_events.post_time_ms - ? AND notification_events.post_time_ms + ?)",
+                    arrayOf(summary.id.toString(), summary.revision.toString(), SUMMARY_SIBLING_MS.toString(), SUMMARY_SIBLING_MS.toString())
+                )
+            }
+            val removableKeys = keys.filter { key ->
+                db.rawQuery(
+                    "SELECT 1 FROM notification_events WHERE notification_key = ? UNION ALL " +
+                        "SELECT 1 FROM held_notifications WHERE notification_key = ? LIMIT 1",
+                    arrayOf(key, key)
+                ).use { !it.moveToFirst() }
+            }
+            db.setTransactionSuccessful()
+            committed = true
+            return ActivityDeletionResult(deleted, stale, removableKeys)
+        } finally {
+            db.endTransaction()
+            if (committed) deleted.forEach(sensitiveRepeats::remove)
+        }
+    }
+
     /** Deletes everything a digest window silenced; the window row stays so a running rule keeps it. */
     @Synchronized
     fun deleteWindowEvents(windowIds: List<Long>): List<String> {
@@ -1104,16 +1219,21 @@ class NotiflowDatabase private constructor(context: Context, prepared: PreparedD
     @Synchronized
     fun getEventsJson(sinceMs: Long): String {
         val result = JSONArray()
-        readableDatabase.rawQuery(
+        val db = readableDatabase
+        val summaries = hiddenSummaryVersions(db, "e.post_time_ms >= ?", arrayOf(sinceMs.toString()))
+        db.rawQuery(
             "SELECT id, package_name, app_name, title, message, sub_text, category, post_time_ms, action, " +
-                "reason, rule_name, time_window, window_id, delivery, conversation_key, history_only, notification_key, user_id FROM notification_events e " +
-                "WHERE post_time_ms >= ? AND NOT (is_group_summary = 1 AND EXISTS (" +
+                "reason, rule_name, time_window, window_id, delivery, conversation_key, history_only, notification_key, user_id, activity_revision FROM notification_events e " +
+                "WHERE post_time_ms >= ? AND (is_group_summary = 0 OR suppressed_summary_revision IS NULL OR suppressed_summary_revision != activity_revision) " +
+                "AND NOT (is_group_summary = 1 AND EXISTS (" +
                 "SELECT 1 FROM notification_events s WHERE s.package_name = e.package_name AND s.user_id = e.user_id AND s.is_group_summary = 0 " +
                 "AND s.post_time_ms BETWEEN e.post_time_ms - ? AND e.post_time_ms + ?)) " +
                 "ORDER BY post_time_ms DESC, id DESC",
             arrayOf(sinceMs.toString(), SUMMARY_SIBLING_MS.toString(), SUMMARY_SIBLING_MS.toString())
         ).use { c ->
-            while (c.moveToNext()) result.put(eventJson(c))
+            while (c.moveToNext()) result.put(eventJson(c).apply {
+                put("hiddenSummaryVersions", summaries[c.getLong(0)] ?: JSONArray())
+            })
         }
         return result.toString()
     }
@@ -1142,6 +1262,31 @@ class NotiflowDatabase private constructor(context: Context, prepared: PreparedD
         if (conversationIdx >= 0) c.getString(conversationIdx)?.takeIf { it.isNotBlank() }?.let { put("conversationKey", it) }
         val keyIdx = c.getColumnIndex("notification_key")
         if (keyIdx >= 0) c.getString(keyIdx)?.takeIf { it.isNotBlank() }?.let { put("notificationKey", it) }
+        val revisionIdx = c.getColumnIndex("activity_revision")
+        if (revisionIdx >= 0) put("activityRevision", c.getLong(revisionIdx))
+    }
+
+    private fun hiddenSummaryVersions(
+        db: SQLiteDatabase,
+        eventPredicate: String,
+        args: Array<String>
+    ): Map<Long, JSONArray> {
+        val result = mutableMapOf<Long, JSONArray>()
+        db.rawQuery(
+            "SELECT e.id, s.id, s.activity_revision FROM notification_events s " +
+                "JOIN notification_events e ON e.package_name = s.package_name AND e.user_id = s.user_id " +
+                "AND e.is_group_summary = 0 AND e.post_time_ms BETWEEN s.post_time_ms - ? AND s.post_time_ms + ? " +
+                "WHERE s.is_group_summary = 1 AND $eventPredicate",
+            arrayOf(SUMMARY_SIBLING_MS.toString(), SUMMARY_SIBLING_MS.toString(), *args)
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                result.getOrPut(cursor.getLong(0)) { JSONArray() }.put(JSONObject().apply {
+                    put("id", cursor.getLong(1).toString())
+                    put("revision", cursor.getLong(2))
+                })
+            }
+        }
+        return result
     }
 
     /**
@@ -1151,6 +1296,7 @@ class NotiflowDatabase private constructor(context: Context, prepared: PreparedD
     fun getDigestJson(nowMs: Long): String {
         val windows = JSONArray()
         val db = readableDatabase
+        val summaries = hiddenSummaryVersions(db, "e.window_id IS NOT NULL", emptyArray())
         db.rawQuery(
             "SELECT w.id, w.package_name, w.app_name, w.rule_name, w.start_ms, w.end_ms, w.user_id " +
                 "FROM rule_windows w WHERE EXISTS (SELECT 1 FROM notification_events e " +
@@ -1164,7 +1310,7 @@ class NotiflowDatabase private constructor(context: Context, prepared: PreparedD
                 var unreadCount = 0
                 db.rawQuery(
                     "SELECT id, package_name, app_name, title, message, sub_text, category, post_time_ms, action, " +
-                        "reason, rule_name, time_window, window_id, conversation_key, delivery, history_only, digest_revision, digest_read, notification_key, user_id FROM notification_events " +
+                        "reason, rule_name, time_window, window_id, conversation_key, delivery, history_only, digest_revision, digest_read, notification_key, user_id, activity_revision FROM notification_events " +
                         "WHERE window_id = ? AND is_group_summary = 0 ORDER BY post_time_ms DESC, id DESC",
                     arrayOf(windowId.toString())
                 ).use { ec ->
@@ -1172,6 +1318,7 @@ class NotiflowDatabase private constructor(context: Context, prepared: PreparedD
                         events.put(eventJson(ec).apply {
                             put("digestRevision", ec.getLong(16))
                             put("digestRead", ec.getInt(17) != 0)
+                            put("hiddenSummaryVersions", summaries[ec.getLong(0)] ?: JSONArray())
                         })
                         if (ec.getInt(17) == 0) unreadCount++
                         if (isPriority(ec.getString(6) ?: "", ec.getString(13) ?: "")) priority = true

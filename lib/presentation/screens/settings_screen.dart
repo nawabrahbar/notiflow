@@ -8,8 +8,9 @@ import '../../data/services/app_rating_controller.dart';
 import '../../data/services/app_update_controller.dart';
 import '../../domain/engine/overnight_schedule.dart';
 import '../../domain/models/rule_template.dart';
+import '../../domain/models/activity_filters.dart';
 import '../../domain/models/schedule_rule.dart';
-import '../../main.dart' show themeModeNotifier;
+import '../../main.dart' show themeModeNotifier, updateAppThemeMode;
 import '../../platform/android_notification_platform.dart';
 import '../../platform/notification_platform_interface.dart';
 import '../../platform/platform_factory.dart';
@@ -31,6 +32,7 @@ import 'schedule_editor_screen.dart';
 enum SettingsCategory {
   savedRules,
   notifications,
+  appearance,
   backupAndData,
   privacy,
   about,
@@ -90,6 +92,10 @@ class _SettingsScreenState extends State<SettingsScreen>
   bool _isWhatsNewOpen = false;
   bool _isOpeningStore = false;
   bool _isResetting = false;
+  bool _isSavingTheme = false;
+  Future<void>? _themeUpdate;
+  String? _themeError;
+  ThemeMode? _failedTheme;
   late final Future<void> _versionLoading;
   DigestNotificationSettings? _digestSettings;
   int _overnightStartMinutes = defaultOvernightStartMinutes;
@@ -692,9 +698,13 @@ class _SettingsScreenState extends State<SettingsScreen>
           _insightsRevision++;
           var succeeded = false;
           try {
+            await _themeUpdate;
             await AndroidNotificationPlatform.resetAllData();
             themeModeNotifier.value = ThemeMode.system;
+            activityFilters.value = ActivityFilters();
             await widget.repository.resetAllData();
+            _themeError = null;
+            _failedTheme = null;
             _updates.resetReminder();
             succeeded = true;
           } catch (error, stackTrace) {
@@ -858,6 +868,16 @@ class _SettingsScreenState extends State<SettingsScreen>
           iconFg: p.onSecContainer,
           showAttentionDot: needsPermission,
         );
+      case SettingsCategory.appearance:
+        return (
+          key: const ValueKey('settings-category-appearance'),
+          icon: Icons.palette_outlined,
+          title: 'Appearance',
+          subtitle: 'System, light or dark theme',
+          iconBg: p.primaryFixed,
+          iconFg: p.isDark ? p.primaryContainer : p.primary,
+          showAttentionDot: false,
+        );
       case SettingsCategory.backupAndData:
         final dormantCount = widget.repository.dormantVaultApps.length;
         return (
@@ -915,6 +935,8 @@ class _SettingsScreenState extends State<SettingsScreen>
           const SizedBox(height: 24),
           _buildInsightsSection(p, ctx),
         ];
+      case SettingsCategory.appearance:
+        return [_buildAppearanceSection(p)];
       case SettingsCategory.backupAndData:
         return [
           _buildBackupSection(p, ctx),
@@ -1633,6 +1655,86 @@ class _SettingsScreenState extends State<SettingsScreen>
   }
 
   Widget _divider(_SettingsPalette p) => Container(height: 1, color: p.divider);
+
+  void _selectTheme(ThemeMode mode) {
+    if (_isSavingTheme || _isResetting) return;
+    _mutateState(() {
+      _isSavingTheme = true;
+      _themeError = null;
+      _failedTheme = null;
+    });
+    final update = _saveTheme(mode);
+    _themeUpdate = update;
+  }
+
+  Future<void> _saveTheme(ThemeMode mode) async {
+    try {
+      await updateAppThemeMode(mode);
+    } catch (error, stackTrace) {
+      debugPrint('Could not update appearance: $error\n$stackTrace');
+      if (mounted) {
+        _mutateState(() {
+          _themeError = 'Could not fully update appearance. Please try again.';
+          _failedTheme = mode;
+        });
+      }
+    } finally {
+      if (mounted) _mutateState(() => _isSavingTheme = false);
+    }
+  }
+
+  Widget _buildAppearanceSection(_SettingsPalette p) {
+    return ValueListenableBuilder<ThemeMode>(
+      valueListenable: themeModeNotifier,
+      builder: (context, mode, _) => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _sectionLabel(p, 'Theme'),
+          Container(
+            decoration: _cardDecoration(p),
+            child: Material(
+              color: Colors.transparent,
+              borderRadius: BorderRadius.circular(16),
+              clipBehavior: Clip.antiAlias,
+              child: RadioGroup<ThemeMode>(
+                groupValue: mode,
+                onChanged: (value) {
+                  if (value != null) _selectTheme(value);
+                },
+                child: Column(
+                  children: [
+                    for (final option in [
+                      (ThemeMode.system, 'System', 'Follow device settings'),
+                      (ThemeMode.light, 'Light', 'Always use light theme'),
+                      (ThemeMode.dark, 'Dark', 'Always use dark theme'),
+                    ])
+                      RadioListTile<ThemeMode>(
+                        key: ValueKey('appearance-theme-${option.$1.name}'),
+                        value: option.$1,
+                        enabled: !_isSavingTheme && !_isResetting,
+                        title: Text(option.$2, style: _titleStyle(p)),
+                        subtitle: Text(option.$3, style: _bodyStyle(p)),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          if (_themeError != null) ...[
+            const SizedBox(height: 12),
+            Text(_themeError!, style: _bodyStyle(p, color: p.error)),
+            TextButton(
+              key: const ValueKey('appearance-theme-retry'),
+              onPressed: _isSavingTheme || _isResetting
+                  ? null
+                  : () => _selectTheme(_failedTheme!),
+              child: const Text('Retry'),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
 
   // ---------------------------------------------------------------------------
   // Section: Engine & Background Services
@@ -3917,8 +4019,6 @@ class _SettingsCategoryPage extends StatelessWidget {
                           ),
                         ),
                       ),
-                      const SizedBox(width: 8),
-                      const StitchThemeSwitch(),
                     ],
                   ),
                 ),

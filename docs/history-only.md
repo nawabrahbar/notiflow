@@ -24,9 +24,13 @@ User-facing explanation:
 - A floating **Manage apps** button appears only while History is selected.
   Match the Rules floating-button styling and smooth scroll-driven collapse and
   expansion on phone and tablet.
-- Apps has **Rules** and **History** tabs without counts or a selected
-  checkmark; Rules is selected on each visit. Each section shows its own count
-  beside **MANAGED APPS**, including when empty. Apply rules appears only on Rules.
+- Apps has **Rules** and **History** tabs in a softly outlined rounded pill
+  selector, without counts or a selected checkmark; the selected background
+  slides between tabs over 500 ms, or moves immediately with reduced motion.
+  Rules is selected on each visit. Rules groups apps by current status; History
+  keeps its own count beside **MANAGED APPS**, including when empty. Apply rules
+  appears only on Rules. See [Dashboard and Activity UI](dashboard-activity-ui.md)
+  for Rules sections.
 - Apps → History → **Add app** and Activity → History → **Manage apps** open
   the same recording picker. Selected apps are first A–Z, followed by
   unselected apps A–Z; changes regroup immediately. Rule-managed apps show
