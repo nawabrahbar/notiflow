@@ -60,7 +60,10 @@ class _FakePlatform extends Fake implements NotificationPlatformInterface {
 
 Future<void> _flushFontsAndSettle(WidgetTester tester) async {
   await tester.pump();
-  await tester.pump(const Duration(milliseconds: 250));
+  await tester.runAsync(() async {
+    await GoogleFonts.pendingFonts();
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+  });
   await tester.pumpAndSettle();
 }
 
