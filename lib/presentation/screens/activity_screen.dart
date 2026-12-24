@@ -19,6 +19,8 @@ import '../widgets/stitch_header.dart';
 import '../widgets/app_dialog.dart';
 import '../widgets/app_toast.dart';
 import '../widgets/animated_fab_label.dart';
+import '../widgets/sliding_floating_action.dart';
+import '../widgets/navigation_aware_fab_location.dart';
 import '../widgets/bottom_sheet_constraints.dart';
 import '../widgets/sheet_elements.dart';
 import '../widgets/app_icon_fallback.dart';
@@ -216,12 +218,14 @@ class _ActivityFilterOutline extends CustomPainter {
 class ActivityScreen extends StatefulWidget {
   final ScheduleRepository repository;
   final bool isEmbedded;
+  final bool isActive;
   final ValueNotifier<bool>? filterActiveNotifier;
 
   const ActivityScreen({
     super.key,
     required this.repository,
     this.isEmbedded = false,
+    this.isActive = true,
     this.filterActiveNotifier,
   });
 
@@ -233,6 +237,7 @@ class ActivityScreenState extends State<ActivityScreen>
     with WidgetsBindingObserver {
   String _selectedFilter = 'all';
   bool _historyFabExtended = true;
+  final _historyActionKey = GlobalKey<SlidingFloatingActionState>();
   final ScrollController _filterScrollController = ScrollController();
   final List<Map<String, dynamic>> _events = [];
   final List<DigestWindow> _digest = [];
@@ -1728,6 +1733,41 @@ class ActivityScreenState extends State<ActivityScreen>
     );
   }
 
+  Widget _buildHistoryAction({VoidCallback? onExited}) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return SlidingFloatingAction(
+      key: onExited == null ? _historyActionKey : UniqueKey(),
+      isVisible: !_loadFailed && _selectedFilter == 'history',
+      isActive: onExited == null && widget.isActive,
+      exitOnMount: onExited != null,
+      initialVisibility: onExited == null
+          ? null
+          : _historyActionKey.currentState?.visibility,
+      onExited: onExited,
+      child: FloatingActionButton.extended(
+        key: const ValueKey('history-manage-apps-fab'),
+        heroTag: 'history-manage-apps-fab',
+        onPressed: _manageHistoryApps,
+        tooltip: 'Manage history apps',
+        backgroundColor: isDark ? AppTheme.darkPrimary : AppTheme.lightPrimary,
+        foregroundColor: isDark ? AppTheme.darkOnPrimary : AppTheme.lightOnPrimary,
+        extendedIconLabelSpacing: 0,
+        extendedPadding: const EdgeInsets.symmetric(horizontal: 18),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        icon: const Icon(Icons.apps_rounded),
+        label: AnimatedFabLabel(
+          extended: _historyFabExtended,
+          label: 'Manage apps',
+        ),
+      ),
+    );
+  }
+
+  Widget? buildFloatingActionExit(VoidCallback onExited) {
+    if ((_historyActionKey.currentState?.visibility ?? 0) == 0) return null;
+    return _buildHistoryAction(onExited: onExited);
+  }
+
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
@@ -1761,31 +1801,16 @@ class ActivityScreenState extends State<ActivityScreen>
 
     return Scaffold(
       backgroundColor: bg,
+      floatingActionButtonAnimator: FloatingActionButtonAnimator.noAnimation,
+      floatingActionButtonLocation: NavigationAwareFabLocation(
+        widget.isEmbedded && MediaQuery.sizeOf(context).width < 600
+            ? MediaQuery.paddingOf(context).bottom
+            : 0,
+      ),
       appBar: widget.isEmbedded
           ? null
           : StitchHeader(title: 'Activity Log', actions: [_filterButton()]),
-      floatingActionButton: _loadFailed || _selectedFilter != 'history'
-          ? null
-          : FloatingActionButton.extended(
-              key: const ValueKey('history-manage-apps-fab'),
-              heroTag: 'history-manage-apps-fab',
-              onPressed: _manageHistoryApps,
-              tooltip: 'Manage history apps',
-              backgroundColor: primary,
-              foregroundColor: isDark
-                  ? AppTheme.darkOnPrimary
-                  : AppTheme.lightOnPrimary,
-              extendedIconLabelSpacing: 0,
-              extendedPadding: const EdgeInsets.symmetric(horizontal: 18),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(16),
-              ),
-              icon: const Icon(Icons.apps_rounded),
-              label: AnimatedFabLabel(
-                extended: _historyFabExtended,
-                label: 'Manage apps',
-              ),
-            ),
+      floatingActionButton: _buildHistoryAction(),
       body: _loadFailed
           ? Center(
               child: Padding(
@@ -1809,6 +1834,9 @@ class ActivityScreenState extends State<ActivityScreen>
           : NotificationListener<UserScrollNotification>(
               onNotification: _onActivityScroll,
               child: SafeArea(
+                bottom:
+                    !widget.isEmbedded ||
+                    MediaQuery.sizeOf(context).width >= 600,
                 child: LayoutBuilder(
                   builder: (context, constraints) {
                     final isTablet = constraints.maxWidth >= 600;
@@ -2424,7 +2452,9 @@ class ActivityScreenState extends State<ActivityScreen>
               : HeaderScrollTransition(
                   child: ListView.separated(
                     padding: EdgeInsets.only(
-                      bottom: _selectedFilter == 'history' ? 96 : 24,
+                      bottom:
+                          12 +
+                          MediaQuery.paddingOf(context).bottom,
                     ),
                     itemCount: events.length,
                     separatorBuilder: (_, __) => const SizedBox(height: 14),
@@ -2499,7 +2529,10 @@ class ActivityScreenState extends State<ActivityScreen>
     }
     return HeaderScrollTransition(
       child: ListView.separated(
-        padding: const EdgeInsets.only(top: 4, bottom: 24),
+        padding: EdgeInsets.only(
+          top: 4,
+          bottom: 12 + MediaQuery.paddingOf(context).bottom,
+        ),
         itemCount: _digest.length,
         separatorBuilder: (_, _) => const SizedBox(height: 12),
         itemBuilder: (context, index) {

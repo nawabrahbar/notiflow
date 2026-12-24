@@ -24,6 +24,8 @@ import '../widgets/app_dialog.dart';
 import '../widgets/bulk_apply_result_sheet.dart';
 import '../widgets/quick_mute_card.dart';
 import '../widgets/animated_fab_label.dart';
+import '../widgets/apps_floating_actions.dart';
+import '../widgets/navigation_aware_fab_location.dart';
 import '../widgets/bottom_sheet_constraints.dart';
 import '../widgets/stitch_header.dart';
 import '../widgets/app_icon_fallback.dart';
@@ -232,6 +234,8 @@ class DashboardScreenState extends State<DashboardScreen>
   bool _fabExtended = true;
   bool _showHistoryApps = false;
   final Set<String> _busyHistoryApps = {};
+  final GlobalKey<AppsFloatingActionsState> _appsActionsKey =
+      GlobalKey<AppsFloatingActionsState>();
   Timer? _rulesRefreshTimer;
   bool _isForeground = true;
 
@@ -1050,34 +1054,57 @@ class DashboardScreenState extends State<DashboardScreen>
     );
   }
 
-  /// Rules page floating buttons: Add App (when apps exist) above Apply rules.
-  Widget _buildRulesFabs(bool isDark, {required bool showAddApp}) {
+  Widget _buildAddAppFab(bool isDark) {
     final primary = isDark ? AppTheme.darkPrimary : AppTheme.lightPrimary;
     final onPrimary = isDark ? AppTheme.darkOnPrimary : AppTheme.lightOnPrimary;
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.end,
-      children: [
-        if (showAddApp) ...[
-          FloatingActionButton.extended(
-            key: const ValueKey('rules-add-app-fab'),
-            heroTag: 'rules-add-app-fab',
-            onPressed: _openAddApps,
-            tooltip: 'Add apps',
-            backgroundColor: primary,
-            foregroundColor: onPrimary,
-            extendedIconLabelSpacing: 0,
-            extendedPadding: const EdgeInsets.symmetric(horizontal: 18),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(16),
-            ),
-            icon: const Icon(Icons.add_rounded),
-            label: AnimatedFabLabel(extended: _fabExtended, label: 'Add app'),
-          ),
-          const SizedBox(height: 12),
-        ],
-        _buildApplyRulesFab(isDark),
-      ],
+    return FloatingActionButton.extended(
+      key: ValueKey(
+        _showHistoryApps ? 'history-add-app-fab' : 'rules-add-app-fab',
+      ),
+      heroTag: 'apps-add-app-fab',
+      onPressed: _openAddApps,
+      tooltip: 'Add apps',
+      backgroundColor: primary,
+      foregroundColor: onPrimary,
+      extendedIconLabelSpacing: 0,
+      extendedPadding: const EdgeInsets.symmetric(horizontal: 18),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+      ),
+      icon: const Icon(Icons.add_rounded),
+      label: AnimatedFabLabel(extended: _fabExtended, label: 'Add app'),
+    );
+  }
+
+  Widget _buildAppsFabs(bool isDark, {VoidCallback? onExited}) {
+    final showAddApp = _showHistoryApps
+        ? widget.repository.historyApps.isNotEmpty
+        : widget.repository.managedApps.isNotEmpty;
+    return AppsFloatingActions(
+      key: onExited == null ? _appsActionsKey : UniqueKey(),
+      isHistory: _showHistoryApps,
+      isActive: onExited == null && widget.isActive,
+      exitOnMount: onExited != null,
+      onExited: onExited,
+      initialModeProgress: onExited == null
+          ? null
+          : _appsActionsKey.currentState?.modeProgress,
+      initialVisibility: onExited == null
+          ? null
+          : _appsActionsKey.currentState?.visibility,
+      addAppButton: showAddApp ? _buildAddAppFab(isDark) : null,
+      applyRulesButton: _buildApplyRulesFab(isDark),
+    );
+  }
+
+  Widget? buildFloatingActionsExit(VoidCallback onExited) {
+    if (_selectedAppIds.isNotEmpty ||
+        (_showHistoryApps && widget.repository.historyApps.isEmpty)) {
+      return null;
+    }
+    return _buildAppsFabs(
+      Theme.of(context).brightness == Brightness.dark,
+      onExited: onExited,
     );
   }
 
@@ -1492,6 +1519,12 @@ class DashboardScreenState extends State<DashboardScreen>
 
         return Scaffold(
           backgroundColor: bg,
+          floatingActionButtonAnimator: _selectedAppIds.isNotEmpty
+              ? FloatingActionButtonAnimator.scaling
+              : FloatingActionButtonAnimator.noAnimation,
+          floatingActionButtonLocation: NavigationAwareFabLocation(
+            MediaQuery.paddingOf(context).bottom,
+          ),
           floatingActionButton: _isHome
               ? null
               : _selectedAppIds.isNotEmpty
@@ -1512,33 +1545,9 @@ class DashboardScreenState extends State<DashboardScreen>
                     style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w700),
                   ),
                 )
-              : _showHistoryApps
-              ? historyApps.isEmpty
-                    ? null
-                    : FloatingActionButton.extended(
-                        key: const ValueKey('history-add-app-fab'),
-                        heroTag: 'history-add-app-fab',
-                        onPressed: _openAddApps,
-                        tooltip: 'Add apps',
-                        backgroundColor: primary,
-                        foregroundColor: isDark
-                            ? AppTheme.darkOnPrimary
-                            : AppTheme.lightOnPrimary,
-                        extendedIconLabelSpacing: 0,
-                        extendedPadding: const EdgeInsets.symmetric(
-                          horizontal: 18,
-                        ),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(16),
-                        ),
-                        icon: const Icon(Icons.add_rounded),
-                        label: AnimatedFabLabel(
-                          extended: _fabExtended,
-                          label: 'Add app',
-                        ),
-                      )
-              : _buildRulesFabs(isDark, showAddApp: apps.isNotEmpty),
+              : _buildAppsFabs(isDark),
           body: SafeArea(
+            bottom: MediaQuery.sizeOf(context).width >= 600,
             child: HeaderScrollTransition(
               child: LayoutBuilder(
                 builder: (context, constraints) {
@@ -2016,7 +2025,12 @@ class DashboardScreenState extends State<DashboardScreen>
                             ),
                           )
                         : ListView(
-                            padding: const EdgeInsets.fromLTRB(16, 12, 16, 152),
+                            padding: EdgeInsets.fromLTRB(
+                              16,
+                              12,
+                              16,
+                              MediaQuery.paddingOf(context).bottom + 12,
+                            ),
                             children: [
                               tabs,
                               const SizedBox(height: 16),
@@ -2077,10 +2091,13 @@ class DashboardScreenState extends State<DashboardScreen>
                   }
 
                   // Phone Mode (< 600dp): Single column linear stack
+                  final phoneNavInset = MediaQuery.paddingOf(context).bottom;
                   return ListView(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 12,
+                    padding: EdgeInsets.fromLTRB(
+                      16,
+                      12,
+                      16,
+                      phoneNavInset + 12,
                     ),
                     children: [
                       leftColumnContent,
@@ -2088,7 +2105,6 @@ class DashboardScreenState extends State<DashboardScreen>
                       digestCard,
                       const SizedBox(height: 16),
                       _buildInsightsCard(),
-                      const SizedBox(height: 32),
                     ],
                   );
                 },

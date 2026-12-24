@@ -29,9 +29,18 @@ the running implementation.
 | Type | Theme display/headline styles use Newsreader; title, body and labels use Plus Jakarta Sans. `AppTheme.headerTitleStyle` uses bundled Tangerine Bold, 38 dp on phone and 44 dp on tablet. Runtime font fetching is disabled in `lib/main.dart`; fonts and icons are packaged via `pubspec.yaml`. |
 | Global header | `StitchHeader` in `widgets/stitch_header.dart` is a borderless 60 dp header plus top inset, with a title and optional emblem/actions. Some screens use a custom header instead; preserve their Back behavior. |
 | Scroll transition | `HeaderScrollTransition` in the same file overlays a non-interactive 24 dp top fade/blur when the content scrolls. Its 150 ms fade respects reduced motion. |
-| Navigation | `MainNavigationShell` uses Dashboard, Apps, Activity and Settings. Below 600 dp it uses a 64 dp bottom bar plus safe area; at 600 dp and above it uses an 88 dp left rail. Apps resets its inner tab to Rules when leaving it. |
+| Navigation | `MainNavigationShell` uses Dashboard, Apps, Activity and Settings. Below 600 dp it uses a floating pill bottom bar (32 dp corners, 16 dp side / 12 dp bottom margin plus safe area, with an animated active-tab pill highlight respecting reduced motion); the shell body extends behind it, and phone Dashboard/Activity layouts do not reapply a bottom safe area over that overlay. The surrounding area shows page content, and scrollable tab content keeps enough bottom clearance to scroll above the pill. At 600 dp and above it uses an 88 dp left rail. Apps resets its inner tab to Rules when leaving it. |
 | Orientation | `lib/main.dart` requests portrait for devices with a shortest side below 600 dp; larger devices may rotate. Individual layouts use their own width constraints, so do not equate device orientation with the available page width. |
 | System-owned UI | Android access settings, file/time pickers, notification shade, launcher and Google Play UI are platform-owned. Notiflow controls entry points and app-owned explanations, not their layout. |
+
+Phone tab lists use a compact end gap above the floating navigation.
+`NavigationAwareFabLocation` shifts screen-owned floating actions above the
+shell's inherited bottom-navigation inset while retaining standard end-float
+placement on tablets and standalone Activity pages.
+The phone bar's single highlight slides between destinations over 500 ms with
+`easeInOutCubic`; icon and label colors animate alongside it. Reduced motion or
+Animations Off applies the final state immediately. Tablet rail motion is
+unchanged.
 
 ### Theme tokens
 
@@ -67,6 +76,8 @@ component can be shared only when both presentation **and** behavior fit.
 | `stitch_header.dart` | `StitchHeader` and `HeaderScrollTransition`; Activity supplies its filter action in the header. |
 | `stitch_switch.dart` | `StitchSwitch` has a 48 × 28 dp animated track and a 24 dp thumb; it exposes its toggled state. Rules, App Details and Settings use it for different settings. The component currently uses its own legacy colors, not exclusively `AppTheme` tokens; disabled behavior is supplied by the caller. |
 | `animated_fab_label.dart` | `AnimatedFabLabel` animates label width and opacity for 250 ms, or immediately with reduced motion. Apps and Activity use it on right-anchored floating actions. Preserve tooltips when the label is collapsed. |
+| `apps_floating_actions.dart` | `AppsFloatingActions` coordinates Add app's vertical movement with Apply rules sliding right across Rules/History, and slides the group horizontally on Apps entry/exit over 500 ms. It respects reduced motion; the shell uses a non-interactive exit copy without delaying page navigation. Dashboard retains callbacks, empty-state visibility and selection-mode deletion. |
+| `sliding_floating_action.dart` | Shared 500 ms `easeInOutCubic` horizontal presence slide for Apps actions and Activity History's Manage apps. Exiting actions immediately stop accepting taps and exposing semantics; completed hidden actions are offstage. Reduced motion snaps the state, and shell exit copies start from current visibility. |
 | `app_dialog.dart` | `AppConfirmationDialog` is a scrollable 20 dp-corner alert, using theme typography, outlined Cancel and filled confirmation; destructive confirmation uses error colors. Dialog scope, cancel and Back behavior are defined by the caller. See [dialog protocol](dialog-design-protocol.md). |
 | `bottom_sheet_constraints.dart` | `bottomSheetConstraints` caps the whole sheet at 85% of screen height and defaults to 640 dp maximum width; some callers specify 560 dp. See [bottom-sheet protocol](bottom-sheet-protocol.md). |
 | `sheet_elements.dart` | Shared sheet and result headings, result frame and handle, section headings, panels and actions. Clear Activity and Filter Activity share compact headings, app-selection rows, icon slots and secondary action styles; Filter Activity uses an extended floating Apply button. Each retains its own flow. Backup, Move In, import summary and Apply Rules results reuse other applicable elements. Other sheets are not yet migrated. |

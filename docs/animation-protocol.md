@@ -32,7 +32,10 @@ older design images may not reflect the current implementation.
 The **Animations** switch defaults to On, applies immediately, persists across
 restarts, and returns to On with Reset All. When Off, it skips the covered
 presentation animations: Dashboard and Weekly Insights counts, chart and bar entrances,
-the Dashboard greeting icon, the Rules/History selector, and the Activity
+the Dashboard greeting icon, the Rules/History selector, Apps floating-action
+repositioning and navigation entry/exit, the phone navigation
+selection highlight and icon/label colors, Activity History's Manage apps
+entry/exit, and the Activity
 filter/clear-icon transition. Final values and states must remain visible.
 
 **Exception for current and future features:** The switch must not disable

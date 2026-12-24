@@ -48,6 +48,23 @@ unchanged. See the [animation protocol](animation-protocol.md).
 ## Navigation and details
 
 Phone and tablet navigation is **Dashboard | Apps | Activity | Settings**.
+On phones, the navigation shell extends its body beneath the floating pill.
+Dashboard and Activity do not reapply a bottom safe area within that overlay;
+scrollable Dashboard, Apps, Activity and Settings content keeps enough bottom
+clearance to scroll clear of the pill. The surrounding bottom-navigation area
+shows the page content rather than a full-width background panel.
+Phone lists reserve the navigation inset plus a compact 12 dp end gap, rather
+than stacking the old fixed bottom spacers on top of the overlay clearance.
+Apps actions (including Apply rules and selection deletion) and Activity's
+History Manage apps action float above the navigation pill, not underneath it.
+Settings category pages opened as separate routes retain their own spacing.
+The phone navigation uses one selection highlight that slides beneath the
+destination's icon and label over 500 ms with `easeInOutCubic`, matching the
+Apps Rules/History selector. Icon and label colors transition with the slide.
+Page switching and selected accessibility semantics update immediately;
+rapid selections redirect the in-progress slide. Platform reduced motion or
+Appearance → Animations Off shows the final highlight and colors immediately.
+The tablet rail is unchanged.
 The Apps page header is **Apps**. Its Rules and History tabs have no counts or
 selected checkmark and default to Rules on each visit. Rules groups managed apps
 under **RESTING NOW** when their current decision is muted and **CAN REACH YOU**
@@ -58,6 +75,23 @@ with repository changes, schedule-minute boundaries, override transitions and
 foreground resume. Rules retains **Apply rules** and selection across groups.
 History keeps its **MANAGED APPS** heading and recording actions. Each tab opens
 the relevant Add Apps flow. See [History-only tracking](history-only.md).
+
+Apps floating actions move together over 500 ms with `easeInOutCubic`, without
+scaling. Switching to History slides Apply rules out to the right while Add app
+moves down into its place; returning to Rules reverses that movement. Add app
+always opens the currently selected tab's flow, including during the transition.
+Entering Apps slides its visible actions in from the right. Leaving switches
+the page immediately while a non-interactive copy of the actions slides out;
+returning early cancels that copy. The exit starts from the current animated
+position, even when a Rules/History transition is interrupted. Reduced motion
+or Appearance → Animations Off shows the final state without movement.
+Existing empty-state Add Apps controls, floating-action visibility and
+selection-mode deletion remain unchanged.
+Normal Apps actions bypass Scaffold's additional FAB movement animation:
+their scroll-driven label collapse/expansion keeps both right edges anchored,
+including on tablets and when scrolling reverses mid-transition. The
+coordinated slide still controls Rules/History and navigation movement.
+
 Long-press a Rules app to select multiple apps. Each section has a
 **Select all** action for its own apps. When all apps in that section are
 selected, the action becomes **Deselect all**, leaving selections in other
@@ -72,6 +106,16 @@ normal actions.
 Rules and History app cards share their surface, outline, typography, icon
 slot, spacing and chevron. History cards show recording status and omit the
 Rules-only monitoring switch; tapping a History card opens its actions.
+
+Activity's **History → Manage apps** button uses the same 500 ms eased right-side
+slide. Selecting History slides it in; selecting another Activity tab slides it
+out and immediately removes its tap and accessibility actions. Main-navigation
+entry and exit use the same effect without delaying page switching. Interrupted
+filter changes reverse from the current position; early return to Activity
+cancels its outgoing copy. Its History picker, scroll-driven label collapse,
+theme and placement above the phone navigation are unchanged. Reduced motion
+or Animations Off skips the slide, including when toggled during a transition.
+Unavailable Activity data still suppresses the action.
 
 Activity details use the shared sheet height limit, app display names and
 42 dp icons, not package identifiers. Single-message content scrolls within

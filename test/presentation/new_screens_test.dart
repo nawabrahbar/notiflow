@@ -6407,6 +6407,17 @@ void main() {
         } else {
           expect(find.byType(SvgPicture), findsNWidgets(4));
           expect(find.byIcon(Icons.tune_rounded), findsNothing);
+          final floatingBar = find.byKey(
+            const ValueKey('phone-floating-nav-bar'),
+          );
+          expect(floatingBar, findsOneWidget);
+          final barRect = tester.getRect(floatingBar);
+          expect(barRect.left, closeTo(16, 1));
+          expect(barRect.right, closeTo(scenario.size.width - 16, 1));
+          final decoration =
+              tester.widget<Container>(floatingBar).decoration!
+                  as BoxDecoration;
+          expect(decoration.borderRadius, BorderRadius.circular(32));
         }
 
         await tester.tap(find.text('Settings').last);
@@ -6435,6 +6446,605 @@ void main() {
         expect(tester.takeException(), isNull);
       },
     );
+  }
+
+  testWidgets(
+    'Phone floating navigation is transparent around the pill and clears Dashboard cards',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      mockEmptyActivityBridge();
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme,
+          home: MainNavigationShell(repository: repository),
+        ),
+      );
+      await flushFontsAndSettle(tester);
+
+      final floatingBar = find.byKey(
+        const ValueKey('phone-floating-nav-bar'),
+      );
+      final navigationScaffold = find
+          .ancestor(of: floatingBar, matching: find.byType(Scaffold))
+          .first;
+      expect(tester.widget<Scaffold>(navigationScaffold).extendBody, isTrue);
+
+      await tester.tap(
+        find.descendant(of: floatingBar, matching: find.text('Activity')),
+      );
+      await flushFontsAndSettle(tester);
+      expect(
+        tester.widgetList<SafeArea>(find.byType(SafeArea)).any(
+          (safeArea) => !safeArea.bottom,
+        ),
+        isTrue,
+      );
+      await tester.tap(
+        find.descendant(of: floatingBar, matching: find.text('Dashboard')),
+      );
+      await flushFontsAndSettle(tester);
+
+      final scrollable = find.byType(Scrollable).first;
+      final barRect = tester.getRect(floatingBar);
+      expect(
+        tester.getRect(scrollable).bottom,
+        greaterThan(barRect.top),
+      );
+      await tester.drag(scrollable, const Offset(0, -4000));
+      await tester.pumpAndSettle();
+
+      final insights = find.byKey(const ValueKey('dashboard-insights'));
+      expect(insights, findsOneWidget);
+      expect(tester.getRect(insights).bottom, lessThanOrEqualTo(barRect.top));
+      expect(
+        barRect.top - tester.getRect(insights).bottom,
+        lessThanOrEqualTo(20),
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  for (final mode in [ThemeMode.light, ThemeMode.dark]) {
+    testWidgets('Phone floating actions clear navigation in $mode', (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      tester.view.padding = const FakeViewPadding(bottom: 24);
+      tester.view.viewPadding = const FakeViewPadding(bottom: 24);
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPadding);
+      addTearDown(tester.view.resetViewPadding);
+      mockEmptyActivityBridge();
+      final now = DateTime.now();
+      const channel = MethodChannel('com.notificationhandler/bridge');
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, (call) async {
+            if (call.method == 'getDigest') return '[]';
+            if (call.method == 'getActivityLog') {
+              return jsonEncode([
+                for (var i = 0; i < 20; i++)
+                  {
+                    'packageName': 'example.history$i',
+                    'appName': 'History app $i',
+                    'timestampMs':
+                        now.subtract(Duration(minutes: i)).millisecondsSinceEpoch,
+                    'isHistoryOnly': true,
+                    'isBlocked': false,
+                    'title': 'History message $i',
+                    'message': 'Recorded message',
+                  },
+              ]);
+            }
+            return null;
+          });
+      for (var i = 0; i < 12; i++) {
+        await repository.addApp(ManagedApp(
+          id: 'overlay-app-$i',
+          packageName: 'example.overlay$i',
+          displayName: 'Overlay app $i',
+          createdAt: now,
+          updatedAt: now,
+        ));
+      }
+      await tester.pumpWidget(MaterialApp(
+        theme: AppTheme.lightTheme,
+        darkTheme: AppTheme.darkTheme,
+        themeMode: mode,
+        home: MainNavigationShell(
+          repository: repository,
+          initialIndex: MainNavigationShell.rulesTab,
+        ),
+      ));
+      await flushFontsAndSettle(tester);
+      final bar = find.byKey(const ValueKey('phone-floating-nav-bar'));
+      final barTop = tester.getTopLeft(bar).dy;
+      void expectActionAboveBar(String key) {
+        final bottom = tester.getBottomLeft(find.byKey(ValueKey(key))).dy;
+        expect(barTop - bottom, inInclusiveRange(12, 24));
+      }
+
+      expectActionAboveBar('rules-apply-fab');
+      expect(
+        tester.getBottomLeft(find.byKey(const ValueKey('rules-add-app-fab'))).dy,
+        lessThan(barTop),
+      );
+      final appsScrollable = find.byType(Scrollable).first;
+      await tester.drag(appsScrollable, const Offset(0, -4000));
+      await flushFontsAndSettle(tester);
+      final appsList = tester.widget<ListView>(find.byType(ListView).first);
+      final lastAppsChild =
+          (appsList.childrenDelegate as SliverChildListDelegate).children.last;
+      expect(
+        barTop - tester.getBottomLeft(find.byWidget(lastAppsChild)).dy,
+        inInclusiveRange(8, 20),
+      );
+
+      await tester.tap(find.descendant(of: bar, matching: find.text('Activity')));
+      await flushFontsAndSettle(tester);
+      tester.state<ActivityScreenState>(find.byType(ActivityScreen)).showHistory();
+      await flushFontsAndSettle(tester);
+      expectActionAboveBar('history-manage-apps-fab');
+      await tester.drag(find.byType(Scrollable).last, const Offset(0, -6000));
+      await flushFontsAndSettle(tester);
+      final lastHistoryCard = find.byKey(ValueKey(
+        'log-example.history19|${now.subtract(const Duration(minutes: 19)).millisecondsSinceEpoch}',
+      ));
+      expect(
+        barTop - tester.getBottomLeft(lastHistoryCard.first).dy,
+        inInclusiveRange(8, 24),
+      );
+
+      await tester.tap(find.descendant(of: bar, matching: find.text('Settings')));
+      await flushFontsAndSettle(tester);
+      await tester.drag(find.byType(Scrollable).first, const Offset(0, -4000));
+      await flushFontsAndSettle(tester);
+      final settingsList = tester.widget<ListView>(find.byType(ListView).first);
+      final lastSettingsChild =
+          (settingsList.childrenDelegate as SliverChildListDelegate).children.last;
+      expect(
+        barTop - tester.getBottomLeft(find.byWidget(lastSettingsChild)).dy,
+        inInclusiveRange(8, 20),
+      );
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  for (final mode in [ThemeMode.light, ThemeMode.dark]) {
+    for (final reduced in [false, true]) {
+      testWidgets('Phone navigation slides in $mode with reduced motion $reduced', (
+        tester,
+      ) async {
+        tester.view.physicalSize = const Size(390, 844);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        mockEmptyActivityBridge();
+        final animations = ValueNotifier(true);
+        addTearDown(animations.dispose);
+        await tester.pumpWidget(MaterialApp(
+          theme: AppTheme.lightTheme,
+          darkTheme: AppTheme.darkTheme,
+          themeMode: mode,
+          builder: (context, child) => PresentationMotion(
+            notifier: animations,
+            child: MediaQuery(
+              data: MediaQuery.of(context).copyWith(disableAnimations: reduced),
+              child: child!,
+            ),
+          ),
+          home: MainNavigationShell(repository: repository),
+        ));
+        await flushFontsAndSettle(tester);
+        final bar = find.byKey(const ValueKey('phone-floating-nav-bar'));
+        final indicator = find.byKey(
+          const ValueKey('phone-nav-selection-indicator'),
+        );
+        Finder label(String text) =>
+            find.descendant(of: bar, matching: find.text(text));
+        final start = tester.getCenter(label('Dashboard')).dx;
+        final end = tester.getCenter(label('Settings')).dx;
+        final selectedColor = mode == ThemeMode.dark
+            ? AppTheme.darkPrimary
+            : AppTheme.lightPrimary;
+        final idleColor = mode == ThemeMode.dark
+            ? AppTheme.darkOnSurfaceVariant
+            : AppTheme.lightOnSurfaceVariant;
+        expect(indicator, findsOneWidget);
+        expect(tester.getCenter(indicator).dx, closeTo(start, 0.1));
+
+        await tester.tap(label('Settings'));
+        await tester.pump();
+        expect(tester.widget<IndexedStack>(find.byType(IndexedStack)).index, 3);
+        await tester.pump(const Duration(milliseconds: 100));
+        final intermediate = tester.getCenter(indicator).dx;
+        final labelColor = tester.widget<Text>(label('Settings')).style!.color;
+        if (reduced) {
+          expect(intermediate, closeTo(end, 0.1));
+          expect(labelColor, selectedColor);
+        } else {
+          expect(intermediate, inExclusiveRange(start, end));
+          expect(labelColor, isNot(idleColor));
+          expect(labelColor, isNot(selectedColor));
+        }
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(tester.getCenter(indicator).dx, closeTo(end, 0.1));
+        expect(
+          tester.widget<SvgPicture>(
+            find.descendant(of: bar, matching: find.byType(SvgPicture)).at(3),
+          ).colorFilter,
+          ColorFilter.mode(selectedColor, BlendMode.srcIn),
+        );
+
+        await tester.tap(label('Dashboard'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 150));
+        final beforeInterruption = tester.getCenter(indicator).dx;
+        await tester.tap(label('Settings'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 100));
+        if (!reduced) {
+          expect(tester.getCenter(indicator).dx, greaterThan(beforeInterruption));
+          expect(tester.getCenter(indicator).dx, lessThan(end));
+        }
+        animations.value = false;
+        await tester.pump();
+        expect(tester.getCenter(indicator).dx, closeTo(end, 0.1));
+        expect(tester.widget<Text>(label('Settings')).style!.color, selectedColor);
+        await tester.tap(label('Apps'));
+        await tester.pump();
+        expect(
+          tester.getCenter(indicator).dx,
+          closeTo(tester.getCenter(label('Apps')).dx, 0.1),
+        );
+        animations.value = true;
+        await tester.pump();
+        await tester.tap(label('Activity'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 100));
+        if (!reduced) {
+          expect(
+            tester.getCenter(indicator).dx,
+            inExclusiveRange(
+              tester.getCenter(label('Apps')).dx,
+              tester.getCenter(label('Activity')).dx,
+            ),
+          );
+        }
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(
+          tester.getCenter(indicator).dx,
+          closeTo(tester.getCenter(label('Activity')).dx, 0.1),
+        );
+        expect(tester.takeException(), isNull);
+      });
+    }
+  }
+
+  for (final mode in [ThemeMode.light, ThemeMode.dark]) {
+    for (final reduced in [false, true]) {
+      testWidgets('Apps floating buttons reposition in $mode with reduced motion $reduced', (
+        tester,
+      ) async {
+        tester.view.physicalSize = const Size(390, 844);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        final now = DateTime.now();
+        await repository.addApp(ManagedApp(
+          id: 'animated-rule-app',
+          packageName: 'example.animated',
+          displayName: 'Animated app',
+          createdAt: now,
+          updatedAt: now,
+        ));
+        await repository.startHistoryOnly(
+          packageName: 'example.history',
+          displayName: 'History app',
+        );
+        final animations = ValueNotifier(true);
+        addTearDown(animations.dispose);
+        await tester.pumpWidget(MaterialApp(
+          theme: AppTheme.lightTheme,
+          darkTheme: AppTheme.darkTheme,
+          themeMode: mode,
+          builder: (context, child) => PresentationMotion(
+            notifier: animations,
+            child: MediaQuery(
+              data: MediaQuery.of(context).copyWith(disableAnimations: reduced),
+              child: child!,
+            ),
+          ),
+          home: DashboardScreen(repository: repository),
+        ));
+        await flushFontsAndSettle(tester);
+        final addRules = find.byKey(const ValueKey('rules-add-app-fab'));
+        final addHistory = find.byKey(const ValueKey('history-add-app-fab'));
+        final apply = find.byKey(const ValueKey('rules-apply-fab'));
+        final upper = tester.getTopLeft(addRules);
+        final lower = tester.getTopLeft(apply);
+        final buttonSize = tester.getSize(addRules);
+        await tester.tap(addRules);
+        await flushFontsAndSettle(tester);
+        expect(tester.widget<AddAppsScreen>(find.byType(AddAppsScreen)).historyManagement, isFalse);
+        Navigator.of(tester.element(find.byType(AddAppsScreen))).pop();
+        await flushFontsAndSettle(tester);
+
+        await tester.tap(find.byKey(const ValueKey('apps-mode-History')));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 100));
+        final movingDown = tester.getTopLeft(addHistory).dy;
+        expect(tester.getSize(addHistory), buttonSize);
+        if (reduced) {
+          expect(movingDown, closeTo(lower.dy, 0.1));
+          expect(apply, findsNothing);
+        } else {
+          expect(movingDown, inExclusiveRange(upper.dy, lower.dy));
+          expect(tester.getTopLeft(apply).dx, greaterThan(lower.dx));
+        }
+        await tester.tap(addHistory);
+        await flushFontsAndSettle(tester);
+        expect(tester.widget<AddAppsScreen>(find.byType(AddAppsScreen)).historyManagement, isTrue);
+        Navigator.of(tester.element(find.byType(AddAppsScreen))).pop();
+        await flushFontsAndSettle(tester);
+        expect(tester.getTopLeft(addHistory).dy, closeTo(lower.dy, 0.1));
+        expect(apply, findsNothing);
+
+        await tester.tap(find.byKey(const ValueKey('apps-mode-Rules')));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 100));
+        final movingUp = tester.getTopLeft(addRules).dy;
+        if (reduced) {
+          expect(movingUp, closeTo(upper.dy, 0.1));
+        } else {
+          expect(movingUp, inExclusiveRange(upper.dy, lower.dy));
+          expect(tester.getTopLeft(apply).dx, greaterThan(lower.dx));
+        }
+        await tester.tap(find.byKey(const ValueKey('apps-mode-History')));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 100));
+        if (!reduced) {
+          expect(tester.getTopLeft(addHistory).dy, greaterThan(movingUp));
+        }
+        animations.value = false;
+        await tester.pump();
+        expect(tester.getTopLeft(addHistory).dy, closeTo(lower.dy, 0.1));
+        expect(apply, findsNothing);
+        await tester.tap(find.byKey(const ValueKey('apps-mode-Rules')));
+        await tester.pump();
+        expect(tester.getTopLeft(addRules).dy, closeTo(upper.dy, 0.1));
+        expect(tester.getTopLeft(apply), lower);
+        expect(tester.takeException(), isNull);
+      });
+    }
+
+    testWidgets('Apps floating buttons slide on navigation in $mode', (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      mockEmptyActivityBridge();
+      final now = DateTime.now();
+      await repository.addApp(ManagedApp(
+        id: 'animated-rule-app',
+        packageName: 'example.animated',
+        displayName: 'Animated app',
+        createdAt: now,
+        updatedAt: now,
+      ));
+      await repository.startHistoryOnly(
+        packageName: 'example.history',
+        displayName: 'History app',
+      );
+      final animations = ValueNotifier(true);
+      addTearDown(animations.dispose);
+      await tester.pumpWidget(PresentationMotion(
+        notifier: animations,
+        child: MaterialApp(
+          theme: AppTheme.lightTheme,
+          darkTheme: AppTheme.darkTheme,
+          themeMode: mode,
+          home: MainNavigationShell(repository: repository),
+        ),
+      ));
+      await flushFontsAndSettle(tester);
+      final bar = find.byKey(const ValueKey('phone-floating-nav-bar'));
+      Finder nav(String text) =>
+          find.descendant(of: bar, matching: find.text(text));
+      final add = find.byKey(const ValueKey('rules-add-app-fab'));
+      final apply = find.byKey(const ValueKey('rules-apply-fab'));
+      await tester.tap(nav('Apps'));
+      await tester.pump();
+      final entering = tester.getTopRight(add).dx;
+      expect(entering, greaterThan(390));
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(tester.getTopRight(add).dx, lessThan(entering));
+      expect(tester.getTopRight(apply).dx, greaterThan(390));
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(tester.getTopRight(add).dx, closeTo(374, 0.1));
+      await tester.tap(find.byKey(const ValueKey('apps-mode-History')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      final historyAdd = find.byKey(const ValueKey('history-add-app-fab'));
+      final beforeLeaving = tester.getTopLeft(historyAdd);
+      await tester.tap(nav('Settings'));
+      await tester.pump();
+      expect(tester.widget<IndexedStack>(find.byType(IndexedStack)).index, 3);
+      expect(tester.getTopLeft(historyAdd).dx, closeTo(beforeLeaving.dx, 0.1));
+      expect(tester.getTopLeft(historyAdd).dy, closeTo(beforeLeaving.dy, 0.1));
+      expect(
+        tester.widgetList<IgnorePointer>(
+          find.ancestor(of: historyAdd, matching: find.byType(IgnorePointer)),
+        ).any((widget) => widget.ignoring),
+        isTrue,
+      );
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(tester.getTopLeft(historyAdd).dx, greaterThan(beforeLeaving.dx));
+      await tester.tap(nav('Apps'));
+      await tester.pump();
+      expect(historyAdd, findsNothing);
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(tester.getTopRight(add).dx, closeTo(374, 0.1));
+      await tester.tap(nav('Activity'));
+      await tester.pump();
+      expect(tester.widget<IndexedStack>(find.byType(IndexedStack)).index, 2);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pump(const Duration(milliseconds: 16));
+      await tester.pump();
+      expect(add, findsNothing);
+      expect(apply, findsNothing);
+
+      final manage = find.byKey(const ValueKey('history-manage-apps-fab'));
+      await tester.tap(find.byKey(const ValueKey('activity-filter-history')));
+      await tester.pump();
+      expect(tester.getTopRight(manage).dx, greaterThan(390));
+      await tester.pump(const Duration(milliseconds: 500));
+      final managePosition = tester.getTopLeft(manage);
+      expect(tester.getTopRight(manage).dx, closeTo(374, 0.1));
+      await tester.tap(nav('Settings'));
+      await tester.pump();
+      expect(tester.getTopLeft(manage), managePosition);
+      expect(
+        tester.widgetList<IgnorePointer>(
+          find.ancestor(of: manage, matching: find.byType(IgnorePointer)),
+        ).any((widget) => widget.ignoring),
+        isTrue,
+      );
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(tester.getTopLeft(manage).dx, greaterThan(managePosition.dx));
+      await tester.tap(nav('Activity'));
+      await tester.pump();
+      expect(manage, findsOneWidget);
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(tester.getTopLeft(manage), managePosition);
+      await tester.tap(nav('Settings'));
+      await tester.pump();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 516));
+      await tester.pump();
+      expect(manage, findsNothing);
+
+      await tester.tap(nav('Apps'));
+      await tester.pump();
+      await tester.tap(nav('Settings'));
+      await tester.pump();
+      await tester.pump();
+      expect(add, findsNothing);
+      expect(apply, findsNothing);
+
+      await tester.tap(nav('Apps'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.tap(nav('Settings'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      animations.value = false;
+      await tester.pump();
+      await tester.pump();
+      expect(add, findsNothing);
+      expect(apply, findsNothing);
+      await tester.tap(nav('Apps'));
+      await tester.pump();
+      expect(tester.getTopRight(add).dx, closeTo(374, 0.1));
+      await tester.tap(nav('Activity'));
+      await tester.pump();
+      expect(add, findsNothing);
+      expect(apply, findsNothing);
+      expect(tester.getTopLeft(manage), managePosition);
+      await tester.tap(nav('Settings'));
+      await tester.pump();
+      expect(manage, findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  for (final mode in [ThemeMode.light, ThemeMode.dark]) {
+    for (final reduced in [false, true]) {
+      testWidgets('History Manage apps slides across filters in $mode with reduced motion $reduced', (tester) async {
+        tester.view.physicalSize = const Size(390, 844);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        mockEmptyActivityBridge();
+        final animations = ValueNotifier(true);
+        addTearDown(animations.dispose);
+        await tester.pumpWidget(MaterialApp(
+          theme: AppTheme.lightTheme,
+          darkTheme: AppTheme.darkTheme,
+          themeMode: mode,
+          builder: (context, child) => PresentationMotion(
+            notifier: animations,
+            child: MediaQuery(
+              data: MediaQuery.of(context).copyWith(disableAnimations: reduced),
+              child: child!,
+            ),
+          ),
+          home: ActivityScreen(repository: repository),
+        ));
+        await flushFontsAndSettle(tester);
+        final manage = find.byKey(const ValueKey('history-manage-apps-fab'));
+        final history = find.byKey(const ValueKey('activity-filter-history'));
+        final all = find.byKey(const ValueKey('activity-filter-all'));
+        expect(manage, findsNothing);
+        await tester.tap(history);
+        await tester.pump();
+        final entering = tester.getTopRight(manage).dx;
+        expect(entering, reduced ? closeTo(374, 0.1) : greaterThan(390));
+        await tester.pump(const Duration(milliseconds: 100));
+        if (!reduced) {
+          expect(tester.getTopRight(manage).dx, lessThan(entering));
+        }
+        await tester.pump(const Duration(milliseconds: 400));
+        final position = tester.getTopLeft(manage);
+        expect(tester.getTopRight(manage).dx, closeTo(374, 0.1));
+        await tester.tap(manage);
+        await flushFontsAndSettle(tester);
+        expect(tester.widget<AddAppsScreen>(find.byType(AddAppsScreen)).historyManagement, isTrue);
+        Navigator.of(tester.element(find.byType(AddAppsScreen))).pop();
+        await flushFontsAndSettle(tester);
+        await tester.tap(all);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 100));
+        if (reduced) {
+          expect(manage, findsNothing);
+        } else {
+          expect(tester.getTopLeft(manage).dx, greaterThan(position.dx));
+          expect(
+            tester.widgetList<IgnorePointer>(
+              find.ancestor(of: manage, matching: find.byType(IgnorePointer)),
+            ).any((widget) => widget.ignoring),
+            isTrue,
+          );
+        }
+        await tester.tap(history);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 500));
+        expect(tester.getTopLeft(manage), position);
+        await tester.tap(all);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 516));
+        expect(manage, findsNothing);
+        await tester.tap(history);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 500));
+        await tester.tap(all);
+        await tester.pump();
+        animations.value = false;
+        await tester.pump();
+        expect(manage, findsNothing);
+        await tester.tap(history);
+        await tester.pump();
+        expect(tester.getTopLeft(manage), position);
+        await tester.tap(all);
+        await tester.pump();
+        expect(manage, findsNothing);
+        expect(tester.takeException(), isNull);
+      });
+    }
   }
 
   String digestJson(
@@ -8022,6 +8632,8 @@ void main() {
         await tester.pumpAndSettle();
         expect(tester.getSize(add).width, closeTo(60, 0.01));
         expect(tester.getSize(apply).width, closeTo(60, 0.01));
+        expect(tester.getRect(add).right, closeTo(initialAdd.right, 0.01));
+        expect(tester.getRect(apply).right, closeTo(initialApply.right, 0.01));
 
         await tester.drag(scroll, const Offset(0, 100));
         await tester.pump();
@@ -8030,9 +8642,13 @@ void main() {
           tester.getSize(add).width,
           inExclusiveRange(60, initialAdd.width),
         );
+        expect(tester.getRect(add).right, closeTo(initialAdd.right, 0.01));
+        expect(tester.getRect(apply).right, closeTo(initialApply.right, 0.01));
         await tester.drag(scroll, const Offset(0, -60));
         await tester.pumpAndSettle();
         expect(tester.getSize(add).width, closeTo(60, 0.01));
+        expect(tester.getRect(add).right, closeTo(initialAdd.right, 0.01));
+        expect(tester.getRect(apply).right, closeTo(initialApply.right, 0.01));
         expect(tester.takeException(), isNull);
       },
     );
