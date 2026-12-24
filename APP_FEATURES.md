@@ -26,6 +26,7 @@ the current navigation and metric UI are described in
 - [History-only notification tracking](docs/history-only.md)
 - [Weekly focus insights](docs/weekly-focus-insights.md)
 - [Apply rules and saved-rule creation](docs/apply-rules.md)
+- [App categories](docs/app-categories.md)
 - [Selective backup and restore](docs/selective-backup.md)
 - [Installed-apps cache](docs/installed-apps-cache.md)
 - [App updates](docs/app-updates.md)
