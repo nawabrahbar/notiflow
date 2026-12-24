@@ -424,19 +424,42 @@ class ScheduleRepository extends ChangeNotifier {
   Future<void> initialize({bool deferStartupMaintenance = false}) async {
     final prefs = await SharedPreferences.getInstance();
 
+    final managedCategoriesJson = prefs.getString(_keyManagedAppCategories);
+    if (managedCategoriesJson != null) {
+      final decoded = jsonDecode(managedCategoriesJson);
+      if (decoded is! List) {
+        throw const FormatException('Invalid saved managed app categories');
+      }
+      final loaded = <AppCategoryItem>[];
+      final seenIds = <String>{allAppsCategoryItem.id};
+      for (final raw in decoded) {
+        if (raw is! Map) {
+          throw const FormatException('Invalid saved managed app category');
+        }
+        final item = AppCategoryItem.fromJson(Map<String, dynamic>.from(raw));
+        if (seenIds.add(item.id)) {
+          loaded.add(item);
+        }
+      }
+      _managedCategories = loaded;
+    } else {
+      _managedCategories = List.of(defaultAssignableAppCategories);
+    }
+
     final categoriesJson = prefs.getString(_keyAppCategories);
     if (categoriesJson != null) {
       final decoded = jsonDecode(categoriesJson);
       if (decoded is! Map ||
           decoded.entries.any(
-            (entry) =>
-                entry.key is! String ||
-                entry.value is! String ||
-                !isAssignableAppCategory(entry.value as String),
+            (entry) => entry.key is! String || entry.value is! String,
           )) {
         throw const FormatException('Invalid saved app categories');
       }
-      _appCategories = Map<String, String>.from(decoded);
+      _appCategories = {
+        for (final entry in decoded.entries)
+          if (isAssignableCategory(entry.value as String))
+            entry.key as String: entry.value as String,
+      };
     }
 
     final appsJson = prefs.getString(_keyManagedApps);
