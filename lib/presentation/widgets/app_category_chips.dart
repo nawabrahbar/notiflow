@@ -80,21 +80,23 @@ class AppCategoryChips extends StatelessWidget {
       }
     }
 
-    return SizedBox(
-      width: double.infinity,
-      child: Wrap(
-        spacing: 8,
-        runSpacing: 8,
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      clipBehavior: Clip.none,
+      child: Row(
         children: [
-          for (final category in inlineItems)
+          for (var i = 0; i < inlineItems.length; i++) ...[
+            if (i > 0) const SizedBox(width: 8),
             _CategoryPill(
-              key: ValueKey('app-category-${category.id}'),
-              icon: appCategoryIconForId(category.iconId),
-              label: category.label,
-              selected: selected == category.id,
-              onTap: () => onSelected(category.id),
+              key: ValueKey('app-category-${inlineItems[i].id}'),
+              icon: appCategoryIconForId(inlineItems[i].iconId),
+              label: inlineItems[i].label,
+              selected: selected == inlineItems[i].id,
+              onTap: () => onSelected(inlineItems[i].id),
             ),
-          if (moreItems.isNotEmpty)
+          ],
+          if (moreItems.isNotEmpty) ...[
+            if (inlineItems.isNotEmpty) const SizedBox(width: 8),
             _CategoryPill(
               key: const ValueKey('app-category-more'),
               icon: Icons.grid_view_rounded,
@@ -112,6 +114,7 @@ class AppCategoryChips extends StatelessWidget {
                 onManageCategories: onManageCategories,
               ),
             ),
+          ],
         ],
       ),
     );
