@@ -235,7 +235,7 @@ void main() {
       await tester.scrollUntilVisible(
         find.byKey(const ValueKey('settings-add-app-category')),
         150,
-        scrollable: find.byType(Scrollable).first,
+        scrollable: find.byType(Scrollable).last,
       );
       expect(find.byKey(const ValueKey('settings-add-app-category')), findsOneWidget);
       expect(find.text('Study'), findsOneWidget);
