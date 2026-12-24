@@ -72,16 +72,16 @@ void main() {
     GoogleFonts.config.allowRuntimeFetching = false;
     SharedPreferences.setMockInitialValues({});
     platform = _FakePlatform();
-    PlatformFactory.platformOverride = platform;
-    InstalledAppsCache.instance.resetForTesting();
+    PlatformFactory.mockPlatformService = platform;
+    InstalledAppsCache.instance.resetForTest();
     repository = ScheduleRepository(platformService: platform);
     await repository.initialize();
   });
 
   tearDown(() {
     repository.dispose();
-    PlatformFactory.platformOverride = null;
-    InstalledAppsCache.instance.resetForTesting();
+    PlatformFactory.mockPlatformService = null;
+    InstalledAppsCache.instance.resetForTest();
   });
 
   group('ScheduleRepository app categories (NF-018)', () {
