@@ -133,6 +133,10 @@ void main() {
 
   Future<void> openAppearance(WidgetTester tester) async {
     final entry = find.byKey(const ValueKey('settings-category-appearance'));
+    if (tester.getSize(find.byType(SettingsScreen)).width < 900) {
+      await tester.drag(find.byType(Scrollable).first, const Offset(0, -300));
+      await tester.pumpAndSettle();
+    }
     await tester.ensureVisible(entry);
     await tester.tap(entry);
     await flushFontsAndSettle(tester);

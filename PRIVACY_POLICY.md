@@ -2,7 +2,9 @@
 
 **Effective date:** November 7, 2026
 
-**Last updated:** December 10, 2026
+**Last updated:** December 25, 2026
+
+**App version:** 1.6.10
 
 **Developer:** Mohammad Enayatullah
 
@@ -25,9 +27,10 @@ information as described below.
 
 Android's Notification Access lets Notiflow receive notifications in the
 background and evaluate them against your settings. For selected apps, it can
-silence notifications, record allowed or silenced activity, and show Digest.
+silence notifications using timed rules or Permanent Block, record allowed or
+silenced activity, and show Digest.
 History-only apps can be recorded without a schedule. Quick Mute may also apply
-according to your settings.
+according to your settings, including overnight windows.
 
 Recorded information can include the app name and identifier, notification
 title, text, sub-text, category, time, notification or conversation
@@ -49,6 +52,11 @@ Notiflow reads information about available launcher apps, including app names,
 identifiers and icons, so you can select and manage them. This is processed on
 the device. Selected app information can also be included in a backup you
 create.
+
+Where Android exposes Dual or cloned apps, Notiflow uses app and profile
+identifiers to distinguish their rules and recorded Activity. Availability
+depends on the device. These identifiers are processed locally and may be
+included with selected app or Activity data in an exported backup.
 
 ### Notiflow notifications and restart
 
@@ -96,6 +104,14 @@ an external app or website that may use a network connection and process
 information under its own policies. Notiflow does not send your notification
 contents, rules or Insights to Google Play for update checks.
 
+Tapping a recent Activity or Digest entry can use the original notification's
+opening action when available. The destination app handles that action under
+its own permissions and policies and may use a network connection.
+
+Backup compatibility depends on the app version. A backup made by a newer
+version may not import into an older version. Keep your original backup file
+when updating or moving between versions.
+
 ## 5. Your controls and deletion
 
 - **Activity → Clear Log** removes notification details for the chosen filter
@@ -127,9 +143,12 @@ when this version was last updated.
 ## 8. Contact and social profiles
 
 For privacy questions or requests, email
-[nawabrahbar@gmail.com](mailto:nawabrahbar@gmail.com). Please do not include
+[notiflow.team@gmail.com](mailto:notiflow.team@gmail.com). Please do not include
 notification contents, verification codes or backup files in your first
 message.
+
+If you contact us, we receive the information you choose to send. Your email
+provider handles the message under its own policies.
 
 Follow Notiflow on [Instagram](https://www.instagram.com/notificationflow)
 and [Threads](https://www.threads.net/@notificationflow). These are external

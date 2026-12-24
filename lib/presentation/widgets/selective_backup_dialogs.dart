@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../domain/engine/backup_rule_planner.dart';
+
 import '../../data/services/backup_inspection.dart';
 import '../../data/services/installed_apps_cache.dart';
 import '../../domain/models/import_report.dart';
@@ -290,6 +292,7 @@ class _ExportSelectionSheet extends StatefulWidget {
 
 class _ExportSelectionSheetState extends State<_ExportSelectionSheet> {
   bool _settings = false;
+  bool _appCategories = false;
   bool _insights = false;
   final Set<String> _selectedCategories = {};
 
@@ -312,6 +315,19 @@ class _ExportSelectionSheetState extends State<_ExportSelectionSheet> {
       sheetPanel(context, [
         sheetSectionHeading(context, 'Optional contents', Icons.tune_rounded),
         const SizedBox(height: 4),
+        CheckboxListTile(
+          contentPadding: EdgeInsets.zero,
+          value: _appCategories,
+          title: Text(
+            'App categories',
+            style: Theme.of(context).textTheme.bodyMedium,
+          ),
+          subtitle: Text(
+            'Category names, icons and manual app assignments',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+          onChanged: (value) => setState(() => _appCategories = value ?? false),
+        ),
         CheckboxListTile(
           contentPadding: EdgeInsets.zero,
           value: _settings,
@@ -380,6 +396,7 @@ class _ExportSelectionSheetState extends State<_ExportSelectionSheet> {
               context,
               BackupExportSelection(
                 includeSettings: _settings,
+                includeAppCategories: _appCategories,
                 includeInsights: _insights,
                 activityCategories: Set.unmodifiable(_selectedCategories),
               ),
@@ -398,6 +415,7 @@ class BackupImportDraft {
   Set<String>? insightPackages;
   Set<String> selectedCategories = {};
   bool settings = false;
+  bool appCategories = false;
   bool includeInsights = false;
   bool vaultUninstalled = true;
   BackupDataMode rulesMode = BackupDataMode.merge;
@@ -430,6 +448,7 @@ class _ImportSelectionSheetState extends State<_ImportSelectionSheet> {
   late final Set<String> _insightPackages;
   final Set<String> _selectedCategories = {};
   bool _settings = false;
+  bool _appCategories = false;
   bool _includeInsights = false;
   bool _vaultUninstalled = true;
   BackupDataMode _rulesMode = BackupDataMode.merge;
@@ -480,14 +499,14 @@ class _ImportSelectionSheetState extends State<_ImportSelectionSheet> {
     });
     final draft = widget.draft;
     _rulePackages = {
-      ...(draft?.rulePackages ??
-          widget.backup.apps.map((app) => app.packageName)),
+      ...(draft?.rulePackages ?? widget.backup.apps.map(backupAppKey)),
     };
     _activityPackages = {...(draft?.activityPackages ?? _activityApps.keys)};
     _insightPackages = {...(draft?.insightPackages ?? _insightApps.keys)};
     if (draft != null) {
       _selectedCategories.addAll(draft.selectedCategories);
       _settings = draft.settings;
+      _appCategories = draft.appCategories;
       _includeInsights = draft.includeInsights;
       _vaultUninstalled = draft.vaultUninstalled;
       _rulesMode = draft.rulesMode;
@@ -504,6 +523,7 @@ class _ImportSelectionSheetState extends State<_ImportSelectionSheet> {
       draft.insightPackages = {..._insightPackages};
       draft.selectedCategories = {..._selectedCategories};
       draft.settings = _settings;
+      draft.appCategories = _appCategories;
       draft.includeInsights = _includeInsights;
       draft.vaultUninstalled = _vaultUninstalled;
       draft.rulesMode = _rulesMode;
@@ -516,6 +536,7 @@ class _ImportSelectionSheetState extends State<_ImportSelectionSheet> {
         rulePackages: Set.unmodifiable(_rulePackages),
         ruleMode: _rulesMode,
         importSettings: _settings,
+        importAppCategories: _appCategories,
         activityPackages: Set.unmodifiable(_activityPackages),
         activityCategories: Set.unmodifiable(_selectedCategories),
         activityMode: _activityMode,
@@ -564,7 +585,7 @@ class _ImportSelectionSheetState extends State<_ImportSelectionSheet> {
           value: selected.contains(entry.key),
           secondary: ImportAppIcon(
             app: ImportAppInfo(
-              packageName: entry.key,
+              packageName: entry.key.split('#').first,
               displayName: entry.value,
             ),
           ),
@@ -645,6 +666,31 @@ class _ImportSelectionSheetState extends State<_ImportSelectionSheet> {
       children: [
         sheetHeading(context, 'Choose what to restore', Icons.restore_rounded),
         const SizedBox(height: 12),
+        for (final issue in widget.backup.unavailableSections.entries)
+          CheckboxListTile(
+            value: false,
+            onChanged: null,
+            title: Text(backupSectionLabel(issue.key), style: _itemStyle),
+            subtitle: Text(
+              issue.value,
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+            contentPadding: EdgeInsets.zero,
+          ),
+        if (data['appCategories'] is Map)
+          CheckboxListTile(
+            value: _appCategories,
+            title: Text('App categories', style: _itemStyle),
+            subtitle: Text(
+              '${((data['appCategories'] as Map)['items'] as List).length} categories. '
+              'Merge only: existing names, icons and manual assignments are kept. '
+              'Conflicting IDs are remapped; deleted built-in categories are not removed.',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+            onChanged: (value) =>
+                setState(() => _appCategories = value ?? false),
+            contentPadding: EdgeInsets.zero,
+          ),
         Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -689,7 +735,7 @@ class _ImportSelectionSheetState extends State<_ImportSelectionSheet> {
                 'Rules apps',
                 {
                   for (final app in widget.backup.apps)
-                    app.packageName: app.displayName.trim().isEmpty
+                    backupAppKey(app): app.displayName.trim().isEmpty
                         ? 'App name unavailable'
                         : app.displayName.trim(),
                 },

@@ -13,6 +13,7 @@ import '../../domain/models/schedule_rule.dart';
 import '../../platform/notification_platform_interface.dart';
 import '../theme/app_theme.dart';
 import 'schedule_editor_screen.dart';
+import 'settings_screen.dart';
 import '../widgets/stitch_header.dart';
 import '../widgets/app_category_chips.dart';
 import '../widgets/frosted_search_bar.dart';
@@ -520,9 +521,33 @@ class _BulkApplyScreenState extends State<BulkApplyScreen> {
                     ),
                   ),
           ),
-          AppCategoryChips(
-            selected: _category,
-            onSelected: (key) => setState(() => _category = key),
+          Builder(
+            builder: (context) {
+              final allCats = widget.repository.allAppCategories;
+              final activeSelected = allCats.any((c) => c.id == _category)
+                  ? _category
+                  : 'all';
+              final counts = <String, int>{'all': all.length};
+              for (final item in all) {
+                counts[item.category] = (counts[item.category] ?? 0) + 1;
+              }
+              return AppCategoryChips(
+                selected: activeSelected,
+                categories: allCats,
+                counts: counts,
+                onSelected: (key) => setState(() => _category = key),
+                onManageCategories: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => SettingsScreen(
+                      repository: widget.repository,
+                      showBackButton: true,
+                      initialCategory: SettingsCategory.appCategories,
+                      openInitialCategory: true,
+                    ),
+                  ),
+                ),
+              );
+            },
           ),
           const SizedBox(height: 10),
         ],

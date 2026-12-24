@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../data/repositories/schedule_repository.dart';
 import '../../data/services/app_rating_controller.dart';
 import '../../data/services/app_update_controller.dart';
+import '../../domain/engine/app_category.dart';
 import '../../domain/engine/overnight_schedule.dart';
 import '../../domain/models/rule_template.dart';
 import '../../domain/models/activity_filters.dart';
@@ -19,6 +20,7 @@ import '../theme/presentation_motion.dart';
 import '../widgets/stitch_header.dart';
 import '../widgets/stitch_switch.dart';
 import '../widgets/app_toast.dart';
+import '../widgets/app_category_editor_sheet.dart';
 import '../widgets/app_dialog.dart';
 import '../widgets/app_update_notice.dart';
 import '../widgets/bottom_sheet_constraints.dart';
@@ -32,6 +34,7 @@ import 'schedule_editor_screen.dart';
 /// Top-level categories shown on [SettingsScreen].
 enum SettingsCategory {
   savedRules,
+  appCategories,
   notifications,
   appearance,
   backupAndData,
@@ -45,6 +48,7 @@ enum SettingsCategory {
 /// Features:
 /// - Engine & Background Services (Focus Shield & notification access)
 /// - Saved Rules (reusable schedule templates)
+/// - App Categories (add, edit, delete custom and built-in categories)
 /// - Notifications & Behavior (Triage preferences, 12h/24h toggle, Catch-up Digest, Overnight Quick Mute, Weekly Insights)
 /// - Backup & Data (.notiflow export/import, Dormant Vault, Danger Zone reset)
 /// - Privacy & Security (On-device storage, zero telemetry, security audit)
@@ -56,6 +60,7 @@ class SettingsScreen extends StatefulWidget {
   final AppUpdateController? updateController;
   final AppRatingController? ratingController;
   final SettingsCategory initialCategory;
+  final bool openInitialCategory;
   final ValueNotifier<int>? scrollToOvernightTrigger;
 
   const SettingsScreen({
@@ -66,6 +71,7 @@ class SettingsScreen extends StatefulWidget {
     this.updateController,
     this.ratingController,
     this.initialCategory = SettingsCategory.savedRules,
+    this.openInitialCategory = false,
     this.scrollToOvernightTrigger,
   });
 
@@ -687,11 +693,12 @@ class _SettingsScreenState extends State<SettingsScreen>
             '\u2022 APPS\n'
             '\u2022 SCHEDULES\n'
             '\u2022 SAVED RULES\n'
+            '\u2022 CUSTOM APP CATEGORIES AND MANUAL ASSIGNMENTS\n'
             '\u2022 OVERRIDES\n'
             '\u2022 ACTIVITY\n'
             '\u2022 DIGEST\n'
             '\u2022 INSIGHTS\n\n'
-            'Settings return to their defaults. Android permissions and exported backups are not affected.',
+            'Built-in app categories and settings return to their defaults. Android permissions and exported backups are not affected.',
         icon: Icons.warning_amber_rounded,
         destructive: true,
         confirmLabel: 'Reset All',
@@ -866,6 +873,18 @@ class _SettingsScreenState extends State<SettingsScreen>
           iconFg: p.isDark ? p.primaryContainer : p.primary,
           showAttentionDot: false,
         );
+      case SettingsCategory.appCategories:
+        final count = widget.repository.editableAppCategories.length;
+        return (
+          key: const ValueKey('settings-category-app-categories'),
+          icon: Icons.category_outlined,
+          title: 'App Categories',
+          subtitle:
+              '$count ${count == 1 ? 'category' : 'categories'} · Add, edit or delete',
+          iconBg: p.secContainer,
+          iconFg: p.onSecContainer,
+          showAttentionDot: false,
+        );
       case SettingsCategory.notifications:
         final digest = _digestSettings;
         final needsPermission =
@@ -942,6 +961,8 @@ class _SettingsScreenState extends State<SettingsScreen>
     switch (category) {
       case SettingsCategory.savedRules:
         return [_buildSavedRulesSection(p, ctx)];
+      case SettingsCategory.appCategories:
+        return [_buildAppCategoriesSection(p, ctx)];
       case SettingsCategory.notifications:
         return [
           _buildTriageSection(p),
@@ -1153,75 +1174,105 @@ class _SettingsScreenState extends State<SettingsScreen>
     return ListenableBuilder(
       listenable: widget.repository,
       builder: (context, _) {
-        return Scaffold(
-          backgroundColor: bg,
-          appBar: widget.showBackButton
-              ? const StitchHeader(title: 'Settings')
-              : null,
-          body: HeaderScrollTransition(
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                final isTablet = constraints.maxWidth >= 600;
-                final twoColumns = constraints.maxWidth >= 900;
-                _lastLayoutWasSplit = twoColumns;
-                final p = _SettingsPalette.of(
-                  isDark: isDark,
-                  isTablet: isTablet,
-                );
-
-                if (!twoColumns) {
-                  return ListView(
-                    padding: isTablet
-                        ? const EdgeInsets.fromLTRB(32, 16, 32, 40)
-                        : EdgeInsets.fromLTRB(
-                            20,
-                            12,
-                            20,
-                            12 + MediaQuery.paddingOf(context).bottom,
-                          ),
-                    children: [
-                      if (widget.updateController == null)
-                        AppUpdateNotice(controller: _updates),
-                      _buildEngineSection(p),
-                      SizedBox(height: isTablet ? 24 : 20),
-                      _buildCategoryCard(context, p, isSplit: false),
-                      SizedBox(height: isTablet ? 24 : 20),
-                      _buildSocialLinks(p, context),
-                    ],
-                  );
-                }
-
-                final selectedMeta = _categoryMeta(_selectedCategory, p);
-                return Row(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    SizedBox(
-                      width: 340,
-                      child: HeaderScrollTransition(
-                        child: ListView(
-                          padding: const EdgeInsets.fromLTRB(24, 16, 16, 32),
-                          children: [
-                            if (widget.updateController == null)
-                              AppUpdateNotice(controller: _updates),
-                            _buildEngineSection(p, compact: true),
-                            const SizedBox(height: 16),
-                            _buildCategoryCard(context, p, isSplit: true),
-                            const SizedBox(height: 16),
-                            _buildSocialLinks(p, context),
-                          ],
-                        ),
-                      ),
+        return LayoutBuilder(
+          builder: (context, constraints) {
+            final isTablet = constraints.maxWidth >= 600;
+            final twoColumns = constraints.maxWidth >= 900;
+            _lastLayoutWasSplit = twoColumns;
+            final p = _SettingsPalette.of(
+              isDark: isDark,
+              isTablet: isTablet,
+            );
+            final directCategory = !twoColumns && widget.openInitialCategory;
+            final selectedMeta = _categoryMeta(_selectedCategory, p);
+            if (directCategory) {
+              return _SettingsCategoryPage(
+                title: _categoryMeta(widget.initialCategory, p).title,
+                listenable: Listenable.merge([
+                  widget.repository,
+                  _updates,
+                  _stateNotifier,
+                ]),
+                bodyBuilder: (pageContext, palette) =>
+                    _buildCategoryDetailWidgets(
+                      pageContext,
+                      palette,
+                      widget.initialCategory,
+                      popSubPage: true,
                     ),
-                    Container(width: 1, color: p.divider),
-                    Expanded(
-                      child: HeaderScrollTransition(
-                        child: ListView(
-                          key: ValueKey(
-                            'settings-detail-${_selectedCategory.name}',
-                          ),
-                          padding: const EdgeInsets.fromLTRB(28, 16, 32, 40),
+              );
+            }
+
+            return Scaffold(
+              backgroundColor: bg,
+              appBar: widget.showBackButton
+                  ? const StitchHeader(title: 'Settings')
+                  : null,
+              body: HeaderScrollTransition(
+                child: !twoColumns
+                    ? ListView(
+                        padding: isTablet
+                            ? const EdgeInsets.fromLTRB(32, 16, 32, 40)
+                            : EdgeInsets.fromLTRB(
+                                20,
+                                12,
+                                20,
+                                12 + MediaQuery.paddingOf(context).bottom,
+                              ),
+                        children: [
+                          if (widget.updateController == null)
+                            AppUpdateNotice(controller: _updates),
+                          _buildEngineSection(p),
+                          SizedBox(height: isTablet ? 24 : 20),
+                          _buildCategoryCard(context, p, isSplit: false),
+                          SizedBox(height: isTablet ? 24 : 20),
+                          _buildSocialLinks(p, context),
+                        ],
+                      )
+                    : Row(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            Text(
+                            SizedBox(
+                              width: 340,
+                              child: HeaderScrollTransition(
+                                child: ListView(
+                                  padding: const EdgeInsets.fromLTRB(
+                                    24,
+                                    16,
+                                    16,
+                                    32,
+                                  ),
+                                  children: [
+                                    if (widget.updateController == null)
+                                      AppUpdateNotice(controller: _updates),
+                                    _buildEngineSection(p, compact: true),
+                                    const SizedBox(height: 16),
+                                    _buildCategoryCard(
+                                      context,
+                                      p,
+                                      isSplit: true,
+                                    ),
+                                    const SizedBox(height: 16),
+                                    _buildSocialLinks(p, context),
+                                  ],
+                                ),
+                              ),
+                            ),
+                            Container(width: 1, color: p.divider),
+                            Expanded(
+                              child: HeaderScrollTransition(
+                                child: ListView(
+                                  key: ValueKey(
+                                    'settings-detail-${_selectedCategory.name}',
+                                  ),
+                                  padding: const EdgeInsets.fromLTRB(
+                                    28,
+                                    16,
+                                    32,
+                                    40,
+                                  ),
+                                  children: [
+                                    Text(
                               selectedMeta.title,
                               style: GoogleFonts.newsreader(
                                 fontSize: 26,
@@ -1243,10 +1294,10 @@ class _SettingsScreenState extends State<SettingsScreen>
                       ),
                     ),
                   ],
-                );
-              },
-            ),
-          ),
+                ),
+              ),
+            );
+          },
         );
       },
     );
@@ -2391,6 +2442,214 @@ class _SettingsScreenState extends State<SettingsScreen>
         onConfirm: () async {
           Navigator.of(dialogCtx).pop();
           await widget.repository.deleteRuleTemplate(template.id);
+        },
+      ),
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // Section: App Categories (custom & built-in management)
+  // ---------------------------------------------------------------------------
+  Widget _buildAppCategoriesSection(_SettingsPalette p, BuildContext ctx) {
+    final categories = widget.repository.editableAppCategories;
+    final hasModified = widget.repository.hasModifiedDefaultCategories;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _sectionLabel(
+          p,
+          'App Categories',
+          trailing: _pill('${categories.length}', bg: p.high, fg: p.textMuted),
+        ),
+        Container(
+          decoration: _cardDecoration(p),
+          clipBehavior: Clip.antiAlias,
+          child: Column(
+            children: [
+              for (var i = 0; i < categories.length; i++) ...[
+                if (i > 0)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    child: _divider(p),
+                  ),
+                _buildAppCategoryTile(categories[i], p, ctx),
+              ],
+              if (categories.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  child: _divider(p),
+                ),
+              _buildAddAppCategoryTile(p, ctx),
+            ],
+          ),
+        ),
+        if (hasModified) ...[
+          const SizedBox(height: 12),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: OutlinedButton.icon(
+              key: const ValueKey('settings-restore-categories-btn'),
+              onPressed: () => _confirmRestoreDefaultCategories(ctx),
+              icon: const Icon(Icons.restart_alt_rounded, size: 18),
+              label: const Text('Restore default categories'),
+            ),
+          ),
+        ],
+        const SizedBox(height: 8),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4),
+          child: Text(
+            'Create custom categories or edit and remove existing ones. All apps stays available as the main filter.',
+            style: GoogleFonts.plusJakartaSans(
+              fontSize: 11.5,
+              color: p.outline,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildAddAppCategoryTile(_SettingsPalette p, BuildContext ctx) {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        key: const ValueKey('settings-add-app-category'),
+        onTap: () => showAppCategoryEditorSheet(
+          ctx,
+          repository: widget.repository,
+        ),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+          child: Row(
+            children: [
+              _iconBox(
+                Icons.add_rounded,
+                bg: p.secContainer,
+                fg: p.onSecContainer,
+                circle: p.isTablet,
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('Add category', style: _titleStyle(p, size: 14.5)),
+                    const SizedBox(height: 2),
+                    Text(
+                      'Create a custom category with an icon',
+                      style: _bodyStyle(p),
+                    ),
+                  ],
+                ),
+              ),
+              Icon(Icons.chevron_right_rounded, size: 20, color: p.textMuted),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildAppCategoryTile(
+    AppCategoryItem category,
+    _SettingsPalette p,
+    BuildContext ctx,
+  ) {
+    const iconButtonStyle = ButtonStyle(
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      visualDensity: VisualDensity.compact,
+    );
+
+    return Padding(
+      key: ValueKey('settings-app-category-${category.id}'),
+      padding: const EdgeInsets.fromLTRB(16, 10, 8, 10),
+      child: Row(
+        children: [
+          _iconBox(
+            appCategoryIconForId(category.iconId),
+            bg: p.isTablet ? p.inner : p.lowest,
+            fg: p.isDark ? p.primaryContainer : p.primary,
+            circle: p.isTablet,
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  category.label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: _titleStyle(p, size: 14.5),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  category.isBuiltIn ? 'Built-in category' : 'Custom category',
+                  style: _bodyStyle(p),
+                ),
+              ],
+            ),
+          ),
+          IconButton(
+            key: ValueKey('edit-app-category-${category.id}'),
+            tooltip: 'Edit',
+            style: iconButtonStyle,
+            icon: Icon(Icons.edit_outlined, size: 20, color: p.textMuted),
+            onPressed: () => showAppCategoryEditorSheet(
+              ctx,
+              repository: widget.repository,
+              existing: category,
+            ),
+          ),
+          IconButton(
+            key: ValueKey('delete-app-category-${category.id}'),
+            tooltip: 'Delete',
+            style: iconButtonStyle,
+            icon: Icon(
+              Icons.delete_outline_rounded,
+              size: 20,
+              color: p.error,
+            ),
+            onPressed: () => _showDeleteCategoryDialog(ctx, category),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _showDeleteCategoryDialog(BuildContext ctx, AppCategoryItem category) {
+    showDialog<void>(
+      context: ctx,
+      builder: (dialogCtx) => AppConfirmationDialog(
+        title: 'Delete Category?',
+        message:
+            '"${category.label}" will be removed. Any apps assigned to it will return to automatic or Uncategorized.',
+        confirmLabel: 'Delete',
+        destructive: true,
+        onCancel: () => Navigator.of(dialogCtx).pop(),
+        onConfirm: () async {
+          Navigator.of(dialogCtx).pop();
+          await widget.repository.deleteAppCategory(category.id);
+        },
+      ),
+    );
+  }
+
+  void _confirmRestoreDefaultCategories(BuildContext ctx) {
+    showDialog<void>(
+      context: ctx,
+      builder: (dialogCtx) => AppConfirmationDialog(
+        title: 'Restore Default Categories?',
+        message:
+            'Built-in categories will be restored and custom categories will be removed.',
+        confirmLabel: 'Restore',
+        destructive: true,
+        onCancel: () => Navigator.of(dialogCtx).pop(),
+        onConfirm: () async {
+          Navigator.of(dialogCtx).pop();
+          await widget.repository.restoreDefaultAppCategories();
         },
       ),
     );

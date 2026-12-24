@@ -830,7 +830,7 @@ class MainNavigationShellState extends State<MainNavigationShell>
                       constraints: const BoxConstraints(minHeight: 60),
                       child: Padding(
                         padding: const EdgeInsets.symmetric(
-                          horizontal: 6,
+                          horizontal: 2,
                           vertical: 4,
                         ),
                         child: Stack(

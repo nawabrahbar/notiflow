@@ -4,6 +4,10 @@ import '../models/schedule_rule.dart';
 
 enum BackupRuleMode { merge, replace }
 
+String backupAppKey(ManagedApp app) => app.userId == 0
+    ? app.packageName.trim().toLowerCase()
+    : '${app.packageName.trim().toLowerCase()}#${app.userId}';
+
 class BackupRulePlan {
   const BackupRulePlan({
     required this.apps,
@@ -22,7 +26,7 @@ class BackupRulePlan {
 
 /// Plans rule changes without modifying the repository or writing data.
 ///
-/// Package names identify apps across devices. The caller must pass only apps
+/// Package names and mapped destination profiles identify apps. The caller must pass only apps
 /// explicitly selected for import; an empty selection selects nothing.
 BackupRulePlan planBackupRules({
   required List<ManagedApp> existingApps,
@@ -46,7 +50,7 @@ BackupRulePlan planBackupRules({
   final appMap = <String, String>{};
 
   for (final app in incomingApps) {
-    final package = packageKey(app.packageName);
+    final package = backupAppKey(app);
     if (package.isEmpty ||
         !incomingIds.add(app.id) ||
         !incomingPackages.add(package)) {
@@ -54,7 +58,7 @@ BackupRulePlan planBackupRules({
     }
     if (!selected.contains(package)) continue;
     final existing = apps
-        .where((item) => packageKey(item.packageName) == package)
+        .where((item) => backupAppKey(item) == package)
         .firstOrNull;
     if (existing != null) {
       appMap[app.id] = existing.id;

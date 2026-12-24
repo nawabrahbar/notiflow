@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter/services.dart';
 import 'package:notification_handler/data/repositories/schedule_repository.dart';
 import 'package:notification_handler/data/services/backup_codec.dart';
 import 'package:notification_handler/data/services/backup_inspection.dart';
@@ -749,6 +750,7 @@ void main() {
     expect(exportedFileName, isNotNull);
     expect(exportedFileName!.endsWith('.notiflow'), true);
     expect(mockPlatform.lastExportedContent, isNotNull);
+    expect(mockPlatform.lastExportedContent, startsWith(BackupCodec.marker));
 
     // Clear repository and restore from the exported .notiflow file content
     await repository.resetAllRules();
@@ -764,6 +766,13 @@ void main() {
     expect(repository.schedules.length, 1);
     expect(repository.schedules.first.name, 'Work Focus');
     expect(repository.defaultScheduleMode, 'block');
+  });
+
+  test('pickRulesFromFile rejects plain JSON without changing existing rules', () async {
+    mockPlatform.mockPickedFileContent = repository.exportRulesJson();
+    expect(await repository.pickRulesFromFile(), isFalse);
+    expect(repository.managedApps, isEmpty);
+    expect(repository.schedules, isEmpty);
   });
 
   test('Triage preferences sync to native platform service', () async {
@@ -1017,6 +1026,211 @@ void main() {
     );
   });
 
+  test('selective categories restore merges without overwriting and persists across restart', () async {
+    final local = await repository.createAppCategory(
+      name: 'Study',
+      iconId: 'apps',
+    );
+    final payload = <String, dynamic>{
+      'app': 'Notiflow',
+      'format': 'notiflow-backup-v2',
+      'appCategories': {
+        'items': [
+          {'id': 'remote-study', 'label': 'Study', 'iconId': 'social'},
+          {'id': 'custom-new', 'label': 'Shopping', 'iconId': 'apps'},
+        ],
+        'assignments': {'com.example': 'remote-study'},
+      },
+    };
+    await repository.importSelectiveBackup(
+      BackupCodec.encode(payload),
+      const BackupImportSelection(),
+    );
+    expect(
+      repository.allAppCategories.where((item) => item.label == 'Shopping'),
+      isEmpty,
+    );
+    await repository.importSelectiveBackup(
+      BackupCodec.encode(payload),
+      const BackupImportSelection(importAppCategories: true),
+    );
+    final prefs = await SharedPreferences.getInstance();
+    expect(jsonDecode(prefs.getString('pref_app_categories')!), {
+      'com.example': local.id,
+    });
+    final stored =
+        jsonDecode(prefs.getString('pref_managed_app_categories')!) as List;
+    expect(
+      stored.where((item) => item['label'] == 'Study').single['iconId'],
+      'apps',
+    );
+    expect(stored.where((item) => item['label'] == 'Shopping'), hasLength(1));
+    await repository.exportSelectiveBackupToFile(
+      const BackupExportSelection(includeAppCategories: true),
+    );
+    final exported = await inspectBackup(mockPlatform.lastExportedContent!);
+    expect(exported.unavailableSections, isEmpty);
+    expect(exported.payload, contains('appCategories'));
+    await repository.initialize();
+    expect(
+      repository.allAppCategories.where((item) => item.label == 'Shopping'),
+      hasLength(1),
+    );
+    await repository.resetAllData();
+    await repository.initialize();
+    expect(
+      repository.allAppCategories.where((item) => item.label == 'Shopping'),
+      isEmpty,
+    );
+    expect(prefs.getString('pref_app_categories'), isNull);
+    expect(prefs.getString('pref_managed_app_categories'), isNull);
+  });
+
+  test('selective Dual import maps destination profiles and skips unmatched copies', () async {
+    const channel = MethodChannel('com.notificationhandler/bridge');
+    var detected = <Map<String, dynamic>>[
+      {
+        'packageName': 'com.example',
+        'userId': 10,
+        'displayName': 'Example (Dual)',
+      },
+    ];
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(
+          channel,
+          (call) async => call.method == 'getDetectedDualApps'
+              ? jsonEncode(detected)
+              : null,
+        );
+    addTearDown(
+      () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, null),
+    );
+    final now = DateTime.utc(2026);
+    final primary = ManagedApp(
+      id: 'primary',
+      packageName: 'com.example',
+      displayName: 'Example',
+      createdAt: now,
+      updatedAt: now,
+    );
+    final dual = primary.copyWith(
+      id: 'dual',
+      userId: 999,
+      displayName: 'Example (Dual)',
+    );
+    final payload = <String, dynamic>{
+      'app': 'Notiflow',
+      'format': 'notiflow-backup-v2',
+      'managedApps': [primary.toJson(), dual.toJson()],
+      'schedules': [],
+      'activity': {
+        'events': [{'id': 'primary-event', 'packageName': 'com.example', 'userId': 0,
+          'timestampMs': 1000, 'action': 'allowed', 'historyOnly': true}],
+        'windows': [], 'ranges': [],
+      },
+    };
+    final content = BackupCodec.encode(payload);
+    final mapped = await repository.inspectBackupForImport(content);
+    expect(mapped.apps.map((app) => app.userId), [0, 10]);
+    await repository.importSelectiveBackup(
+      content,
+      const BackupImportSelection(
+        rulePackages: {'com.example', 'com.example#10'},
+      ),
+    );
+    expect(repository.managedApps.map((app) => app.userId), [0, 10]);
+    detected = [];
+    final unmatched = await repository.inspectBackupForImport(content);
+    expect(unmatched.apps.map((app) => app.userId), [0]);
+    expect(unmatched.unavailableSections, isNotEmpty);
+    expect(unmatched.payload, contains('activity'));
+    final activity = payload['activity'] as Map<String, dynamic>;
+    (activity['events'] as List).add({
+      'id': 'dual-event', 'packageName': 'com.example', 'userId': 999,
+      'timestampMs': 1000, 'action': 'allowed', 'historyOnly': true,
+    });
+    final unavailableActivity = await repository.inspectBackupForImport(BackupCodec.encode(payload));
+    expect(unavailableActivity.unavailableSections, contains('activity'));
+    expect(unavailableActivity.apps.map((app) => app.userId), [0]);
+  });
+
+  test(
+    'selective categories roll back when native data restore fails',
+    () async {
+      final before = repository.allAppCategories
+          .map((item) => item.toJson())
+          .toList();
+      final payload = <String, dynamic>{
+        'app': 'Notiflow',
+        'format': 'notiflow-backup-v2',
+        'appCategories': {
+          'items': [
+            {'id': 'study', 'label': 'Study', 'iconId': 'apps'},
+          ],
+          'assignments': {'com.example': 'study'},
+        },
+        'insights': {
+          'buckets': [
+            {
+              'packageName': 'com.example',
+              'hourMs': 1000,
+              'allowed': 1,
+              'silenced': 0,
+            },
+          ],
+          'coverage': [],
+        },
+      };
+      mockPlatform.failBackupRestore = true;
+      await expectLater(
+        repository.importSelectiveBackup(
+          BackupCodec.encode(payload),
+          const BackupImportSelection(
+            importAppCategories: true,
+            insightsPackages: {'com.example'},
+          ),
+        ),
+        throwsStateError,
+      );
+      expect(
+        repository.allAppCategories.map((item) => item.toJson()).toList(),
+        before,
+      );
+      final prefs = await SharedPreferences.getInstance();
+      expect(jsonDecode(prefs.getString('pref_app_categories')!), isEmpty);
+      expect(
+        jsonDecode(prefs.getString('pref_managed_app_categories')!),
+        before.skip(1).toList(),
+      );
+    },
+  );
+
+  test(
+    'selective restore keeps valid rules when optional sections are malformed',
+    () async {
+      final payload = <String, dynamic>{
+        'app': 'Notiflow',
+        'format': 'notiflow-backup-v2',
+        'managedApps': [],
+        'schedules': [],
+        'settings': 'broken',
+        'futureFeature': {'value': true},
+      };
+      final inspected = await repository.inspectBackupForImport(
+        BackupCodec.encode(payload),
+      );
+      expect(
+        inspected.unavailableSections.keys,
+        containsAll(['settings', 'futureFeature']),
+      );
+      await repository.importSelectiveBackup(
+        BackupCodec.encode(payload),
+        const BackupImportSelection(),
+      );
+      expect(repository.unmanagedAppsUntouched, isTrue);
+    },
+  );
   test(
     'selective export includes only explicitly selected optional sections',
     () async {
@@ -1111,7 +1325,7 @@ void main() {
       'managedApps': [imported.toJson()],
     };
     await repository.importSelectiveBackup(
-      jsonEncode(backupWithoutSchedules),
+      BackupCodec.encode(backupWithoutSchedules),
       const BackupImportSelection(
         rulePackages: {'com.a'},
         ruleMode: BackupDataMode.replace,

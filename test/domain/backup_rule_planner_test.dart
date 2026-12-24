@@ -43,6 +43,31 @@ RuleTemplate template(String id, String name, int start) => RuleTemplate(
 );
 
 void main() {
+  test(
+    'replacing Dual rules never replaces primary rules for the same package',
+    () {
+      final primary = app('primary', 'com.example');
+      final dual = app('dual', 'com.example').copyWith(userId: 999);
+      final plan = planBackupRules(
+        existingApps: [primary, dual],
+        existingRules: [
+          rule('primary-rule', primary.id, 540, 600),
+          rule('dual-rule', dual.id, 540, 600),
+        ],
+        existingTemplates: [],
+        incomingApps: [app('remote', 'com.example').copyWith(userId: 999)],
+        incomingRules: [rule('new-dual-rule', 'remote', 540, 600)],
+        incomingTemplates: [],
+        selectedPackages: {'com.example#999'},
+        mode: BackupRuleMode.replace,
+      );
+      expect(plan.rules.map((rule) => rule.id), [
+        'primary-rule',
+        'new-dual-rule',
+      ]);
+      expect(plan.rules.last.appId, 'dual');
+    },
+  );
   test('merge remaps selected apps and reports overlapping rules', () {
     final old = rule('old', 'local', 540, 600);
     final plan = planBackupRules(

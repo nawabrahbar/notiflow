@@ -70,6 +70,14 @@ change into an unrelated redesign of every modal.
   capitalized.
 - Use one visually primary action. Keep secondary navigation or cancellation
   actions distinct and reachable; let buttons wrap on narrow screens.
+- Sheet action buttons must share Cancel's rounded-rectangle shape (14 logical
+  pixels corner radius), not mix pill-shaped primary buttons with rounded
+  secondary buttons. Non-destructive primary actions, including Create and Save,
+  use the app's brown `AppTheme.lightPrimary` background with white text in both
+  light and dark themes. Keep destructive actions in their semantic error colors
+  and preserve disabled and loading states.
+- Right-align the footer action group, with Cancel before the primary action.
+  Let buttons wrap when needed and keep each wrapped row right-aligned.
 - Label navigation accurately: use **Back** when it returns to a prior step
   with state preserved, and **Cancel** when it abandons the current flow.
 - Keep destructive actions explicit about their scope. Disable an action when
@@ -114,6 +122,9 @@ For each new or revised sheet, verify the cases relevant to its behavior:
 - Light and dark themes; phone and tablet widths.
 - Normal and enlarged text, narrow screens, scrolling, keyboard/safe-area
   insets, and wrapped actions.
+- Primary and Cancel buttons have matching rounded shapes; enabled
+  non-destructive primary actions have brown backgrounds and white text in both
+  themes, while destructive actions retain semantic error colors.
 - Measure the complete sheet, including its handle and safe-area padding, and
   confirm that it does not exceed 85% of the screen height.
 - Every selection default, empty state, unavailable state, and disabled action.

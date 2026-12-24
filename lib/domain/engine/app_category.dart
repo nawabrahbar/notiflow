@@ -4,6 +4,119 @@ import '../../platform/notification_platform_interface.dart';
 const _androidCategorySocial = 4;
 const _androidCategoryProductivity = 7;
 
+class AppCategoryItem {
+  const AppCategoryItem({
+    required this.id,
+    required this.label,
+    required this.iconId,
+    this.isBuiltIn = false,
+  });
+
+  final String id;
+  final String label;
+  final String iconId;
+  final bool isBuiltIn;
+
+  AppCategoryItem copyWith({
+    String? id,
+    String? label,
+    String? iconId,
+    bool? isBuiltIn,
+  }) => AppCategoryItem(
+    id: id ?? this.id,
+    label: label ?? this.label,
+    iconId: iconId ?? this.iconId,
+    isBuiltIn: isBuiltIn ?? this.isBuiltIn,
+  );
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'label': label,
+    'iconId': iconId,
+    'isBuiltIn': isBuiltIn,
+  };
+
+  factory AppCategoryItem.fromJson(Map<String, dynamic> json) {
+    final id = (json['id'] as String?)?.trim() ?? '';
+    final label = (json['label'] as String?)?.trim() ?? '';
+    final iconId = (json['iconId'] as String?)?.trim() ?? 'apps';
+    final isBuiltIn = json['isBuiltIn'] as bool? ?? false;
+    if (id.isEmpty || label.isEmpty) {
+      throw const FormatException('Invalid app category item');
+    }
+    return AppCategoryItem(
+      id: id,
+      label: label,
+      iconId: iconId,
+      isBuiltIn: isBuiltIn,
+    );
+  }
+}
+
+const allAppsCategoryItem = AppCategoryItem(
+  id: 'all',
+  label: 'All apps',
+  iconId: 'all',
+  isBuiltIn: true,
+);
+
+const defaultAssignableAppCategories = <AppCategoryItem>[
+  AppCategoryItem(
+    id: 'messaging',
+    label: 'Messaging',
+    iconId: 'messaging',
+    isBuiltIn: true,
+  ),
+  AppCategoryItem(
+    id: 'social',
+    label: 'Social',
+    iconId: 'social',
+    isBuiltIn: true,
+  ),
+  AppCategoryItem(
+    id: 'productivity',
+    label: 'Work & Productivity',
+    iconId: 'productivity',
+    isBuiltIn: true,
+  ),
+  AppCategoryItem(
+    id: 'food_shopping',
+    label: 'Food & Shopping',
+    iconId: 'food_shopping',
+    isBuiltIn: true,
+  ),
+  AppCategoryItem(
+    id: 'travel',
+    label: 'Travel & Transport',
+    iconId: 'travel',
+    isBuiltIn: true,
+  ),
+  AppCategoryItem(
+    id: 'finance',
+    label: 'Finance',
+    iconId: 'finance',
+    isBuiltIn: true,
+  ),
+  AppCategoryItem(
+    id: 'entertainment',
+    label: 'Entertainment',
+    iconId: 'entertainment',
+    isBuiltIn: true,
+  ),
+  AppCategoryItem(
+    id: 'games',
+    label: 'Games',
+    iconId: 'games',
+    isBuiltIn: true,
+  ),
+  AppCategoryItem(
+    id: 'system',
+    label: 'System',
+    iconId: 'system',
+    isBuiltIn: true,
+  ),
+];
+
 const appCategories = <({String id, String label})>[
   (id: 'all', label: 'All apps'),
   (id: 'messaging', label: 'Messaging'),
@@ -17,12 +130,31 @@ const appCategories = <({String id, String label})>[
   (id: 'system', label: 'System'),
 ];
 
-bool isAssignableAppCategory(String id) =>
-    id != 'all' && appCategories.any((category) => category.id == id);
+bool isAssignableAppCategory(
+  String id, {
+  Iterable<AppCategoryItem>? categories,
+}) {
+  if (id == 'all' || id.isEmpty) return false;
+  if (categories != null) {
+    return categories.any((category) => category.id == id);
+  }
+  return appCategories.any((category) => category.id == id);
+}
 
-String appCategoryLabel(String id) =>
-    appCategories.where((category) => category.id == id).firstOrNull?.label ??
-    'Uncategorized';
+String appCategoryLabel(
+  String id, {
+  Iterable<AppCategoryItem>? categories,
+}) {
+  if (id == 'all') return allAppsCategoryItem.label;
+  if (categories != null) {
+    for (final category in categories) {
+      if (category.id == id) return category.label;
+    }
+    return 'Uncategorized';
+  }
+  return appCategories.where((category) => category.id == id).firstOrNull?.label ??
+      'Uncategorized';
+}
 
 const _messagingWords = [
   'whatsapp',

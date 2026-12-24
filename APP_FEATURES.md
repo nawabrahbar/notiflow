@@ -26,6 +26,7 @@ the current navigation and metric UI are described in
 - [History-only notification tracking](docs/history-only.md)
 - [Weekly focus insights](docs/weekly-focus-insights.md)
 - [Apply rules and saved-rule creation](docs/apply-rules.md)
+- [App categories](docs/app-categories.md)
 - [Selective backup and restore](docs/selective-backup.md)
 - [Installed-apps cache](docs/installed-apps-cache.md)
 - [App updates](docs/app-updates.md)
@@ -74,7 +75,7 @@ the current navigation and metric UI are described in
 2. **Deterministic Native Triage**: An on-device background service (`NotificationListenerService`) evaluates incoming notifications against user-defined rules in under 5 milliseconds.
 3. **Unmanaged Apps Untouched**: Only apps explicitly chosen by the user are monitored; all other apps pass through without delay.
 4. **Resilient Offline Architecture**: Operates reliably through reboots, offline/airplane mode, and without requiring any cloud account.
-5. **Rules Portability & Presets**: Full support for exporting and importing `.notiflow` JSON backup files and applying curated focus presets (*Deep Work Protocol*, *Mindful Evening*, *Minimalist Default*).
+5. **Rules Portability & Presets**: Export and import encoded `.notiflow` backups with selective restoration, optional app categories, and explicit unavailable-section warnings. Plain JSON import is no longer supported. Curated focus presets include *Deep Work Protocol*, *Mindful Evening*, and *Minimalist Default*.
 
 ---
 
@@ -165,7 +166,7 @@ flowchart TD
    - Incoming notifications arriving during the scheduled window are silenced by the native engine.
    - User checks the **Activity** tab to inspect intercepted and permitted alerts.
 4. **Backup & Portability Flow**:
-   - User opens **Settings → Backup & Data**, chooses **Export Rules** (**Export Rules Backup** on tablet), selects any optional sections (Settings, Insights, Activity categories), and saves the `.notiflow` file via the system save picker.
+   - User opens **Settings → Backup & Data**, chooses **Export Rules** (**Export Rules Backup** on tablet), selects any optional sections (Settings, Insights, Activity categories, App categories), and saves the encoded `.notiflow` file via the system save picker.
    - On a new device or fresh install, the user opens **Settings → Backup & Data → Import Rules** (**Import Rules Backup** on tablet) (or onboarding's Import Rules screen), picks a `.notiflow` file in the system file picker, confirms the sections and apps to restore, and reviews the **Import complete** bottom sheet showing what was imported, what is waiting for install, what was skipped and which saved rules came with it.
 
 ---

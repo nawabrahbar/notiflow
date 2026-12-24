@@ -9,6 +9,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show RenderAnimatedOpacity;
 import 'package:notification_handler/data/services/installed_apps_cache.dart';
 import 'package:notification_handler/data/services/backup_inspection.dart';
+import 'package:notification_handler/data/services/backup_codec.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
@@ -665,7 +666,9 @@ void main() {
         mockPlatform.syncSchedulesGate!.complete();
       }
     });
-    final backup = repository.exportRulesJson();
+    final backup = BackupCodec.encode(
+      jsonDecode(repository.exportRulesJson()) as Map<String, dynamic>,
+    );
     mockPlatform.backupPicker = Completer<String?>();
     await tester.pumpWidget(
       MaterialApp(
@@ -3281,11 +3284,11 @@ void main() {
 
       if (scenario.tablet) {
         expect(find.text('Select .notiflow File'), findsOneWidget);
-        expect(find.text('Or Paste Backup JSON'), findsOneWidget);
+        expect(find.text('Or Paste Encoded Backup'), findsOneWidget);
         expect(find.textContaining('configure filters'), findsOneWidget);
       } else {
         expect(find.text('Select .notiflow File'), findsNothing);
-        expect(find.text('Or Paste Backup JSON'), findsNothing);
+        expect(find.text('Or Paste Encoded Backup'), findsNothing);
       }
 
       expect(find.text('Apply Preset & Finish'), findsNothing);
@@ -3309,7 +3312,7 @@ void main() {
       ),
     );
     await flushFontsAndSettle(tester);
-    await tester.tap(find.text('Or Paste Backup JSON'));
+    await tester.tap(find.text('Or Paste Encoded Backup'));
     await flushFontsAndSettle(tester);
     tester.view.viewInsets = const FakeViewPadding(bottom: 250);
     await tester.pumpAndSettle();
@@ -3317,7 +3320,7 @@ void main() {
     expect(tester.takeException(), isNull);
     await tester.tap(find.text('Cancel'));
     await tester.pumpAndSettle();
-    expect(find.text('Paste Backup JSON'), findsNothing);
+    expect(find.text('Paste Encoded Backup'), findsNothing);
   });
 
   testWidgets(
@@ -3715,6 +3718,7 @@ void main() {
       expect(
         find.textContaining(
           '\u2022 APPS\n\u2022 SCHEDULES\n\u2022 SAVED RULES\n'
+          '\u2022 CUSTOM APP CATEGORIES AND MANUAL ASSIGNMENTS\n'
           '\u2022 OVERRIDES\n\u2022 ACTIVITY\n\u2022 DIGEST\n\u2022 INSIGHTS',
         ),
         findsOneWidget,
@@ -3723,6 +3727,8 @@ void main() {
         find.textContaining('exported backups are not affected'),
         findsOneWidget,
       );
+      expect(find.textContaining('Built-in app categories and settings return to their defaults'),
+          findsOneWidget);
       await tester.tap(find.text('Cancel').last);
       await tester.pumpAndSettle();
       expect(resets, 0);
@@ -6655,6 +6661,12 @@ void main() {
             : AppTheme.lightOnSurfaceVariant;
         expect(indicator, findsOneWidget);
         expect(tester.getCenter(indicator).dx, closeTo(start, 0.1));
+        final barRect = tester.getRect(bar);
+        final dashboardRect = tester.getRect(indicator);
+        expect(dashboardRect.left - barRect.left,
+            closeTo(dashboardRect.top - barRect.top, 0.1));
+        expect(barRect.bottom - dashboardRect.bottom,
+            closeTo(dashboardRect.top - barRect.top, 0.1));
 
         await tester.tap(label('Settings'));
         await tester.pump();
@@ -6672,6 +6684,9 @@ void main() {
         }
         await tester.pump(const Duration(milliseconds: 400));
         expect(tester.getCenter(indicator).dx, closeTo(end, 0.1));
+        final settingsRect = tester.getRect(indicator);
+        expect(barRect.right - settingsRect.right,
+            closeTo(settingsRect.top - barRect.top, 0.1));
         expect(
           tester.widget<SvgPicture>(
             find.descendant(of: bar, matching: find.byType(SvgPicture)).at(3),
@@ -8200,7 +8215,10 @@ void main() {
       await flushFontsAndSettle(tester);
       expect(find.byKey(const ValueKey('move-apps-open')), findsNothing);
       expect(find.text('Discovered Applications (3)'), findsOneWidget);
-      final travel = find.byKey(const ValueKey('app-category-travel'));
+      await tester.ensureVisible(find.byKey(const ValueKey('app-category-more')));
+      await tester.tap(find.byKey(const ValueKey('app-category-more')));
+      await tester.pumpAndSettle();
+      final travel = find.byKey(const ValueKey('sheet-app-category-travel'));
       await tester.ensureVisible(travel);
       await tester.tap(travel);
       await tester.pumpAndSettle();
@@ -8278,7 +8296,10 @@ void main() {
       home: AddAppsScreen(repository: repository),
     ));
     await flushFontsAndSettle(tester);
-    final travel = find.byKey(const ValueKey('app-category-travel'));
+    await tester.ensureVisible(find.byKey(const ValueKey('app-category-more')));
+    await tester.tap(find.byKey(const ValueKey('app-category-more')));
+    await tester.pumpAndSettle();
+    final travel = find.byKey(const ValueKey('sheet-app-category-travel'));
     await tester.ensureVisible(travel);
     await tester.tap(travel);
     await tester.pumpAndSettle();
@@ -8300,7 +8321,10 @@ void main() {
       home: BulkApplyScreen(repository: repository),
     ));
     await flushFontsAndSettle(tester);
-    final bulkTravel = find.byKey(const ValueKey('app-category-travel'));
+    await tester.ensureVisible(find.byKey(const ValueKey('app-category-more')));
+    await tester.tap(find.byKey(const ValueKey('app-category-more')));
+    await tester.pumpAndSettle();
+    final bulkTravel = find.byKey(const ValueKey('sheet-app-category-travel'));
     await tester.ensureVisible(bulkTravel);
     await tester.tap(bulkTravel);
     await tester.pumpAndSettle();
@@ -9376,6 +9400,10 @@ void main() {
     await tester.tap(find.text('Export'));
     await tester.pumpAndSettle();
     expect(find.text('Choose backup contents'), findsOneWidget);
+    expect(tester.widget<Text>(find.text('App categories')).style?.fontSize,
+        tester.widget<Text>(find.text('Settings')).style?.fontSize);
+    expect(tester.widget<Text>(find.text('Category names, icons and manual app assignments')).style?.fontSize,
+        tester.widget<Text>(find.text('Four backup preferences')).style?.fontSize);
     expect(find.byIcon(Icons.backup_outlined), findsOneWidget);
     expect(find.text('Optional contents'), findsOneWidget);
     expect(find.text('Activity log'), findsOneWidget);
@@ -9669,6 +9697,89 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets(
+    'Backup choices disable unsupported sections and allow categories only',
+    (tester) async {
+      final backup = await inspectBackup(
+        BackupCodec.encode({
+          'app': 'Notiflow',
+          'format': 'notiflow-backup-v2',
+          'insights': 'invalid',
+          'appCategories': {
+            'items': [
+              {'id': 'study', 'label': 'Study', 'iconId': 'apps'},
+            ],
+            'assignments': <String, String>{},
+          },
+        }),
+      );
+      BackupImportSelection? selected;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme,
+          home: Builder(
+            builder: (context) => Scaffold(
+              body: TextButton(
+                onPressed: () async =>
+                    selected = await showBackupImportDialog(context, backup),
+                child: const Text('Open choices'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await flushFontsAndSettle(tester);
+      await tester.tap(find.text('Open choices'));
+      await tester.pumpAndSettle();
+      final unavailable = find.widgetWithText(
+        CheckboxListTile,
+        'Weekly Insights',
+      );
+      expect(tester.widget<CheckboxListTile>(unavailable).onChanged, isNull);
+      expect(find.text('App categories'), findsOneWidget);
+      final categoryText = tester.widget<Text>(find.text('App categories'));
+      expect(categoryText.style?.fontSize,
+          Theme.of(tester.element(find.text('App categories'))).textTheme.bodyMedium?.fontSize);
+      await tester.tap(find.text('App categories'));
+      await tester.ensureVisible(find.text('Review import'));
+      await tester.tap(find.text('Review import'));
+      await tester.pumpAndSettle();
+      expect(selected?.importAppCategories, isTrue);
+      expect(selected?.rulePackages, isEmpty);
+      expect(selected?.insightsPackages, isEmpty);
+    },
+  );
+
+  testWidgets('Categories-only backup restores and reports categories', (tester) async {
+    final content = BackupCodec.encode({
+      'app': 'Notiflow', 'format': 'notiflow-backup-v2',
+      'appCategories': {
+        'items': [{'id': 'study', 'label': 'Study', 'iconId': 'apps'}],
+        'assignments': <String, String>{},
+      },
+    });
+    await tester.pumpWidget(MaterialApp(
+      theme: AppTheme.lightTheme,
+      home: Builder(builder: (context) => Scaffold(body: TextButton(
+        onPressed: () => importSelectiveBackupWithUi(context, repository, content),
+        child: const Text('Open categories backup'),
+      ))),
+    ));
+    await flushFontsAndSettle(tester);
+    await tester.tap(find.text('Open categories backup'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('App categories'));
+    await tester.ensureVisible(find.text('Review import'));
+    await tester.tap(find.text('Review import'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Restore selected'));
+    await tester.tap(find.text('Restore selected'));
+    await tester.pumpAndSettle();
+    expect(repository.allAppCategories.where((item) => item.label == 'Study'), hasLength(1));
+    expect(find.text('App categories'), findsOneWidget);
+    expect(find.text('No new items restored'), findsNothing);
+  });
+
   testWidgets('Review shows modes only for selected optional data', (
     tester,
   ) async {
@@ -9726,7 +9837,7 @@ void main() {
               onPressed: () => importSelectiveBackupWithUi(
                 context,
                 repository,
-                jsonEncode(payload),
+                BackupCodec.encode(payload),
               ),
               child: const Text('Open restore'),
             ),
@@ -9959,7 +10070,7 @@ void main() {
                   onPressed: () => importSelectiveBackupWithUi(
                     context,
                     repository,
-                    jsonEncode(payload),
+                    BackupCodec.encode(payload),
                   ),
                   child: const Text('Open restore'),
                 ),
@@ -10082,7 +10193,7 @@ void main() {
     );
   }
 
-  testWidgets('Invalid import shows only Import failed', (tester) async {
+  testWidgets('Invalid import shows the unsupported format message', (tester) async {
     await tester.pumpWidget(
       MaterialApp(
         home: Builder(
@@ -10099,7 +10210,10 @@ void main() {
     await tester.tap(find.text('Import'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
-    expect(find.text('Import failed'), findsOneWidget);
+    expect(
+      find.text('Unsupported backup format. Import an encoded .notiflow backup; plain JSON backups are no longer supported.'),
+      findsOneWidget,
+    );
     expect(find.text('Import complete'), findsNothing);
     AppToast.hide();
     await tester.pumpAndSettle();
@@ -10513,7 +10627,7 @@ void main() {
           isPreSeeded: false,
         );
         (backupPayload['ruleTemplates'] as List).add(savedRule.toJson());
-        final backup = jsonEncode(backupPayload);
+        final backup = BackupCodec.encode(backupPayload);
         mockPlatform.backupPicker = Completer<String?>();
         await tester.pumpWidget(
           MaterialApp(

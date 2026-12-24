@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
+
+import '../../domain/engine/backup_rule_planner.dart';
+
 import 'package:google_fonts/google_fonts.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../data/repositories/schedule_repository.dart';
-import '../../data/services/backup_codec.dart';
 import '../../data/services/backup_inspection.dart';
 import '../../domain/models/managed_app.dart';
 import '../../domain/models/import_report.dart';
@@ -418,7 +420,7 @@ class _ImportRulesScreenState extends State<ImportRulesScreen> {
                           ? AppTheme.darkSecondary
                           : AppTheme.lightSecondary,
                     ),
-                    label: const Text('Or Paste Backup JSON'),
+                    label: const Text('Or Paste Encoded Backup'),
                     style: OutlinedButton.styleFrom(
                       foregroundColor: textMain,
                       side: BorderSide(color: border),
@@ -518,13 +520,10 @@ Future<bool> importSelectiveBackupWithUi(
   String rawContent,
 ) async {
   final overlay = Overlay.of(context, rootOverlay: true);
-  void toastFailure() => AppToast.showOn(
-    overlay,
-    message: 'Import failed',
-    type: AppToastType.error,
-  );
+  void toastFailure([String message = 'Import failed']) =>
+      AppToast.showOn(overlay, message: message, type: AppToastType.error);
   try {
-    final backup = await inspectBackup(rawContent);
+    final backup = await repository.inspectBackupForImport(rawContent);
     if (!context.mounted) return false;
     final draft = BackupImportDraft();
     late BackupImportSelection selection;
@@ -542,17 +541,17 @@ Future<bool> importSelectiveBackupWithUi(
           selection.activityCategories.isNotEmpty &&
           selection.activityPackages.isNotEmpty;
       final hasOptional =
+          selection.importAppCategories ||
           selection.importSettings ||
           hasActivitySelection ||
           selection.insightsPackages.isNotEmpty;
-      final isEncodedBackup = rawContent.trim().startsWith(BackupCodec.marker);
       final selectedRulePackages = selection.rulePackages
           .map((package) => package.toLowerCase())
           .toSet();
       appNamesByPackage = <String, String>{
         for (final app in backup.apps)
           if (app.displayName.trim().isNotEmpty)
-            app.packageName.toLowerCase(): app.displayName.trim(),
+            backupAppKey(app): app.displayName.trim(),
       };
       for (final section in ['activity', 'insights']) {
         final data = backup.payload[section] as Map?;
@@ -583,13 +582,10 @@ Future<bool> importSelectiveBackupWithUi(
         BackupDataMode.replace => 'Replace',
       };
       ImportAppInfo appInfoFor(String package) =>
-          ImportAppInfo(packageName: package, displayName: appNameFor(package));
+          ImportAppInfo(packageName: package.split('#').first, displayName: appNameFor(package));
       final ruleApps = backup.apps
-          .where(
-            (app) =>
-                selectedRulePackages.contains(app.packageName.toLowerCase()),
-          )
-          .map((app) => appInfoFor(app.packageName))
+          .where((app) => selectedRulePackages.contains(backupAppKey(app)))
+          .map((app) => appInfoFor(backupAppKey(app)))
           .toList();
       List<ImportAppInfo> optionalApps(
         String section,
@@ -665,6 +661,26 @@ Future<bool> importSelectiveBackupWithUi(
         title: 'Review restore',
         isImportReview: true,
         reviewSections: [
+          BackupReviewSection(
+            title: 'APP CATEGORIES',
+            icon: Icons.category_outlined,
+            content: selection.importAppCategories
+                ? 'Merge category definitions and manual assignments. Existing '
+                      'names, icons and assignments are kept; conflicting IDs are '
+                      'remapped. No local categories are deleted.'
+                : 'None selected.',
+          ),
+          if (backup.unavailableSections.isNotEmpty)
+            BackupReviewSection(
+              title: 'NOT IMPORTED',
+              icon: Icons.info_outline,
+              content: backup.unavailableSections.entries
+                  .map(
+                    (entry) =>
+                        '${backupSectionLabel(entry.key)}: ${entry.value}',
+                  )
+                  .join('\n'),
+            ),
           BackupReviewSection(
             title: 'SAVED RULES',
             icon: Icons.bookmark_outline_rounded,
@@ -749,7 +765,7 @@ Future<bool> importSelectiveBackupWithUi(
           text:
               '${activityRangeSummary.isEmpty ? '' : '$activityRangeSummary\n\n'}'
               '${hasOptional ? 'Only the selected sections and apps will change. Replace affects data only within that selection.\n\n' : ''}'
-              '${isEncodedBackup ? 'The backup is encoded, not securely encrypted.' : 'This older backup is plain JSON.'}',
+              'The backup is encoded, not securely encrypted.',
         ),
         confirmLabel: 'Restore selected',
       );
@@ -790,9 +806,10 @@ Future<bool> importSelectiveBackupWithUi(
         selection.activityCategories.isNotEmpty &&
         selection.activityPackages.isNotEmpty;
     final report = ImportReport(
+      appCategoriesRestored: selection.importAppCategories,
       imported: [
         for (final app in result.rulePlan.apps)
-          if (selectedRulePackages.contains(app.packageName.toLowerCase()) &&
+          if (selectedRulePackages.contains(backupAppKey(app)) &&
               !app.isDormantVault)
             ImportReportApp(
               app: app,
@@ -800,18 +817,19 @@ Future<bool> importSelectiveBackupWithUi(
                   .where(
                     (rule) =>
                         result.restoredRuleIds.contains(rule.id) &&
-                        backup.apps
-                                .firstWhere((source) => source.id == rule.appId)
-                                .packageName
-                                .toLowerCase() ==
-                            app.packageName.toLowerCase(),
+                        backupAppKey(
+                              backup.apps.firstWhere(
+                                (source) => source.id == rule.appId,
+                              ),
+                            ) ==
+                            backupAppKey(app),
                   )
                   .length,
             ),
       ],
       waiting: [
         for (final app in result.rulePlan.apps)
-          if (selectedRulePackages.contains(app.packageName.toLowerCase()) &&
+          if (selectedRulePackages.contains(backupAppKey(app)) &&
               app.isDormantVault)
             ImportReportApp(
               app: app,
@@ -819,11 +837,12 @@ Future<bool> importSelectiveBackupWithUi(
                   .where(
                     (rule) =>
                         result.restoredRuleIds.contains(rule.id) &&
-                        backup.apps
-                                .firstWhere((source) => source.id == rule.appId)
-                                .packageName
-                                .toLowerCase() ==
-                            app.packageName.toLowerCase(),
+                        backupAppKey(
+                              backup.apps.firstWhere(
+                                (source) => source.id == rule.appId,
+                              ),
+                            ) ==
+                            backupAppKey(app),
                   )
                   .length,
             ),
@@ -888,7 +907,7 @@ Future<bool> importSelectiveBackupWithUi(
     return true;
   } catch (error, stackTrace) {
     debugPrint('Backup import failed (${error.runtimeType}).\n$stackTrace');
-    toastFailure();
+    toastFailure(error is FormatException ? error.message : 'Import failed');
     return false;
   }
 }
@@ -915,7 +934,7 @@ class _PasteBackupDialogState extends State<_PasteBackupDialog> {
     shape: appDialogShape(),
     scrollable: true,
     title: Text(
-      'Paste Backup JSON',
+      'Paste Encoded Backup',
       style: Theme.of(context).textTheme.headlineSmall,
     ),
     content: SizedBox(
@@ -925,7 +944,7 @@ class _PasteBackupDialogState extends State<_PasteBackupDialog> {
         autofocus: true,
         maxLines: 8,
         decoration: const InputDecoration(
-          hintText: 'Paste your exported .notiflow JSON',
+          hintText: 'Paste your encoded NOTIFLOW2 backup',
           border: OutlineInputBorder(),
         ),
       ),

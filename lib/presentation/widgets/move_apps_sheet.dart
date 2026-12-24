@@ -5,11 +5,10 @@ import 'package:google_fonts/google_fonts.dart';
 
 import '../../data/repositories/schedule_repository.dart';
 import '../../data/services/installed_apps_cache.dart';
-import '../../domain/engine/app_category.dart';
 import '../../domain/models/import_report.dart';
 import '../../platform/notification_platform_interface.dart';
 import '../theme/app_theme.dart';
-import 'app_category_chips.dart';
+import 'app_category_editor_sheet.dart';
 import 'bottom_sheet_constraints.dart';
 import 'frosted_search_bar.dart';
 import 'import_app_row.dart';
@@ -142,8 +141,10 @@ class _MoveAppsSheetState extends State<_MoveAppsSheet> {
                       children: [
                         sheetHeading(
                           context,
-                          'Move apps to ${appCategoryLabel(widget.category)}',
-                          appCategoryIcon(widget.category),
+                          'Move apps to ${widget.repository.appCategoryName(widget.category)}',
+                          appCategoryIconForId(
+                            widget.repository.appCategoryIconId(widget.category),
+                          ),
                         ),
                         const SizedBox(height: 8),
                         Text(
@@ -211,7 +212,7 @@ class _MoveAppsSheetState extends State<_MoveAppsSheet> {
                                         ),
                                       ),
                                       subtitle: Text(
-                                        appCategoryLabel(
+                                        widget.repository.appCategoryName(
                                           widget.repository.categoryForApp(app),
                                         ),
                                         style: GoogleFonts.plusJakartaSans(

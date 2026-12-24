@@ -1,5 +1,17 @@
 # Privacy and Security Guarantees
 
+## Public policy maintenance
+
+The [public policy](../PRIVACY_POLICY.md) and its matching GitHub Pages files,
+`docs/index.html` and `docs/privacy-policy.html`, describe GitHub release
+**1.6.10**, tag `v1.6.10-b97`, commit
+`aa0d1ba45802493e2022e594ebec83771d6e25f0`. That release was published on
+December 23, 2026. The December 25 policy revision updates the contact address
+to **notiflow.team@gmail.com** and clarifies behavior present in that release.
+It does not document later commits, custom-category management or the new
+partial-import compatibility flow as released features. Keep the Markdown and
+both HTML copies aligned when updating the public policy.
+
 ## 1. Guiding Principles
 Notification Handler is built on an unconditional **Privacy-First, Offline-First** principle. Notifications contain the most sensitive aspects of users' digital lives: personal messages, banking alerts, OTP codes, and health updates. 
 
