@@ -232,12 +232,11 @@ void main() {
 
       expect(find.byType(SettingsScreen), findsOneWidget);
       expect(find.text('App Categories'), findsWidgets);
-      await tester.scrollUntilVisible(
-        find.byKey(const ValueKey('settings-add-app-category')),
-        150,
-        scrollable: find.byType(Scrollable).last,
+      final addCategoryTile = find.byKey(
+        const ValueKey('settings-add-app-category'),
       );
-      expect(find.byKey(const ValueKey('settings-add-app-category')), findsOneWidget);
+      await tester.ensureVisible(addCategoryTile);
+      expect(addCategoryTile, findsOneWidget);
       expect(find.text('Study'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });

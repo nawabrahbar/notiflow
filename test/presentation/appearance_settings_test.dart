@@ -133,11 +133,8 @@ void main() {
 
   Future<void> openAppearance(WidgetTester tester) async {
     final entry = find.byKey(const ValueKey('settings-category-appearance'));
-    await tester.scrollUntilVisible(
-      entry,
-      150,
-      scrollable: find.byType(Scrollable).first,
-    );
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, -300));
+    await tester.pumpAndSettle();
     await tester.ensureVisible(entry);
     await tester.tap(entry);
     await flushFontsAndSettle(tester);
