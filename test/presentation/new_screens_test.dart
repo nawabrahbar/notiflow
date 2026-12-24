@@ -6407,6 +6407,17 @@ void main() {
         } else {
           expect(find.byType(SvgPicture), findsNWidgets(4));
           expect(find.byIcon(Icons.tune_rounded), findsNothing);
+          final floatingBar = find.byKey(
+            const ValueKey('phone-floating-nav-bar'),
+          );
+          expect(floatingBar, findsOneWidget);
+          final barRect = tester.getRect(floatingBar);
+          expect(barRect.left, closeTo(16, 1));
+          expect(barRect.right, closeTo(scenario.size.width - 16, 1));
+          final decoration =
+              tester.widget<Container>(floatingBar).decoration!
+                  as BoxDecoration;
+          expect(decoration.borderRadius, BorderRadius.circular(32));
         }
 
         await tester.tap(find.text('Settings').last);
