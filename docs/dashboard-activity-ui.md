@@ -61,6 +61,8 @@ Settings category pages opened as separate routes retain their own spacing.
 The phone navigation uses one selection highlight that slides beneath the
 destination's icon and label over 500 ms with `easeInOutCubic`, matching the
 Apps Rules/History selector. Icon and label colors transition with the slide.
+At Dashboard and Settings, the highlight's outer side gap matches its top and
+bottom gaps, keeping its rounded corners aligned with the navigation pill.
 Page switching and selected accessibility semantics update immediately;
 rapid selections redirect the in-progress slide. Platform reduced motion or
 Appearance → Animations Off shows the final highlight and colors immediately.

@@ -750,6 +750,7 @@ void main() {
     expect(exportedFileName, isNotNull);
     expect(exportedFileName!.endsWith('.notiflow'), true);
     expect(mockPlatform.lastExportedContent, isNotNull);
+    expect(mockPlatform.lastExportedContent, startsWith(BackupCodec.marker));
 
     // Clear repository and restore from the exported .notiflow file content
     await repository.resetAllRules();
@@ -765,6 +766,13 @@ void main() {
     expect(repository.schedules.length, 1);
     expect(repository.schedules.first.name, 'Work Focus');
     expect(repository.defaultScheduleMode, 'block');
+  });
+
+  test('pickRulesFromFile rejects plain JSON without changing existing rules', () async {
+    mockPlatform.mockPickedFileContent = repository.exportRulesJson();
+    expect(await repository.pickRulesFromFile(), isFalse);
+    expect(repository.managedApps, isEmpty);
+    expect(repository.schedules, isEmpty);
   });
 
   test('Triage preferences sync to native platform service', () async {

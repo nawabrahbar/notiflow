@@ -40,7 +40,8 @@ placement on tablets and standalone Activity pages.
 The phone bar's single highlight slides between destinations over 500 ms with
 `easeInOutCubic`; icon and label colors animate alongside it. Reduced motion or
 Animations Off applies the final state immediately. Tablet rail motion is
-unchanged.
+unchanged. At the two end destinations, the selection highlight has equal
+side, top and bottom insets from the pill border.
 
 ### Theme tokens
 

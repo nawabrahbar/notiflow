@@ -6661,6 +6661,12 @@ void main() {
             : AppTheme.lightOnSurfaceVariant;
         expect(indicator, findsOneWidget);
         expect(tester.getCenter(indicator).dx, closeTo(start, 0.1));
+        final barRect = tester.getRect(bar);
+        final dashboardRect = tester.getRect(indicator);
+        expect(dashboardRect.left - barRect.left,
+            closeTo(dashboardRect.top - barRect.top, 0.1));
+        expect(barRect.bottom - dashboardRect.bottom,
+            closeTo(dashboardRect.top - barRect.top, 0.1));
 
         await tester.tap(label('Settings'));
         await tester.pump();
@@ -6678,6 +6684,9 @@ void main() {
         }
         await tester.pump(const Duration(milliseconds: 400));
         expect(tester.getCenter(indicator).dx, closeTo(end, 0.1));
+        final settingsRect = tester.getRect(indicator);
+        expect(barRect.right - settingsRect.right,
+            closeTo(settingsRect.top - barRect.top, 0.1));
         expect(
           tester.widget<SvgPicture>(
             find.descendant(of: bar, matching: find.byType(SvgPicture)).at(3),
@@ -10184,7 +10193,7 @@ void main() {
     );
   }
 
-  testWidgets('Invalid import shows only Import failed', (tester) async {
+  testWidgets('Invalid import shows the unsupported format message', (tester) async {
     await tester.pumpWidget(
       MaterialApp(
         home: Builder(
@@ -10201,7 +10210,10 @@ void main() {
     await tester.tap(find.text('Import'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
-    expect(find.text('Import failed'), findsOneWidget);
+    expect(
+      find.text('Unsupported backup format. Import an encoded .notiflow backup; plain JSON backups are no longer supported.'),
+      findsOneWidget,
+    );
     expect(find.text('Import complete'), findsNothing);
     AppToast.hide();
     await tester.pumpAndSettle();

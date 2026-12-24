@@ -2162,12 +2162,18 @@ class ScheduleRepository extends ChangeNotifier {
     if (fileContent.trim().isEmpty) {
       return false;
     }
-    return await importRulesJson(
-      fileContent,
-      replaceAll: replaceAll,
-      vaultUninstalled: vaultUninstalled,
-      excludeUninstalled: excludeUninstalled,
-    );
+    try {
+      final payload = await BackupCodec.decode(fileContent);
+      return await importRulesJson(
+        jsonEncode(payload),
+        replaceAll: replaceAll,
+        vaultUninstalled: vaultUninstalled,
+        excludeUninstalled: excludeUninstalled,
+      );
+    } on FormatException catch (error) {
+      debugPrint('Could not decode selected backup: $error');
+      return false;
+    }
   }
 
   /// Imports and validates a .notiflow JSON string.

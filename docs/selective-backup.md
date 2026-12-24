@@ -28,6 +28,8 @@ and unavailable-section rows use the same typography.
   unavailable as a section because its linked coverage cannot be safely split;
   independent rules, settings, categories and Insights remain available.
 - These rules cannot change import behavior in already-installed older apps.
+- The legacy rules file-picker helper decodes the same encoded export before
+  importing it; plain JSON files are rejected without applying changes.
 
 Focused regressions cover older encoded files, plain JSON rejection,
 unsupported/invalid independent sections, categories-only restoration, category
