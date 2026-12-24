@@ -1226,13 +1226,8 @@ class _SettingsScreenState extends State<SettingsScreen>
                           _buildSocialLinks(p, context),
                         ],
                       )
-                    : () {
-                        final selectedMeta = _categoryMeta(
-                          _selectedCategory,
-                          p,
-                        );
-                        return Row(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                    : Row(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
                             SizedBox(
                               width: 340,
