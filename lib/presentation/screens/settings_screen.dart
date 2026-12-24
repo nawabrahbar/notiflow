@@ -1174,75 +1174,107 @@ class _SettingsScreenState extends State<SettingsScreen>
     return ListenableBuilder(
       listenable: widget.repository,
       builder: (context, _) {
-        return Scaffold(
-          backgroundColor: bg,
-          appBar: widget.showBackButton
-              ? const StitchHeader(title: 'Settings')
-              : null,
-          body: HeaderScrollTransition(
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                final isTablet = constraints.maxWidth >= 600;
-                final twoColumns = constraints.maxWidth >= 900;
-                _lastLayoutWasSplit = twoColumns;
-                final p = _SettingsPalette.of(
-                  isDark: isDark,
-                  isTablet: isTablet,
-                );
+        return LayoutBuilder(
+          builder: (context, constraints) {
+            final isTablet = constraints.maxWidth >= 600;
+            final twoColumns = constraints.maxWidth >= 900;
+            _lastLayoutWasSplit = twoColumns;
+            final p = _SettingsPalette.of(
+              isDark: isDark,
+              isTablet: isTablet,
+            );
+            final directCategory = !twoColumns && widget.openInitialCategory;
+            final headerTitle = directCategory
+                ? _categoryMeta(widget.initialCategory, p).title
+                : 'Settings';
 
-                if (!twoColumns) {
-                  return ListView(
-                    padding: isTablet
-                        ? const EdgeInsets.fromLTRB(32, 16, 32, 40)
-                        : EdgeInsets.fromLTRB(
-                            20,
-                            12,
-                            20,
-                            12 + MediaQuery.paddingOf(context).bottom,
-                          ),
-                    children: [
-                      if (widget.updateController == null)
-                        AppUpdateNotice(controller: _updates),
-                      _buildEngineSection(p),
-                      SizedBox(height: isTablet ? 24 : 20),
-                      _buildCategoryCard(context, p, isSplit: false),
-                      SizedBox(height: isTablet ? 24 : 20),
-                      _buildSocialLinks(p, context),
-                    ],
-                  );
-                }
-
-                final selectedMeta = _categoryMeta(_selectedCategory, p);
-                return Row(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    SizedBox(
-                      width: 340,
-                      child: HeaderScrollTransition(
-                        child: ListView(
-                          padding: const EdgeInsets.fromLTRB(24, 16, 16, 32),
-                          children: [
-                            if (widget.updateController == null)
-                              AppUpdateNotice(controller: _updates),
-                            _buildEngineSection(p, compact: true),
-                            const SizedBox(height: 16),
-                            _buildCategoryCard(context, p, isSplit: true),
-                            const SizedBox(height: 16),
-                            _buildSocialLinks(p, context),
-                          ],
+            return Scaffold(
+              backgroundColor: bg,
+              appBar: widget.showBackButton
+                  ? StitchHeader(title: headerTitle)
+                  : null,
+              body: HeaderScrollTransition(
+                child: directCategory
+                    ? ListView(
+                        padding: isTablet
+                            ? const EdgeInsets.fromLTRB(32, 16, 32, 40)
+                            : const EdgeInsets.fromLTRB(20, 12, 20, 32),
+                        children: _buildCategoryDetailWidgets(
+                          context,
+                          p,
+                          widget.initialCategory,
+                          popSubPage: true,
                         ),
-                      ),
-                    ),
-                    Container(width: 1, color: p.divider),
-                    Expanded(
-                      child: HeaderScrollTransition(
-                        child: ListView(
-                          key: ValueKey(
-                            'settings-detail-${_selectedCategory.name}',
-                          ),
-                          padding: const EdgeInsets.fromLTRB(28, 16, 32, 40),
+                      )
+                    : !twoColumns
+                    ? ListView(
+                        padding: isTablet
+                            ? const EdgeInsets.fromLTRB(32, 16, 32, 40)
+                            : EdgeInsets.fromLTRB(
+                                20,
+                                12,
+                                20,
+                                12 + MediaQuery.paddingOf(context).bottom,
+                              ),
+                        children: [
+                          if (widget.updateController == null)
+                            AppUpdateNotice(controller: _updates),
+                          _buildEngineSection(p),
+                          SizedBox(height: isTablet ? 24 : 20),
+                          _buildCategoryCard(context, p, isSplit: false),
+                          SizedBox(height: isTablet ? 24 : 20),
+                          _buildSocialLinks(p, context),
+                        ],
+                      )
+                    : () {
+                        final selectedMeta = _categoryMeta(
+                          _selectedCategory,
+                          p,
+                        );
+                        return Row(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            Text(
+                            SizedBox(
+                              width: 340,
+                              child: HeaderScrollTransition(
+                                child: ListView(
+                                  padding: const EdgeInsets.fromLTRB(
+                                    24,
+                                    16,
+                                    16,
+                                    32,
+                                  ),
+                                  children: [
+                                    if (widget.updateController == null)
+                                      AppUpdateNotice(controller: _updates),
+                                    _buildEngineSection(p, compact: true),
+                                    const SizedBox(height: 16),
+                                    _buildCategoryCard(
+                                      context,
+                                      p,
+                                      isSplit: true,
+                                    ),
+                                    const SizedBox(height: 16),
+                                    _buildSocialLinks(p, context),
+                                  ],
+                                ),
+                              ),
+                            ),
+                            Container(width: 1, color: p.divider),
+                            Expanded(
+                              child: HeaderScrollTransition(
+                                child: ListView(
+                                  key: ValueKey(
+                                    'settings-detail-${_selectedCategory.name}',
+                                  ),
+                                  padding: const EdgeInsets.fromLTRB(
+                                    28,
+                                    16,
+                                    32,
+                                    40,
+                                  ),
+                                  children: [
+                                    Text(
                               selectedMeta.title,
                               style: GoogleFonts.newsreader(
                                 fontSize: 26,
@@ -1265,7 +1297,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                     ),
                   ],
                 );
-              },
+              }(),
             ),
           ),
         );
