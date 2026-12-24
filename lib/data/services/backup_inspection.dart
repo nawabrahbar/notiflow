@@ -3,18 +3,32 @@ import '../../domain/models/rule_template.dart';
 import '../../domain/models/schedule_rule.dart';
 import 'backup_codec.dart';
 import '../../domain/engine/backup_rule_planner.dart';
+import '../../domain/engine/app_category.dart';
 
 enum BackupDataMode { merge, replace }
+
+String backupSectionLabel(String key) => switch (key) {
+  'managedApps' => 'Rules apps',
+  'schedules' => 'Rules',
+  'ruleTemplates' => 'Saved rules',
+  'settings' => 'Settings',
+  'activity' => 'Activity',
+  'insights' => 'Weekly Insights',
+  'appCategories' => 'App categories',
+  _ => key.startsWith('Dual app:') ? key : 'Unsupported backup section',
+};
 
 class BackupExportSelection {
   const BackupExportSelection({
     this.includeSettings = false,
     this.includeInsights = false,
+    this.includeAppCategories = false,
     this.activityCategories = const {},
   });
 
   final bool includeSettings;
   final bool includeInsights;
+  final bool includeAppCategories;
   final Set<String> activityCategories;
 }
 
@@ -23,6 +37,7 @@ class BackupImportSelection {
     this.rulePackages = const {},
     this.ruleMode = BackupDataMode.merge,
     this.importSettings = false,
+    this.importAppCategories = false,
     this.activityPackages = const {},
     this.activityCategories = const {},
     this.activityMode = BackupDataMode.merge,
@@ -34,6 +49,7 @@ class BackupImportSelection {
   final Set<String> rulePackages;
   final BackupDataMode ruleMode;
   final bool importSettings;
+  final bool importAppCategories;
   final Set<String> activityPackages;
   final Set<String> activityCategories;
   final BackupDataMode activityMode;
@@ -65,12 +81,14 @@ class InspectedBackup {
     required this.apps,
     required this.rules,
     required this.templates,
+    this.unavailableSections = const {},
   });
 
   final Map<String, dynamic> payload;
   final List<ManagedApp> apps;
   final List<ScheduleRule> rules;
   final List<RuleTemplate> templates;
+  final Map<String, String> unavailableSections;
 }
 
 /// Decodes and validates the rule sections before a backup can be restored.
@@ -79,6 +97,120 @@ class InspectedBackup {
 /// persisted local data; backup inspection must instead reject them.
 Future<InspectedBackup> inspectBackup(String content) async {
   final payload = await BackupCodec.decode(content);
+  final unavailable = <String, String>{};
+  final clean = <String, dynamic>{
+    'app': payload['app'],
+    'format': payload['format'],
+  };
+  // Validate the envelope even when every optional section is unavailable.
+  _inspectPayload({...clean, 'managedApps': [], 'schedules': []});
+  const sections = {
+    'managedApps',
+    'schedules',
+    'ruleTemplates',
+    'settings',
+    'activity',
+    'insights',
+    'appCategories',
+  };
+  const metadata = {
+    'app',
+    'format',
+    'version',
+    'exportedAt',
+    'sectionVersions',
+    'unmanagedAppsUntouched',
+    'vipEmergencyBypass',
+    'defaultScheduleMode',
+    'use24HourFormat',
+    'overnightStartMinutes',
+    'overnightEndMinutes',
+  };
+  for (final key in payload.keys) {
+    if (!sections.contains(key) && !metadata.contains(key)) {
+      unavailable[key] = 'This app version does not support this section.';
+    }
+  }
+  final versions = payload['sectionVersions'];
+  bool supported(String key) {
+    if (versions != null && versions is! Map) {
+      unavailable[key] = 'Invalid section version information.';
+      return false;
+    }
+    if (versions is Map && versions.containsKey(key) && versions[key] != 1) {
+      unavailable[key] =
+          'This app version does not support this section version.';
+      return false;
+    }
+    return true;
+  }
+
+  void validate(String key, Map<String, dynamic> candidate) {
+    if (!payload.containsKey(key) || !supported(key)) return;
+    try {
+      _inspectPayload(candidate);
+      clean[key] = payload[key];
+    } on FormatException catch (error) {
+      unavailable[key] = error.message;
+    }
+  }
+
+  validate('managedApps', {...clean, 'managedApps': payload['managedApps']});
+  validate('schedules', {
+    ...clean,
+    'managedApps': clean['managedApps'] ?? [],
+    'schedules': payload['schedules'],
+  });
+  for (final key in [
+    'ruleTemplates',
+    'settings',
+    'activity',
+    'insights',
+    'appCategories',
+  ]) {
+    validate(key, {
+      ...clean,
+      'managedApps': clean['managedApps'] ?? [],
+      key: payload[key],
+    });
+  }
+  // Older encoded backups stored settings at the top level.
+  final legacySettings = {
+    for (final key in metadata.difference({
+      'app',
+      'format',
+      'version',
+      'exportedAt',
+      'sectionVersions',
+    }))
+      if (payload.containsKey(key)) key: payload[key],
+  };
+  if (!payload.containsKey('settings') && legacySettings.isNotEmpty) {
+    try {
+      _inspectPayload({
+        ...clean,
+        'managedApps': clean['managedApps'] ?? [],
+        'settings': legacySettings,
+      });
+      clean['settings'] = legacySettings;
+    } on FormatException catch (error) {
+      unavailable['settings'] = error.message;
+    }
+  }
+  final result = _inspectPayload({
+    ...clean,
+    'managedApps': clean['managedApps'] ?? [],
+  });
+  return InspectedBackup(
+    payload: Map.unmodifiable(clean),
+    apps: result.apps,
+    rules: result.rules,
+    templates: result.templates,
+    unavailableSections: Map.unmodifiable(unavailable),
+  );
+}
+
+InspectedBackup _inspectPayload(Map<String, dynamic> payload) {
   final format = payload['format'];
   if (format != 'notiflow-backup-v1' && format != 'notiflow-backup-v2') {
     throw const FormatException('Unsupported backup format.');
@@ -105,6 +237,12 @@ Future<InspectedBackup> inspectBackup(String content) async {
 
   try {
     final appObjects = objects('managedApps');
+    for (final item in appObjects) {
+      if (item.containsKey('userId') &&
+          (item['userId'] is! int || (item['userId'] as int) < 0)) {
+        throw const FormatException('Backup contains an invalid app profile.');
+      }
+    }
     final ruleObjects = objects('schedules');
     final templateObjects = objects('ruleTemplates');
     final knownModes = ScheduleMode.values.map((mode) => mode.name).toSet();
@@ -126,7 +264,7 @@ Future<InspectedBackup> inspectBackup(String content) async {
       if (app.id.trim().isEmpty ||
           package.isEmpty ||
           !appIds.add(app.id) ||
-          !packages.add(package)) {
+          !packages.add(backupAppKey(app))) {
         throw const FormatException(
           'Backup contains invalid or duplicate apps.',
         );
@@ -165,6 +303,38 @@ Future<InspectedBackup> inspectBackup(String content) async {
           (settings.containsKey('use24HourFormat') &&
               settings['use24HourFormat'] is! bool)) {
         throw const FormatException('Backup contains invalid settings.');
+      }
+    }
+    if (payload.containsKey('appCategories')) {
+      final section = payload['appCategories'];
+      if (section is! Map ||
+          section['items'] is! List ||
+          section['assignments'] is! Map) {
+        throw const FormatException('Invalid App categories section.');
+      }
+      final ids = <String>{};
+      final names = <String>{'all apps'};
+      for (final raw in section['items'] as List) {
+        if (raw is! Map) {
+          throw const FormatException('Invalid app category.');
+        }
+        final category = AppCategoryItem.fromJson(
+          Map<String, dynamic>.from(raw),
+        );
+        if (category.id == 'all' ||
+            category.label.length > 30 ||
+            !ids.add(category.id) ||
+            !names.add(category.label.toLowerCase())) {
+          throw const FormatException('Invalid or duplicate app category.');
+        }
+      }
+      for (final entry in (section['assignments'] as Map).entries) {
+        if (entry.key is! String ||
+            (entry.key as String).trim().isEmpty ||
+            entry.value is! String ||
+            !ids.contains(entry.value)) {
+          throw const FormatException('Invalid app category assignment.');
+        }
       }
     }
     if (payload.containsKey('activity')) {

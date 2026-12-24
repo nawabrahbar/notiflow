@@ -53,6 +53,7 @@ class ImportReport {
   final int skippedRuleConflicts;
   final int skippedSavedRuleConflicts;
   final bool settingsRestored;
+  final bool appCategoriesRestored;
   final ImportReportDataSection? activity;
   final ImportReportDataSection? insights;
 
@@ -64,6 +65,7 @@ class ImportReport {
     this.skippedRuleConflicts = 0,
     this.skippedSavedRuleConflicts = 0,
     this.settingsRestored = false,
+    this.appCategoriesRestored = false,
     this.activity,
     this.insights,
   });

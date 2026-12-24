@@ -693,11 +693,12 @@ class _SettingsScreenState extends State<SettingsScreen>
             '\u2022 APPS\n'
             '\u2022 SCHEDULES\n'
             '\u2022 SAVED RULES\n'
+            '\u2022 CUSTOM APP CATEGORIES AND MANUAL ASSIGNMENTS\n'
             '\u2022 OVERRIDES\n'
             '\u2022 ACTIVITY\n'
             '\u2022 DIGEST\n'
             '\u2022 INSIGHTS\n\n'
-            'Settings return to their defaults. Android permissions and exported backups are not affected.',
+            'Built-in app categories and settings return to their defaults. Android permissions and exported backups are not affected.',
         icon: Icons.warning_amber_rounded,
         destructive: true,
         confirmLabel: 'Reset All',

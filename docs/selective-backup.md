@@ -1,5 +1,41 @@
 # Selective backup and restore
 
+## Compatibility policy
+
+App categories uses the same body-medium option labels and body-small
+supporting text as the export sheet's other optional choices. Import category
+and unavailable-section rows use the same typography.
+
+- Accept existing `NOTIFLOW2` encoded files, including older payload schemas.
+  Plain JSON files are intentionally no longer supported. Do not modify source
+  backup files or local data during inspection.
+- Inspect independent sections separately. Unsupported or invalid sections are
+  unavailable with an explicit reason; valid sections remain selectable.
+  Unreadable containers and unrecognized outer formats still stop import.
+- Unknown sections and unsupported section versions are reported, not restored.
+  Missing sections never clear local data. Dependent rules require valid apps.
+- Primary and Dual Apps must not be matched by package name alone. Missing
+  `userId` identifies the primary profile; unmatched Dual copies must not be
+  silently restored into a primary app.
+- App categories are an optional export/import section. Categories and manual
+  assignments remain shared between copies, as in current local storage.
+  Import merges without deleting local categories: matching names reuse the
+  local category and icon, conflicting IDs are remapped, and existing manual
+  assignments win. It does not reproduce deletions of built-in categories.
+- A single source Dual copy maps to a single detected destination copy of the
+  same app, even if their profile numbers differ. Missing or ambiguous copies
+  and their rules are disabled. Activity containing an unmatched profile is
+  unavailable as a section because its linked coverage cannot be safely split;
+  independent rules, settings, categories and Insights remain available.
+- These rules cannot change import behavior in already-installed older apps.
+
+Focused regressions cover older encoded files, plain JSON rejection,
+unsupported/invalid independent sections, categories-only restoration, category
+merge persistence and Reset All, native-failure rollback, primary/Dual rule
+separation, destination-profile mapping, unmatched copies and selection/review
+UI. These checks do not establish process-death atomicity or all OEM profile
+layouts. File inspection never changes the source backup.
+
 **Status:** Selective flows are connected in Settings and onboarding. Version-2
 exports encode only selected optional sections; import validates files before
 showing per-section/app choices, merge/replace controls and confirmation. Rules
@@ -24,7 +60,8 @@ conflict reporting. It must preserve existing rule restore and dormant-vault
 behavior. It does not add passwords, secure encryption, automatic cloud
 backup, notification replay, or a new main navigation tab.
 
-Legacy JSON imports remain readable. The new flow imports only selected app
+Existing encoded imports remain readable; plain JSON imports are unsupported.
+The flow imports only selected app
 rules and data. Insights are exportable only when explicitly selected; source
 coverage is not applied on restore because the database tracks only
 destination-wide collection coverage.
@@ -34,9 +71,9 @@ restored Activity. Older records and backups may contain sensitive text;
 imports retain that text, and future exports include the stored content.
 See [Privacy](privacy.md) for detection limits.
 
-Manual app-category assignments are stored locally and are not included in
-`.notiflow` exports, including when Settings is selected. Import leaves the
-current device's assignments unchanged.
+App category definitions and manual assignments are included only when
+**App categories** is selected, independently of Settings. Import leaves
+categories unchanged when that section is absent or unchecked.
 
 ## Entry points and interaction
 
@@ -49,7 +86,7 @@ proposals to fit existing phone/tablet, light/dark and accessibility patterns.
 | Settings → Backup & Data | Import backup | Open the system file picker, inspect the file, then show import choices before changing anything. |
 | First-time onboarding | Import backup | Use the same inspection, selections, merge/replace semantics and result summary, while preserving the onboarding continuation. |
 | Export choices | Required rules and saved rules | Checked, visibly locked, with an explanation; the user cannot uncheck them. |
-| Export choices | Optional Settings, Insights, Activity and Activity categories | Initially unchecked; selecting one does not silently select unrelated content. Explain category overlap. |
+| Export choices | Optional Settings, Insights, Activity categories and App categories | Initially unchecked; selecting one does not silently select unrelated content. Explain Activity category overlap. |
 | Import choices | Required sections available in file | Show as required if present, with per-app rule selection as described below. An absent section is not invented. |
 | Import choices | Optional sections and categories | Initially unchecked; show only available data or clearly disable unavailable choices. Provide separate app selection for rules and optional data. |
 | Selections | Select all / deselect individual apps | Provide bulk selection and individual control. Select-all for rules is a proposal, not an approved default. An empty selection must never mean “all.” |
@@ -151,7 +188,7 @@ sheet or file picker must not create a backup or change local data.
   key. Never embed a shared key and market it as secret.
 - Encrypting the local Activity, Digest and Insights database does not encrypt
   an exported `.notiflow` file. Treat exported backups as sensitive.
-- Keep existing plain JSON `.notiflow` backups importable. Version the new
+- Keep existing encoded `.notiflow` backups importable. Version the new
   envelope and data sections, and report unsupported or malformed versions
   clearly. Validate before applying any changes.
 - The encoded file limit is 5 MiB and decoded JSON limit is 20 MiB. Android's
@@ -272,7 +309,9 @@ The completion sheet reports restored apps and rules, saved rules, selected
 Settings, Activity and Insights results, including skipped conflicts and
 source-device coverage that could not be applied. Activity and Insights app
 names identify the selection, not per-app restoration counts. A successful
-import does not show a toast; a failed import shows “Import failed”.
+import does not show a toast; a failed import shows a controlled format error
+when available, otherwise “Import failed”. Unavailable sections are explained
+before confirmation and are not treated as a failed import of valid selections.
 
 **Known limitations requiring follow-up:** Preferences and SQLite are separate
 stores. Runtime SQLite failure rolls back the just-written preferences, and the
@@ -293,9 +332,10 @@ discarding the user's selection.
   preferences are restored only when selected; native optional-data failure
   rolls the Flutter configuration back at runtime.
 - `lib/data/services/backup_codec.dart`: implements the `NOTIFLOW2:` portable
-  compressed encoding, decoded and encoded size limits, and legacy plain-JSON
+  compressed encoding, decoded and encoded size limits, and older encoded
   decoding. The format is not encryption.
-- `lib/data/services/backup_inspection.dart`: validates required rule data and
+- `lib/data/services/backup_inspection.dart`: independently validates sections,
+  records unavailable-section reasons, and validates rule dependencies and
   optional Activity, Digest, Settings and Insights sections before any changes.
 - `lib/domain/engine/backup_rule_planner.dart`: plans selected-app merge or
   replace, conflict reporting, overnight overlap and saved-rule preservation.
@@ -353,7 +393,7 @@ instrumentation-test compilation have passed. Instrumentation tests have not
 been run on a device or emulator, as device testing was deferred. These checks
 do not establish cross-device restore or abrupt-process-death recovery.
 
-- Test both entry points and old rules-only JSON files, plus new files with
+- Test both entry points and old encoded rules-only files, plus new files with
   every optional section absent, present, selected and unselected.
 - Test overlaps between History, Silenced, Allowed and Digest, including
   repeated imports, selected apps, absent sections, and uninstalled apps.
@@ -395,7 +435,10 @@ real notification content.
 
 | Scenario | Action / condition | Expected outcome |
 | --- | --- | --- |
-| Old backup | Select a valid existing plain JSON rules-only file. | Detect available required sections and restore through the choices flow without inventing optional content. |
+| Old encoded backup | Select a valid existing encoded rules-only file. | Detect available sections and restore through the choices flow without inventing optional content. |
+| Plain JSON | Select an old plain JSON file. | Show an unsupported-format message without writing local data. |
+| Partial compatibility | Include a malformed or unsupported optional section alongside valid rules. | Disable that section with its reason; valid sections remain selectable. |
+| App categories | Select categories with conflicting names, IDs and assignments. | Merge, preserve existing names/icons/assignments, remap colliding IDs and persist the result. |
 | New backup | Select a valid new file with optional sections. | Show only its available sections; optional choices begin unchecked. |
 | Bad file | Empty, truncated, malformed, corrupt or unrelated file. | Explain failure; make no changes and retain existing data. |
 | Unsupported version | Select a newer, unrecognized format. | Explain incompatibility; do not reinterpret or partially apply it as an older format. |

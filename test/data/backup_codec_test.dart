@@ -19,11 +19,15 @@ void main() {
   });
 
   test(
-    'reads existing plain JSON backups including a byte-order mark',
+    'rejects plain JSON and accepts encoded backups with a byte-order mark',
     () async {
+      await expectLater(
+        BackupCodec.decode(jsonEncode({'format': 'notiflow-backup-v1'})),
+        throwsFormatException,
+      );
       expect(
         await BackupCodec.decode(
-          '\uFEFF  ${jsonEncode({'format': 'notiflow-backup-v1'})}',
+          '\uFEFF ${BackupCodec.encode({'format': 'notiflow-backup-v1'})}',
         ),
         {'format': 'notiflow-backup-v1'},
       );

@@ -6,7 +6,8 @@
 - **Problem:** Notiflow previously shipped with a fixed, hardcoded list of 10 app categories (`All apps` plus 9 built-in categories) rendered as a long horizontally scrolling chip strip. Users could not create custom categories, rename or delete existing categories, or view categories without horizontal thumb-scrubbing.
 - **Goal:** Let users create custom app categories with curated icons, edit or delete both custom and built-in categories (except `All apps`), and replace the long horizontal chip strip with a compact top row plus a 2-column `All Categories` bottom sheet.
 - **Non-goals:**
-  - Exporting/importing custom categories or manual overrides in `.notiflow` backups (they remain local-only, consistent with existing `pref_app_categories` behavior).
+  - Replacing local categories wholesale from a backup. Optional category
+    export/import uses a non-destructive merge; see [Selective backup](selective-backup.md).
   - Separate per-copy category overrides for Dual Apps (`pref_app_categories` remains keyed by `packageName`).
 
 ---
@@ -42,6 +43,13 @@
 ---
 
 ## 4. Controls and flow
+
+- **Backup:** Export and import offer an unchecked App categories choice.
+  Exports include category definitions and manual assignments. Import merges
+  categories by case-insensitive name, remaps colliding IDs, and preserves local
+  icons and existing assignments. It never deletes local categories; absent or
+  unchecked category data leaves them unchanged. Unsupported/invalid category
+  sections are disabled without preventing other supported sections from import.
 
 - **Create / Edit Category Bottom Sheet (`showAppCategoryEditorSheet`):**
   - Opened by Settings' Add category or Edit controls, with the shared icon-led sheet heading, drag handle, scrollable content and safe-area padding. Total height is capped at 85% of the screen and width at 640 dp; keyboard space is reserved and actions wrap for enlarged text.

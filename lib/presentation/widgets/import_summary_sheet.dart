@@ -137,6 +137,7 @@ class _ImportSummarySheetState extends State<ImportSummarySheet> {
       if (report.savedRules.isNotEmpty)
         _plural(report.savedRules.length, 'saved rule'),
       if (report.settingsRestored) 'Settings',
+      if (report.appCategoriesRestored) 'App categories',
       if (report.activity != null)
         _plural(report.activity!.restored, 'Activity event'),
       if (report.insights != null)

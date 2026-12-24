@@ -51,10 +51,11 @@ class BackupCodec {
         bytes.add(chunk);
       }
       json = utf8.decode(bytes.takeBytes());
-    } else if (text.startsWith('NOTIFLOW')) {
-      throw const FormatException('Unsupported backup format.');
     } else {
-      json = text;
+      throw const FormatException(
+        'Unsupported backup format. Import an encoded .notiflow backup; '
+        'plain JSON backups are no longer supported.',
+      );
     }
     final decoded = jsonDecode(json);
     if (decoded is! Map<String, dynamic>) {

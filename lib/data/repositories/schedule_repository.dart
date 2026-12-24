@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:ui' show PlatformDispatcher;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart' show PlatformException;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../domain/engine/schedule_evaluator.dart';
@@ -682,7 +683,8 @@ class ScheduleRepository extends ChangeNotifier {
       throw StateError('An app with this ID already exists.');
     }
     _managedApps.removeWhere(
-      (a) => a.id == app.id ||
+      (a) =>
+          a.id == app.id ||
           (a.packageName.toLowerCase() == app.packageName.toLowerCase() &&
               a.userId == app.userId),
     );
@@ -1268,10 +1270,7 @@ class ScheduleRepository extends ChangeNotifier {
       endMinutes: _overnightEndMinutes,
     );
     if (window.startsImmediately) {
-      await setTemporaryMute(
-        appId: 'global_mute',
-        duration: window.duration,
-      );
+      await setTemporaryMute(appId: 'global_mute', duration: window.duration);
       return;
     }
     final override = TemporaryOverride(
@@ -1587,6 +1586,15 @@ class ScheduleRepository extends ChangeNotifier {
         'overnightEndMinutes': _overnightEndMinutes,
       };
     }
+    if (selection.includeAppCategories) {
+      payload['appCategories'] = {
+        'items': _managedCategories
+            .map((category) => category.toJson())
+            .toList(),
+        'assignments': {..._appCategories},
+      };
+      payload['sectionVersions'] = {'appCategories': 1};
+    }
     if (selection.activityCategories.isNotEmpty &&
         snapshot.containsKey('activity')) {
       payload['activity'] = snapshot['activity'];
@@ -1602,7 +1610,124 @@ class ScheduleRepository extends ChangeNotifier {
     );
   }
 
-  /// Restores only user-selected sections after validating the whole file.
+  Future<InspectedBackup> inspectBackupForImport(String content) async {
+    final backup = await inspectBackup(content);
+    final activity = backup.payload['activity'] as Map?;
+    final sourceProfiles = <String, Set<int>>{};
+    void record(String package, int userId) {
+      if (userId != 0) {
+        sourceProfiles.putIfAbsent(package.toLowerCase(), () => {}).add(userId);
+      }
+    }
+
+    for (final app in backup.apps) {
+      record(app.packageName, app.userId);
+    }
+    for (final key in ['events', 'windows']) {
+      for (final row in (activity?[key] as List? ?? []).whereType<Map>()) {
+        record(row['packageName'] as String, row['userId'] as int? ?? 0);
+      }
+    }
+    if (sourceProfiles.isEmpty) return backup;
+    var detected = <DetectedDualApp>[];
+    var discoveryFailed = false;
+    void discoveryFailure(Object error, StackTrace stack) {
+      discoveryFailed = true;
+      debugPrint('Backup Dual profile discovery failed: $error\n$stack');
+    }
+    try {
+      detected = await AndroidNotificationPlatform.getDetectedDualApps(
+        includeDismissed: true,
+      );
+    } on PlatformException catch (error, stack) {
+      discoveryFailure(error, stack);
+    } on StateError catch (error, stack) {
+      discoveryFailure(error, stack);
+    } on FormatException catch (error, stack) {
+      discoveryFailure(error, stack);
+    }
+    final destinations = <String, Set<int>>{};
+    for (final app in detected) {
+      if (app.userId != 0) {
+        destinations
+            .putIfAbsent(app.packageName.toLowerCase(), () => {})
+            .add(app.userId);
+      }
+    }
+    final unavailable = {...backup.unavailableSections};
+    final mappings = <String, int>{};
+    for (final entry in sourceProfiles.entries) {
+      final targets = destinations[entry.key] ?? {};
+      if (entry.value.length == 1 && targets.length == 1) {
+        mappings['${entry.key}#${entry.value.single}'] = targets.single;
+      }
+    }
+    final apps = <ManagedApp>[];
+    for (final app in backup.apps) {
+      if (app.userId == 0) {
+        apps.add(app);
+      } else {
+        final target = mappings[backupAppKey(app)];
+        if (target != null) {
+          apps.add(app.copyWith(userId: target));
+        } else {
+          unavailable['Dual app: ${app.displayName}'] =
+              '${discoveryFailed ? 'Could not check Dual copies on this phone.' : 'No unambiguous Dual copy is available on this phone.'} '
+              'This copy and its rules will not be imported.';
+        }
+      }
+    }
+    final ids = apps.map((app) => app.id).toSet();
+    final rules = backup.rules
+        .where((rule) => ids.contains(rule.appId))
+        .toList();
+    final payload = {
+      ...backup.payload,
+      'managedApps': apps.map((app) => app.toJson()).toList(),
+      if (backup.payload.containsKey('schedules'))
+        'schedules': rules.map((rule) => rule.toJson()).toList(),
+    };
+    if (activity != null) {
+      final allMapped = ['events', 'windows'].every(
+        (key) => (activity[key] as List).whereType<Map>().every(
+          (row) =>
+              (row['userId'] as int? ?? 0) == 0 ||
+              mappings.containsKey(
+                '${(row['packageName'] as String).toLowerCase()}#${row['userId']}',
+              ),
+        ),
+      );
+      if (!allMapped) {
+        payload.remove('activity');
+        unavailable['activity'] =
+            'Activity contains an unmatched Dual copy. Its linked events and '
+            'coverage cannot be safely restored; other sections remain available.';
+      } else {
+        payload['activity'] = {
+          ...activity,
+          for (final key in ['events', 'windows'])
+            key: [
+              for (final row in (activity[key] as List).whereType<Map>())
+                {
+                  ...row,
+                  if ((row['userId'] as int? ?? 0) != 0)
+                    'userId':
+                        mappings['${(row['packageName'] as String).toLowerCase()}#${row['userId']}'],
+                },
+            ],
+        };
+      }
+    }
+    return InspectedBackup(
+      payload: payload,
+      apps: apps,
+      rules: rules,
+      templates: backup.templates,
+      unavailableSections: unavailable,
+    );
+  }
+
+  /// Restores only user-selected sections after inspecting the file.
   /// Optional database changes are committed transactionally by the native
   /// store. Flutter configuration is persisted first and rolled back if the
   /// native operation fails; process-death recovery across both stores is not
@@ -1611,10 +1736,10 @@ class ScheduleRepository extends ChangeNotifier {
     String rawContent,
     BackupImportSelection selection,
   ) async {
-    final backup = await inspectBackup(rawContent);
+    final backup = await inspectBackupForImport(rawContent);
     final payload = backup.payload;
     final incomingByPackage = {
-      for (final app in backup.apps) app.packageName.toLowerCase(): app,
+      for (final app in backup.apps) backupAppKey(app): app,
     };
     if (!incomingByPackage.keys.toSet().containsAll(
       selection.rulePackages.map((package) => package.toLowerCase()),
@@ -1623,6 +1748,9 @@ class ScheduleRepository extends ChangeNotifier {
     }
     final activity = payload['activity'];
     final insights = payload['insights'];
+    if (selection.importSettings && payload['settings'] is! Map) {
+      throw const FormatException('Selected Settings are unavailable.');
+    }
     if (selection.activityCategories.isNotEmpty && activity == null) {
       throw const FormatException(
         'Selected Activity data is not in the backup.',
@@ -1646,14 +1774,15 @@ class ScheduleRepository extends ChangeNotifier {
     final incomingApps = <ManagedApp>[];
     for (final app in backup.apps) {
       final package = app.packageName.toLowerCase();
-      if (!requestedPackages.contains(package)) continue;
+      final key = backupAppKey(app);
+      if (!requestedPackages.contains(key)) continue;
       final isUninstalled =
           installed.isNotEmpty && !installedPackages.contains(package);
       if (isUninstalled && !selection.vaultUninstalled) {
         skippedUninstalled.add(package);
         continue;
       }
-      selectedRulePackages.add(package);
+      selectedRulePackages.add(key);
       incomingApps.add(
         isUninstalled ? app.copyWith(isDormantVault: true) : app,
       );
@@ -1706,6 +1835,8 @@ class ScheduleRepository extends ChangeNotifier {
         .map((package) => package.toLowerCase())
         .toSet();
     final oldApps = _managedApps;
+    final oldCategories = _managedCategories;
+    final oldAssignments = _appCategories;
     final oldRules = _schedules;
     final oldTemplates = _ruleTemplates;
     final oldOverrides = _overrides;
@@ -1715,88 +1846,155 @@ class ScheduleRepository extends ChangeNotifier {
     final oldUse24HourFormat = _use24HourFormat;
     final oldOvernightStartMinutes = _overnightStartMinutes;
     final oldOvernightEndMinutes = _overnightEndMinutes;
-    _managedApps = [...plan.apps];
-    _schedules = [...plan.rules];
-    _ruleTemplates = [...plan.templates];
-    if (selection.importSettings && payload['settings'] is Map) {
-      final settings = Map<String, dynamic>.from(payload['settings'] as Map);
-      _unmanagedAppsUntouched =
-          settings['unmanagedAppsUntouched'] as bool? ??
-          payload['unmanagedAppsUntouched'] as bool? ??
-          _unmanagedAppsUntouched;
-      _vipEmergencyBypass =
-          settings['vipEmergencyBypass'] as bool? ??
-          payload['vipEmergencyBypass'] as bool? ??
-          _vipEmergencyBypass;
-      final defaultMode =
-          settings['defaultScheduleMode'] ?? payload['defaultScheduleMode'];
-      if (defaultMode is String &&
-          (defaultMode == 'allow' || defaultMode == 'block')) {
-        _defaultScheduleMode = defaultMode;
-      }
-      _use24HourFormat =
-          settings['use24HourFormat'] as bool? ??
-          payload['use24HourFormat'] as bool? ??
-          _use24HourFormat;
-      final rawStart =
-          settings['overnightStartMinutes'] ?? payload['overnightStartMinutes'];
-      final rawEnd =
-          settings['overnightEndMinutes'] ?? payload['overnightEndMinutes'];
-      if (rawStart is num && rawEnd is num) {
-        final s = rawStart.toInt();
-        final e = rawEnd.toInt();
-        if (s >= 0 &&
-            s < 24 * 60 &&
-            e >= 0 &&
-            e < 24 * 60 &&
-            isValidOvernightGap(s, e)) {
-          _overnightStartMinutes = s;
-          _overnightEndMinutes = e;
-        }
-      }
-    } else if (selection.importSettings) {
-      _unmanagedAppsUntouched =
-          payload['unmanagedAppsUntouched'] as bool? ?? _unmanagedAppsUntouched;
-      _vipEmergencyBypass =
-          payload['vipEmergencyBypass'] as bool? ?? _vipEmergencyBypass;
-      final defaultMode = payload['defaultScheduleMode'];
-      if (defaultMode is String &&
-          (defaultMode == 'allow' || defaultMode == 'block')) {
-        _defaultScheduleMode = defaultMode;
-      }
-      _use24HourFormat =
-          payload['use24HourFormat'] as bool? ?? _use24HourFormat;
-      final rawStart = payload['overnightStartMinutes'];
-      final rawEnd = payload['overnightEndMinutes'];
-      if (rawStart is num && rawEnd is num) {
-        final s = rawStart.toInt();
-        final e = rawEnd.toInt();
-        if (s >= 0 &&
-            s < 24 * 60 &&
-            e >= 0 &&
-            e < 24 * 60 &&
-            isValidOvernightGap(s, e)) {
-          _overnightStartMinutes = s;
-          _overnightEndMinutes = e;
-        }
-      }
-    }
-    for (final rule in _schedules) {
-      _promoteHistoryApp(rule.appId);
-    }
-    _ensureDefaultTemplate();
-    await _persist();
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool(_keyUnmanagedUntouched, _unmanagedAppsUntouched);
-    await prefs.setBool(_keyVipBypass, _vipEmergencyBypass);
-    await prefs.setString(_keyDefaultScheduleMode, _defaultScheduleMode);
-    await prefs.setBool(_keyUse24HourFormat, _use24HourFormat);
-    await prefs.setInt(prefOvernightStartMinutesKey, _overnightStartMinutes);
-    await prefs.setInt(prefOvernightEndMinutesKey, _overnightEndMinutes);
-    await _syncToNative();
     Map<String, dynamic> optionalResult = const {};
-    if (activityPackages.isNotEmpty || insightsPackages.isNotEmpty) {
-      try {
+    try {
+      if (selection.importAppCategories) {
+        final section = payload['appCategories'];
+        if (section is! Map) {
+          throw const FormatException(
+            'Selected App categories are unavailable.',
+          );
+        }
+        final categories = [..._managedCategories];
+        final idMap = <String, String>{};
+        for (final raw in section['items'] as List) {
+          final incoming = AppCategoryItem.fromJson(
+            Map<String, dynamic>.from(raw as Map),
+          );
+          final existing = categories
+              .where(
+                (category) =>
+                    category.label.toLowerCase() ==
+                    incoming.label.toLowerCase(),
+              )
+              .firstOrNull;
+          if (existing != null) {
+            idMap[incoming.id] = existing.id;
+            continue;
+          }
+          var id = incoming.id;
+          var suffix = 1;
+          while (categories.any((category) => category.id == id)) {
+            id = '${incoming.id}_import_${suffix++}';
+          }
+          categories.add(
+            incoming.copyWith(
+              id: id,
+              isBuiltIn: defaultAssignableAppCategories.any(
+                (category) => category.id == id,
+              ),
+            ),
+          );
+          idMap[incoming.id] = id;
+        }
+        final assignments = {..._appCategories};
+        for (final entry in (section['assignments'] as Map).entries) {
+          assignments.putIfAbsent(
+            entry.key as String,
+            () => idMap[entry.value]!,
+          );
+        }
+        _managedCategories = categories;
+        _appCategories = assignments;
+      }
+      _managedApps = [...plan.apps];
+      _schedules = [...plan.rules];
+      _ruleTemplates = [...plan.templates];
+      if (selection.importSettings && payload['settings'] is Map) {
+        final settings = Map<String, dynamic>.from(payload['settings'] as Map);
+        _unmanagedAppsUntouched =
+            settings['unmanagedAppsUntouched'] as bool? ??
+            payload['unmanagedAppsUntouched'] as bool? ??
+            _unmanagedAppsUntouched;
+        _vipEmergencyBypass =
+            settings['vipEmergencyBypass'] as bool? ??
+            payload['vipEmergencyBypass'] as bool? ??
+            _vipEmergencyBypass;
+        final defaultMode =
+            settings['defaultScheduleMode'] ?? payload['defaultScheduleMode'];
+        if (defaultMode is String &&
+            (defaultMode == 'allow' || defaultMode == 'block')) {
+          _defaultScheduleMode = defaultMode;
+        }
+        _use24HourFormat =
+            settings['use24HourFormat'] as bool? ??
+            payload['use24HourFormat'] as bool? ??
+            _use24HourFormat;
+        final rawStart =
+            settings['overnightStartMinutes'] ??
+            payload['overnightStartMinutes'];
+        final rawEnd =
+            settings['overnightEndMinutes'] ?? payload['overnightEndMinutes'];
+        if (rawStart is num && rawEnd is num) {
+          final s = rawStart.toInt();
+          final e = rawEnd.toInt();
+          if (s >= 0 &&
+              s < 24 * 60 &&
+              e >= 0 &&
+              e < 24 * 60 &&
+              isValidOvernightGap(s, e)) {
+            _overnightStartMinutes = s;
+            _overnightEndMinutes = e;
+          }
+        }
+      } else if (selection.importSettings) {
+        _unmanagedAppsUntouched =
+            payload['unmanagedAppsUntouched'] as bool? ??
+            _unmanagedAppsUntouched;
+        _vipEmergencyBypass =
+            payload['vipEmergencyBypass'] as bool? ?? _vipEmergencyBypass;
+        final defaultMode = payload['defaultScheduleMode'];
+        if (defaultMode is String &&
+            (defaultMode == 'allow' || defaultMode == 'block')) {
+          _defaultScheduleMode = defaultMode;
+        }
+        _use24HourFormat =
+            payload['use24HourFormat'] as bool? ?? _use24HourFormat;
+        final rawStart = payload['overnightStartMinutes'];
+        final rawEnd = payload['overnightEndMinutes'];
+        if (rawStart is num && rawEnd is num) {
+          final s = rawStart.toInt();
+          final e = rawEnd.toInt();
+          if (s >= 0 &&
+              s < 24 * 60 &&
+              e >= 0 &&
+              e < 24 * 60 &&
+              isValidOvernightGap(s, e)) {
+            _overnightStartMinutes = s;
+            _overnightEndMinutes = e;
+          }
+        }
+      }
+      for (final rule in _schedules) {
+        _promoteHistoryApp(rule.appId);
+      }
+      _ensureDefaultTemplate();
+      await _persist();
+      if (selection.importAppCategories) {
+        if (!await prefs.setString(
+              _keyManagedAppCategories,
+              jsonEncode(
+                _managedCategories
+                    .map((category) => category.toJson())
+                    .toList(),
+              ),
+            ) ||
+            !await prefs.setString(
+              _keyAppCategories,
+              jsonEncode(_appCategories),
+            )) {
+          throw StateError('Could not persist restored App categories.');
+        }
+      }
+      await prefs.setBool(_keyUnmanagedUntouched, _unmanagedAppsUntouched);
+      await prefs.setBool(_keyVipBypass, _vipEmergencyBypass);
+      await prefs.setString(_keyDefaultScheduleMode, _defaultScheduleMode);
+      await prefs.setBool(_keyUse24HourFormat, _use24HourFormat);
+      await prefs.setInt(prefOvernightStartMinutesKey, _overnightStartMinutes);
+      await prefs.setInt(prefOvernightEndMinutesKey, _overnightEndMinutes);
+      await _syncToNative();
+      if (activityPackages.isNotEmpty || insightsPackages.isNotEmpty) {
         final snapshot = <String, dynamic>{};
         if (activity != null) snapshot['activity'] = activity;
         if (insights != null) snapshot['insights'] = insights;
@@ -1808,44 +2006,52 @@ class ScheduleRepository extends ChangeNotifier {
           insightsPackages: insightsPackages,
           insightsReplace: selection.insightsMode == BackupDataMode.replace,
         );
-      } catch (error) {
-        _managedApps = oldApps;
-        _schedules = oldRules;
-        _ruleTemplates = oldTemplates;
-        _overrides = oldOverrides;
-        _unmanagedAppsUntouched = oldUnmanagedAppsUntouched;
-        _vipEmergencyBypass = oldVipEmergencyBypass;
-        _defaultScheduleMode = oldDefaultScheduleMode;
-        _use24HourFormat = oldUse24HourFormat;
-        _overnightStartMinutes = oldOvernightStartMinutes;
-        _overnightEndMinutes = oldOvernightEndMinutes;
-        try {
-          await _persist();
-          await prefs.setBool(
-            _keyUnmanagedUntouched,
-            oldUnmanagedAppsUntouched,
-          );
-          await prefs.setBool(_keyVipBypass, oldVipEmergencyBypass);
-          await prefs.setString(
-            _keyDefaultScheduleMode,
-            oldDefaultScheduleMode,
-          );
-          await prefs.setBool(_keyUse24HourFormat, oldUse24HourFormat);
-          await prefs.setInt(
-            prefOvernightStartMinutesKey,
-            oldOvernightStartMinutes,
-          );
-          await prefs.setInt(
-            prefOvernightEndMinutesKey,
-            oldOvernightEndMinutes,
-          );
-        } catch (rollbackError) {
-          throw StateError(
-            'Restore failed ($error), and configuration rollback failed ($rollbackError).',
-          );
-        }
-        rethrow;
       }
+    } catch (error) {
+      _managedApps = oldApps;
+      _managedCategories = oldCategories;
+      _appCategories = oldAssignments;
+      _schedules = oldRules;
+      _ruleTemplates = oldTemplates;
+      _overrides = oldOverrides;
+      _unmanagedAppsUntouched = oldUnmanagedAppsUntouched;
+      _vipEmergencyBypass = oldVipEmergencyBypass;
+      _defaultScheduleMode = oldDefaultScheduleMode;
+      _use24HourFormat = oldUse24HourFormat;
+      _overnightStartMinutes = oldOvernightStartMinutes;
+      _overnightEndMinutes = oldOvernightEndMinutes;
+      try {
+        if (selection.importAppCategories) {
+          if (!await prefs.setString(
+                _keyManagedAppCategories,
+                jsonEncode(
+                  oldCategories.map((category) => category.toJson()).toList(),
+                ),
+              ) ||
+              !await prefs.setString(
+                _keyAppCategories,
+                jsonEncode(oldAssignments),
+              )) {
+            throw StateError('Could not roll back App categories.');
+          }
+        }
+        await _persist();
+        await prefs.setBool(_keyUnmanagedUntouched, oldUnmanagedAppsUntouched);
+        await prefs.setBool(_keyVipBypass, oldVipEmergencyBypass);
+        await prefs.setString(_keyDefaultScheduleMode, oldDefaultScheduleMode);
+        await prefs.setBool(_keyUse24HourFormat, oldUse24HourFormat);
+        await prefs.setInt(
+          prefOvernightStartMinutesKey,
+          oldOvernightStartMinutes,
+        );
+        await prefs.setInt(prefOvernightEndMinutesKey, oldOvernightEndMinutes);
+        await _syncToNative();
+      } catch (rollbackError) {
+        throw StateError(
+          'Restore failed ($error), and configuration rollback failed ($rollbackError).',
+        );
+      }
+      rethrow;
     }
     return SelectiveBackupResult(
       rulePlan: plan,
@@ -1864,7 +2070,9 @@ class ScheduleRepository extends ChangeNotifier {
     final fileName = 'notiflow_backup_$timestamp.notiflow';
     return await _platformService.exportBackupFile(
       fileName: fileName,
-      content: jsonContent,
+      content: BackupCodec.encode(
+        jsonDecode(jsonContent) as Map<String, dynamic>,
+      ),
     );
   }
 
