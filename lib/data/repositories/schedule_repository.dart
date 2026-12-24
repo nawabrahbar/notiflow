@@ -47,6 +47,7 @@ class ScheduleRepository extends ChangeNotifier {
   static const String _keyDefaultScheduleMode = 'pref_default_schedule_mode';
   static const String _keyUse24HourFormat = 'pref_use_24_hour_format';
   static const String _keyAppCategories = 'pref_app_categories';
+  static const String _keyManagedAppCategories = 'pref_managed_app_categories';
 
   final NotificationPlatformInterface _platformService;
   final ScheduleEvaluator _evaluator;
@@ -57,6 +58,9 @@ class ScheduleRepository extends ChangeNotifier {
   List<RuleTemplate> _ruleTemplates = [];
   Map<String, TemporaryOverride> _overrides = {}; // appId -> override
   Map<String, String> _appCategories = {};
+  List<AppCategoryItem> _managedCategories = List.of(
+    defaultAssignableAppCategories,
+  );
 
   bool _unmanagedAppsUntouched = true;
   bool _vipEmergencyBypass = true;
@@ -208,14 +212,57 @@ class ScheduleRepository extends ChangeNotifier {
   List<RuleTemplate> get ruleTemplates => List.unmodifiable(_ruleTemplates);
   List<RuleTemplate> get savedTemplates => ruleTemplates;
 
-  String categoryForApp(DiscoveredAppInfo app) =>
-      _appCategories[app.packageName] ?? appCategoryFor(app);
+  List<AppCategoryItem> get allAppCategories =>
+      List.unmodifiable([allAppsCategoryItem, ..._managedCategories]);
 
-  String? assignedCategoryForPackage(String packageName) =>
-      _appCategories[packageName];
+  List<AppCategoryItem> get editableAppCategories =>
+      List.unmodifiable(_managedCategories);
+
+  bool isAssignableCategory(String id) =>
+      isAssignableAppCategory(id, categories: _managedCategories);
+
+  String appCategoryName(String id) =>
+      appCategoryLabel(id, categories: _managedCategories);
+
+  String appCategoryIconId(String id) {
+    if (id == allAppsCategoryItem.id) return allAppsCategoryItem.iconId;
+    for (final category in _managedCategories) {
+      if (category.id == id) return category.iconId;
+    }
+    return 'apps';
+  }
+
+  bool get hasModifiedDefaultCategories {
+    if (_managedCategories.length != defaultAssignableAppCategories.length) {
+      return true;
+    }
+    for (var i = 0; i < _managedCategories.length; i++) {
+      final a = _managedCategories[i];
+      final b = defaultAssignableAppCategories[i];
+      if (a.id != b.id || a.label != b.label || a.iconId != b.iconId) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  String categoryForApp(DiscoveredAppInfo app) {
+    final override = _appCategories[app.packageName];
+    if (override != null && isAssignableCategory(override)) {
+      return override;
+    }
+    final inferred = appCategoryFor(app);
+    return isAssignableCategory(inferred) ? inferred : 'uncategorized';
+  }
+
+  String? assignedCategoryForPackage(String packageName) {
+    final assigned = _appCategories[packageName];
+    if (assigned == null || !isAssignableCategory(assigned)) return null;
+    return assigned;
+  }
 
   Future<void> moveAppsToCategory(Set<String> packages, String category) async {
-    if (!isAssignableAppCategory(category) || packages.any((p) => p.isEmpty)) {
+    if (!isAssignableCategory(category) || packages.any((p) => p.isEmpty)) {
       throw ArgumentError('Invalid app category or app identifier');
     }
     if (packages.isEmpty) return;
@@ -225,6 +272,131 @@ class ScheduleRepository extends ChangeNotifier {
       throw StateError('Could not save app categories');
     }
     _appCategories = updated;
+    notifyListeners();
+  }
+
+  void _validateCategoryName(String trimmed, {String? excludingId}) {
+    if (trimmed.isEmpty) {
+      throw ArgumentError('Category name cannot be empty');
+    }
+    if (trimmed.length > 30) {
+      throw ArgumentError('Category name must be 30 characters or fewer');
+    }
+    final lower = trimmed.toLowerCase();
+    if (lower == allAppsCategoryItem.label.toLowerCase()) {
+      throw ArgumentError('A category with that name already exists');
+    }
+    for (final existing in _managedCategories) {
+      if (existing.id != excludingId && existing.label.toLowerCase() == lower) {
+        throw ArgumentError('A category with that name already exists');
+      }
+    }
+  }
+
+  Future<AppCategoryItem> createAppCategory({
+    required String name,
+    required String iconId,
+  }) async {
+    final trimmed = name.trim();
+    _validateCategoryName(trimmed);
+    final normalizedIcon = iconId.trim().isEmpty ? 'apps' : iconId.trim();
+    final id = 'custom_${DateTime.now().microsecondsSinceEpoch}';
+    final created = AppCategoryItem(
+      id: id,
+      label: trimmed,
+      iconId: normalizedIcon,
+      isBuiltIn: false,
+    );
+    final updated = [..._managedCategories, created];
+    final prefs = await SharedPreferences.getInstance();
+    if (!await prefs.setString(
+      _keyManagedAppCategories,
+      jsonEncode(updated.map((c) => c.toJson()).toList()),
+    )) {
+      throw StateError('Could not save app categories');
+    }
+    _managedCategories = updated;
+    notifyListeners();
+    return created;
+  }
+
+  Future<void> updateAppCategory({
+    required String id,
+    required String name,
+    required String iconId,
+  }) async {
+    if (id == allAppsCategoryItem.id) {
+      throw ArgumentError('All apps cannot be modified');
+    }
+    final index = _managedCategories.indexWhere((c) => c.id == id);
+    if (index < 0) {
+      throw ArgumentError('Unknown app category');
+    }
+    final trimmed = name.trim();
+    _validateCategoryName(trimmed, excludingId: id);
+    final normalizedIcon = iconId.trim().isEmpty ? 'apps' : iconId.trim();
+    final updated = List<AppCategoryItem>.of(_managedCategories);
+    updated[index] = updated[index].copyWith(
+      label: trimmed,
+      iconId: normalizedIcon,
+    );
+    final prefs = await SharedPreferences.getInstance();
+    if (!await prefs.setString(
+      _keyManagedAppCategories,
+      jsonEncode(updated.map((c) => c.toJson()).toList()),
+    )) {
+      throw StateError('Could not save app categories');
+    }
+    _managedCategories = updated;
+    notifyListeners();
+  }
+
+  Future<void> deleteAppCategory(String id) async {
+    if (id == allAppsCategoryItem.id) {
+      throw ArgumentError('All apps cannot be deleted');
+    }
+    final exists = _managedCategories.any((c) => c.id == id);
+    if (!exists) return;
+    final updatedCategories = _managedCategories
+        .where((c) => c.id != id)
+        .toList();
+    final updatedAssignments = Map<String, String>.of(_appCategories)
+      ..removeWhere((_, catId) => catId == id);
+    final prefs = await SharedPreferences.getInstance();
+    if (!await prefs.setString(
+      _keyManagedAppCategories,
+      jsonEncode(updatedCategories.map((c) => c.toJson()).toList()),
+    )) {
+      throw StateError('Could not save app categories');
+    }
+    if (!await prefs.setString(
+      _keyAppCategories,
+      jsonEncode(updatedAssignments),
+    )) {
+      throw StateError('Could not update app category assignments');
+    }
+    _managedCategories = updatedCategories;
+    _appCategories = updatedAssignments;
+    notifyListeners();
+  }
+
+  Future<void> restoreDefaultAppCategories() async {
+    final defaults = List<AppCategoryItem>.of(defaultAssignableAppCategories);
+    final validIds = {for (final c in defaults) c.id};
+    final updatedAssignments = Map<String, String>.of(_appCategories)
+      ..removeWhere((_, catId) => !validIds.contains(catId));
+    final prefs = await SharedPreferences.getInstance();
+    if (!await prefs.remove(_keyManagedAppCategories)) {
+      throw StateError('Could not restore default app categories');
+    }
+    if (!await prefs.setString(
+      _keyAppCategories,
+      jsonEncode(updatedAssignments),
+    )) {
+      throw StateError('Could not update app category assignments');
+    }
+    _managedCategories = defaults;
+    _appCategories = updatedAssignments;
     notifyListeners();
   }
 
@@ -462,6 +634,7 @@ class ScheduleRepository extends ChangeNotifier {
     _overnightStartMinutes = defaultOvernightStartMinutes;
     _overnightEndMinutes = defaultOvernightEndMinutes;
     _appCategories.clear();
+    _managedCategories = List.of(defaultAssignableAppCategories);
     notifyListeners();
 
     final prefs = await SharedPreferences.getInstance();

@@ -25,9 +25,9 @@ The Settings tab previously rendered all sections (Focus Shield, Saved Rules, Ru
   - `< 900 dp` uses the single-column Root Hub and pushes `_SettingsCategoryPage` via `MaterialPageRoute` when a category row is tapped.
   - `>= 900 dp` uses a two-pane Master-Detail Split View (`340 dp` left master pane, `1 dp` vertical divider, `Expanded` right detail pane).
   - Within `< 900 dp`, `isTablet` (`constraints.maxWidth >= 600`) still selects tablet card styling, spacing (`32 dp` vs `20 dp` horizontal padding), circular icon containers, and the tablet `About & Updates` cards (`Diagnostics & System Metrics` and the detailed version card).
-- **Six top-level categories (`enum SettingsCategory`):**
-  `savedRules`, `notifications`, `appearance`, `backupAndData`, `privacy`, `about`.
-- **`initialCategory` parameter:** `SettingsScreen` accepts `SettingsCategory initialCategory = SettingsCategory.savedRules`, initializing `_selectedCategory` in `_SettingsScreenState` for wide-tablet initial selection.
+- **Seven top-level categories (`enum SettingsCategory`):**
+  `savedRules`, `appCategories`, `notifications`, `appearance`, `backupAndData`, `privacy`, `about`.
+- **`initialCategory` parameter:** `SettingsScreen` accepts `SettingsCategory initialCategory = SettingsCategory.savedRules` (and `openInitialCategory`), initializing `_selectedCategory` in `_SettingsScreenState` for wide-tablet initial selection or opening the category sub-page directly on phone.
 - **Focus Shield pinned on the root/master surface:** Notification Access status (`Focus Shield Active` / `Focus Shield Paused`) and `Manage Notification Access` remain visible immediately upon opening Settings rather than buried inside a category.
 - **Social links at the root/master bottom:** A centered, single-line row of Instagram and Threads brand icons appears after the category selector on phones, portrait tablets, and the wide-tablet master pane, with **Follow for updates!** centered below. Each icon sits in a 36 dp tile with a 48 dp touch target. The icons have accessible names/tooltips and open their corresponding allowlisted profiles through the Android bridge; a launch failure is reported with a warning toast. No profile URLs are shown, and the icons do not appear on category sub-pages.
 - **Privacy audit:** The audit sheet explains that new recorded content is checked locally, detection cannot catch everything, and existing Activity and imported backups are not changed.

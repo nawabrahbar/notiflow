@@ -15,12 +15,14 @@ import '../theme/app_theme.dart';
 import '../widgets/stitch_header.dart';
 import '../widgets/app_toast.dart';
 import '../widgets/app_category_chips.dart';
+import '../widgets/app_category_editor_dialog.dart';
 import '../widgets/move_apps_sheet.dart';
 import '../widgets/frosted_search_bar.dart';
 import '../widgets/app_icon_fallback.dart';
 import '../widgets/frosted_search_list_fade.dart';
 import 'app_details_screen.dart';
 import 'schedule_editor_screen.dart';
+import 'settings_screen.dart';
 
 /// Add Apps screen adhering strictly to Botanical Sanctuary / Nocturne design:
 /// - Responsive: Single column on phone (< 600dp), 2-Column Responsive Card Grid on tablet (>= 600dp)
@@ -485,11 +487,47 @@ class _AddAppsScreenState extends State<AddAppsScreen>
                       // Filter Chips Controls
                       Column(
                         children: [
-                          // Category Filter Chips Row
-                          AppCategoryChips(
-                            selected: _selectedCategory,
-                            onSelected: (category) =>
-                                setState(() => _selectedCategory = category),
+                          Builder(
+                            builder: (context) {
+                              final allCats =
+                                  widget.repository.allAppCategories;
+                              final activeSelected =
+                                  allCats.any((c) => c.id == _selectedCategory)
+                                  ? _selectedCategory
+                                  : 'all';
+                              final counts = <String, int>{'all': apps.length};
+                              for (final app in apps) {
+                                final cat = widget.repository.categoryForApp(
+                                  app,
+                                );
+                                counts[cat] = (counts[cat] ?? 0) + 1;
+                              }
+                              return AppCategoryChips(
+                                selected: activeSelected,
+                                categories: allCats,
+                                counts: counts,
+                                onSelected: (category) => setState(
+                                  () => _selectedCategory = category,
+                                ),
+                                onCreateCategory: () =>
+                                    showAppCategoryEditorDialog(
+                                      context,
+                                      repository: widget.repository,
+                                    ),
+                                onManageCategories: () =>
+                                    Navigator.of(context).push(
+                                      MaterialPageRoute<void>(
+                                        builder: (_) => SettingsScreen(
+                                          repository: widget.repository,
+                                          showBackButton: true,
+                                          initialCategory:
+                                              SettingsCategory.appCategories,
+                                          openInitialCategory: true,
+                                        ),
+                                      ),
+                                    ),
+                              );
+                            },
                           ),
                         ],
                       ),
@@ -777,7 +815,9 @@ class _AddAppsScreenState extends State<AddAppsScreen>
         ? (historyApp.isDormantVault ? 'Waiting for install' : 'History on')
         : widget.historyManagement && isManaged
         ? 'Using rules'
-        : appCategoryLabel(widget.repository.categoryForApp(app)).toUpperCase();
+        : widget.repository
+              .appCategoryName(widget.repository.categoryForApp(app))
+              .toUpperCase();
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(

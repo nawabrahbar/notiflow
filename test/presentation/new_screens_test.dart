@@ -8200,7 +8200,9 @@ void main() {
       await flushFontsAndSettle(tester);
       expect(find.byKey(const ValueKey('move-apps-open')), findsNothing);
       expect(find.text('Discovered Applications (3)'), findsOneWidget);
-      final travel = find.byKey(const ValueKey('app-category-travel'));
+      await tester.tap(find.byKey(const ValueKey('app-category-more')));
+      await tester.pumpAndSettle();
+      final travel = find.byKey(const ValueKey('sheet-app-category-travel'));
       await tester.ensureVisible(travel);
       await tester.tap(travel);
       await tester.pumpAndSettle();
@@ -8278,7 +8280,9 @@ void main() {
       home: AddAppsScreen(repository: repository),
     ));
     await flushFontsAndSettle(tester);
-    final travel = find.byKey(const ValueKey('app-category-travel'));
+    await tester.tap(find.byKey(const ValueKey('app-category-more')));
+    await tester.pumpAndSettle();
+    final travel = find.byKey(const ValueKey('sheet-app-category-travel'));
     await tester.ensureVisible(travel);
     await tester.tap(travel);
     await tester.pumpAndSettle();
@@ -8300,7 +8304,9 @@ void main() {
       home: BulkApplyScreen(repository: repository),
     ));
     await flushFontsAndSettle(tester);
-    final bulkTravel = find.byKey(const ValueKey('app-category-travel'));
+    await tester.tap(find.byKey(const ValueKey('app-category-more')));
+    await tester.pumpAndSettle();
+    final bulkTravel = find.byKey(const ValueKey('sheet-app-category-travel'));
     await tester.ensureVisible(bulkTravel);
     await tester.tap(bulkTravel);
     await tester.pumpAndSettle();

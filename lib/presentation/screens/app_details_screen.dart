@@ -125,9 +125,9 @@ class AppDetailsScreen extends StatelessWidget {
           currentApp.packageName,
         );
         final category = categoryOverride != null
-            ? appCategoryLabel(categoryOverride)
+            ? repository.appCategoryName(categoryOverride)
             : discovered != null
-            ? appCategoryLabel(repository.categoryForApp(discovered))
+            ? repository.appCategoryName(repository.categoryForApp(discovered))
             : currentApp.category ?? 'Applications';
 
         final rules = repository.getRulesForApp(currentApp.id);

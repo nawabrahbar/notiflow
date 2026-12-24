@@ -67,9 +67,11 @@ must finish before reset; on a partial failure, refresh the setting from
 storage and report the failure. It also clears the in-memory Activity app, date and unread filters
 for the current app session; filters are not persisted across restarts.
 
-Manual app-category overrides (`pref_app_categories`) are cleared in memory
-and from preferences by Reset All. Apps then use automatic classification
-again, including after restart. Portable backups do not include these overrides.
+Manual app-category overrides (`pref_app_categories`) and custom or modified
+category definitions (`pref_managed_app_categories`) are cleared in memory and
+from preferences by Reset All. Built-in categories are restored to their
+defaults and apps return to automatic classification, including after restart.
+Portable backups do not include these overrides or custom categories.
 
 App rating prompt preferences (`pref_rate_*`: `pref_rate_first_active_ms`,
 `pref_rate_last_prompt_ms`, `pref_rate_prompt_count`, and
