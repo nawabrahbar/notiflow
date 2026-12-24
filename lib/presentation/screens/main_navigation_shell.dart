@@ -63,6 +63,8 @@ class MainNavigationShell extends StatefulWidget {
 class MainNavigationShellState extends State<MainNavigationShell>
     with WidgetsBindingObserver {
   late int _currentIndex;
+  Widget? _outgoingFloatingActions;
+  int _floatingActionsExitGeneration = 0;
   static bool _showingWhatsNew = false;
   static bool _showingRateDialog = false;
   static bool _showingDualAppSheet = false;
@@ -488,6 +490,24 @@ class MainNavigationShellState extends State<MainNavigationShell>
 
   void switchTab(int index) {
     if (index >= 0 && index <= MainNavigationShell.settingsTab) {
+      if (_currentIndex != index) {
+        final generation = ++_floatingActionsExitGeneration;
+        void onExited() {
+          if (mounted && generation == _floatingActionsExitGeneration) {
+            setState(() => _outgoingFloatingActions = null);
+          }
+        }
+        _outgoingFloatingActions = null;
+        if (!PresentationMotion.reduce(context)) {
+          if (_currentIndex == MainNavigationShell.rulesTab) {
+            _outgoingFloatingActions =
+                _appsKey.currentState?.buildFloatingActionsExit(onExited);
+          } else if (_currentIndex == MainNavigationShell.activityTab) {
+            _outgoingFloatingActions =
+                _activityKey.currentState?.buildFloatingActionExit(onExited);
+          }
+        }
+      }
       if (_currentIndex == MainNavigationShell.rulesTab &&
           index != MainNavigationShell.rulesTab) {
         _appsKey.currentState?.resetAppsTab();
@@ -617,6 +637,7 @@ class MainNavigationShellState extends State<MainNavigationShell>
             key: _activityKey,
             repository: widget.repository,
             isEmbedded: true,
+            isActive: _currentIndex == MainNavigationShell.activityTab,
             filterActiveNotifier: _activityFilterActive,
           ),
           SettingsScreen(
@@ -631,6 +652,12 @@ class MainNavigationShellState extends State<MainNavigationShell>
         if (isTablet) {
           return Scaffold(
             backgroundColor: bg,
+            floatingActionButtonAnimator:
+                FloatingActionButtonAnimator.noAnimation,
+            floatingActionButton: HeroMode(
+              enabled: false,
+              child: _outgoingFloatingActions ?? const SizedBox.shrink(),
+            ),
             body: Row(
               children: [
                 // Persistent Left Navigation Rail (Tablet Mode)
@@ -750,6 +777,12 @@ class MainNavigationShellState extends State<MainNavigationShell>
           child: Scaffold(
             extendBody: true,
             backgroundColor: bg,
+            floatingActionButtonAnimator:
+                FloatingActionButtonAnimator.noAnimation,
+            floatingActionButton: HeroMode(
+              enabled: false,
+              child: _outgoingFloatingActions ?? const SizedBox.shrink(),
+            ),
             appBar: StitchHeader(
               title: _getTitle(),
               showEmblem: false,
