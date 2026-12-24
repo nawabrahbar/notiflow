@@ -20,8 +20,7 @@ import '../theme/presentation_motion.dart';
 import '../widgets/stitch_header.dart';
 import '../widgets/stitch_switch.dart';
 import '../widgets/app_toast.dart';
-import '../widgets/app_category_chips.dart';
-import '../widgets/app_category_editor_dialog.dart';
+import '../widgets/app_category_editor_sheet.dart';
 import '../widgets/app_dialog.dart';
 import '../widgets/app_update_notice.dart';
 import '../widgets/bottom_sheet_constraints.dart';
@@ -1184,30 +1183,32 @@ class _SettingsScreenState extends State<SettingsScreen>
               isTablet: isTablet,
             );
             final directCategory = !twoColumns && widget.openInitialCategory;
-            final headerTitle = directCategory
-                ? _categoryMeta(widget.initialCategory, p).title
-                : 'Settings';
             final selectedMeta = _categoryMeta(_selectedCategory, p);
+            if (directCategory) {
+              return _SettingsCategoryPage(
+                title: _categoryMeta(widget.initialCategory, p).title,
+                listenable: Listenable.merge([
+                  widget.repository,
+                  _updates,
+                  _stateNotifier,
+                ]),
+                bodyBuilder: (pageContext, palette) =>
+                    _buildCategoryDetailWidgets(
+                      pageContext,
+                      palette,
+                      widget.initialCategory,
+                      popSubPage: true,
+                    ),
+              );
+            }
 
             return Scaffold(
               backgroundColor: bg,
               appBar: widget.showBackButton
-                  ? StitchHeader(title: headerTitle)
+                  ? const StitchHeader(title: 'Settings')
                   : null,
               body: HeaderScrollTransition(
-                child: directCategory
-                    ? ListView(
-                        padding: isTablet
-                            ? const EdgeInsets.fromLTRB(32, 16, 32, 40)
-                            : const EdgeInsets.fromLTRB(20, 12, 20, 32),
-                        children: _buildCategoryDetailWidgets(
-                          context,
-                          p,
-                          widget.initialCategory,
-                          popSubPage: true,
-                        ),
-                      )
-                    : !twoColumns
+                child: !twoColumns
                     ? ListView(
                         padding: isTablet
                             ? const EdgeInsets.fromLTRB(32, 16, 32, 40)
@@ -2514,7 +2515,7 @@ class _SettingsScreenState extends State<SettingsScreen>
       color: Colors.transparent,
       child: InkWell(
         key: const ValueKey('settings-add-app-category'),
-        onTap: () => showAppCategoryEditorDialog(
+        onTap: () => showAppCategoryEditorSheet(
           ctx,
           repository: widget.repository,
         ),
@@ -2595,7 +2596,7 @@ class _SettingsScreenState extends State<SettingsScreen>
             tooltip: 'Edit',
             style: iconButtonStyle,
             icon: Icon(Icons.edit_outlined, size: 20, color: p.textMuted),
-            onPressed: () => showAppCategoryEditorDialog(
+            onPressed: () => showAppCategoryEditorSheet(
               ctx,
               repository: widget.repository,
               existing: category,

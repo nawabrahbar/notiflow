@@ -2,7 +2,7 @@
 
 ## 1. Status and purpose
 
-- **Status:** Implemented on branch `feat/custom-app-categories` (PR #32); CI has one open widget-test fix pending in `app_categories_test.dart`, and real-device / `flutter analyze` verification is still pending.
+- **Status:** Implemented on branch `feat/custom-app-categories` (PR #32), rebased onto `main` with the floating-navigation and action animations. The More-sheet test scrolls its chip into view before tapping; focused verification is described below.
 - **Problem:** Notiflow previously shipped with a fixed, hardcoded list of 10 app categories (`All apps` plus 9 built-in categories) rendered as a long horizontally scrolling chip strip. Users could not create custom categories, rename or delete existing categories, or view categories without horizontal thumb-scrubbing.
 - **Goal:** Let users create custom app categories with curated icons, edit or delete both custom and built-in categories (except `All apps`), and replace the long horizontal chip strip with a compact top row plus a 2-column `All Categories` bottom sheet.
 - **Non-goals:**
@@ -21,7 +21,7 @@
 - **Top Chips + `More (N)` 2-column bottom sheet:**
   - When there are more than 4 total categories, `AppCategoryChips` shows up to 3 quick chips (`All apps` + top categories) plus `More (N)` to open the `All Categories` bottom sheet.
   - If the currently selected category lives in the `More` list, it is surfaced into the top row so the active filter remains visible.
-  - `All Categories` bottom sheet provides a 2-column grid with app counts, **`+ New`** (creates and selects a new category immediately), and **`Manage`** (navigates directly to **Settings → App Categories**).
+  - `All Categories` bottom sheet provides a 2-column grid with app counts and **`Manage`**, which closes the sheet and opens **Settings → App Categories**. It has no creation action; all creation and editing happens in Settings.
 - **Curated icon registry (`iconId`):** Icons are stored as stable string identifiers mapped to constant Material `IconData` values in `appCategoryIcons` (20 icons) so Flutter icon tree-shaking works safely in release builds.
 
 ---
@@ -31,7 +31,7 @@
 1. **Add Apps (`AddAppsScreen`) and Apply Rules (`BulkApplyScreen`):**
    - `AppCategoryChips` sits above the app list in both screens.
    - Tapping `More (N)` opens `showAllCategoriesSheet` (`bottomSheetConstraints`, 28 dp top corners, drag handle, 2-column grid).
-   - Tapping **`Manage`** pops the sheet and pushes `SettingsScreen(showBackButton: true, initialCategory: SettingsCategory.appCategories, openInitialCategory: true)`. On `< 900 dp` screens, `openInitialCategory: true` renders App Categories directly so Back returns straight to Add Apps / Apply Rules.
+   - Tapping **`Manage`** pops the sheet and opens Settings App Categories through `SettingsScreen(initialCategory: SettingsCategory.appCategories, openInitialCategory: true)`. Below 900 dp it uses the exact `_SettingsCategoryPage` used by the Settings hub, including its Newsreader title and Back control. Back returns to Add Apps / Apply Rules; at 900 dp and above it uses Settings' existing split view with App Categories selected. Both entry points share the same management controls and repository data.
 2. **Move In (`MoveAppsSheet`):**
    - Opened from Add Apps when a specific assignable category is selected; displays the resolved category name and icon.
 3. **App Details (`AppDetailsScreen`):**
@@ -43,10 +43,16 @@
 
 ## 4. Controls and flow
 
-- **Create / Edit Category Dialog (`showAppCategoryEditorDialog`):**
+- **Create / Edit Category Bottom Sheet (`showAppCategoryEditorSheet`):**
+  - Opened by Settings' Add category or Edit controls, with the shared icon-led sheet heading, drag handle, scrollable content and safe-area padding. Total height is capped at 85% of the screen and width at 640 dp; keyboard space is reserved and actions wrap for enlarged text.
   - **Name field:** Required, trimmed, max 30 characters, case-insensitive unique against `All apps` and all existing categories. Inline validation errors appear for empty, over-length, or duplicate names.
+  - Opening Add or Edit does not focus the name field or open the keyboard automatically. Tap the name field to start typing.
+  - Both sheets leave 20 dp below the heading before the name field.
   - **Icon picker:** 20 curated Material icons (`44 × 44 dp` touch targets with semantic labels).
   - **Actions:** `Cancel` and `Create` / `Save` (with loading indicator while persisting).
+    Create and Save use the same rounded shape as Cancel, with a brown background and white text in both themes.
+    The footer buttons are right-aligned, including when they wrap.
+  - Cancel, Back and barrier dismissal do not save. Invalid input or save failure keeps the sheet open with an inline error; persistence failures are logged. Saving disables the input, icon choices and action buttons.
 - **Delete Category (`_showDeleteCategoryDialog`):**
   - Confirmation dialog (`AppConfirmationDialog`, destructive styling) explaining that assigned apps return to automatic or `Uncategorized`.
 - **Restore Default Categories (`_confirmRestoreDefaultCategories`):**
@@ -84,7 +90,7 @@
 - [app_category.dart](file:///home/antigravity/nawabrahbar/notiflow/lib/domain/engine/app_category.dart)
 - [schedule_repository.dart](file:///home/antigravity/nawabrahbar/notiflow/lib/data/repositories/schedule_repository.dart)
 - [app_category_chips.dart](file:///home/antigravity/nawabrahbar/notiflow/lib/presentation/widgets/app_category_chips.dart)
-- [app_category_editor_dialog.dart](file:///home/antigravity/nawabrahbar/notiflow/lib/presentation/widgets/app_category_editor_dialog.dart)
+- [app_category_editor_sheet.dart](../lib/presentation/widgets/app_category_editor_sheet.dart)
 - [move_apps_sheet.dart](file:///home/antigravity/nawabrahbar/notiflow/lib/presentation/widgets/move_apps_sheet.dart)
 - [settings_screen.dart](file:///home/antigravity/nawabrahbar/notiflow/lib/presentation/screens/settings_screen.dart)
 - [add_apps_screen.dart](file:///home/antigravity/nawabrahbar/notiflow/lib/presentation/screens/add_apps_screen.dart)
@@ -96,9 +102,7 @@
 ## 8. Verification
 
 - **Automated tests:**
-  - `test/presentation/app_categories_test.dart`: Covers repository CRUD, validation, orphan cleanup on `initialize()`, `resetAllData()`, `More` sheet (`+ New`, `Manage`), and Settings App Categories (edit, delete, restore defaults). Currently has 1 open widget-test tap failure on `390×844` (`app-category-more` needs `ensureVisible` before tap).
+  - `test/presentation/app_categories_test.dart`: Covers repository CRUD, validation, orphan cleanup, Reset All, absence of creation in All Categories, Manage navigation/header parity, and Settings creation/edit/deletion/restoration. Sheet checks cover light/dark themes, phone/tablet widths, enlarged text, keyboard clearance, height limits, validation and non-mutating Cancel/Back/barrier dismissal.
   - `test/presentation/new_screens_test.dart` & `test/presentation/appearance_settings_test.dart`: Updated and passing in CI.
 - **Pending checks:**
-  - Fix the `app-category-more` tap visibility in `test/presentation/app_categories_test.dart`.
-  - Run `flutter analyze` locally.
   - Device verification: Light/Dark themes, `360 dp` phone & tablet split view, `2.0x` text scale, `More` sheet scrolling with many custom categories, and TalkBack navigation.

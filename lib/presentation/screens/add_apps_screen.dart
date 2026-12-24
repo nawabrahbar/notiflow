@@ -7,7 +7,6 @@ import 'package:google_fonts/google_fonts.dart';
 
 import '../../data/repositories/schedule_repository.dart';
 import '../../data/services/installed_apps_cache.dart';
-import '../../domain/engine/app_category.dart';
 import '../../domain/models/managed_app.dart';
 import '../../platform/android_notification_platform.dart';
 import '../../platform/notification_platform_interface.dart';
@@ -15,7 +14,6 @@ import '../theme/app_theme.dart';
 import '../widgets/stitch_header.dart';
 import '../widgets/app_toast.dart';
 import '../widgets/app_category_chips.dart';
-import '../widgets/app_category_editor_dialog.dart';
 import '../widgets/move_apps_sheet.dart';
 import '../widgets/frosted_search_bar.dart';
 import '../widgets/app_icon_fallback.dart';
@@ -509,11 +507,6 @@ class _AddAppsScreenState extends State<AddAppsScreen>
                                 onSelected: (category) => setState(
                                   () => _selectedCategory = category,
                                 ),
-                                onCreateCategory: () =>
-                                    showAppCategoryEditorDialog(
-                                      context,
-                                      repository: widget.repository,
-                                    ),
                                 onManageCategories: () =>
                                     Navigator.of(context).push(
                                       MaterialPageRoute<void>(

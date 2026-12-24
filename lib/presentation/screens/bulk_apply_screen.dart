@@ -16,7 +16,6 @@ import 'schedule_editor_screen.dart';
 import 'settings_screen.dart';
 import '../widgets/stitch_header.dart';
 import '../widgets/app_category_chips.dart';
-import '../widgets/app_category_editor_dialog.dart';
 import '../widgets/frosted_search_bar.dart';
 import '../widgets/frosted_search_list_fade.dart';
 
@@ -537,10 +536,6 @@ class _BulkApplyScreenState extends State<BulkApplyScreen> {
                 categories: allCats,
                 counts: counts,
                 onSelected: (key) => setState(() => _category = key),
-                onCreateCategory: () => showAppCategoryEditorDialog(
-                  context,
-                  repository: widget.repository,
-                ),
                 onManageCategories: () => Navigator.of(context).push(
                   MaterialPageRoute<void>(
                     builder: (_) => SettingsScreen(

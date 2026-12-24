@@ -515,7 +515,7 @@ TalkBack and manual device interaction were not exercised in this pass.
 - **Request:** Let users create their own app categories and choose an icon.
 - **Implemented behavior:**
   - **Settings → App Categories:** Added a dedicated management section (matching Saved Rules) where users can create custom categories with a curated icon, edit or delete both custom and built-in categories (except `All apps`), and restore default categories.
-  - **Top Chips + `More` Bottom Sheet (`AppCategoryChips`):** Replaced the long horizontally scrolling chip row in Add Apps and Apply Rules with up to 3 quick chips (`All apps` + top categories, surfacing any active `More` selection) plus a `More (N)` chip that opens a 2-column grid bottom sheet with `+ New` and `Manage` (navigating directly to Settings → App Categories).
+  - **Top Chips + `More` Bottom Sheet (`AppCategoryChips`):** Replaced the long horizontally scrolling chip row in Add Apps and Apply Rules with up to 3 quick chips (`All apps` + top categories, surfacing any active `More` selection) plus a `More (N)` chip that opens a 2-column grid bottom sheet with `Manage` (navigating directly to Settings → App Categories). Creation and editing use Settings' category bottom sheet; All Categories has no `+ New` action.
   - **Persistence & Safety:** Stored custom/edited categories in `pref_managed_app_categories`, cleaned up orphaned `pref_app_categories` assignments on delete and startup (`initialize()`), and reset both on **Reset All**. Pending real-device verification.
   - **Specification:** See [App Categories](app-categories.md).
 

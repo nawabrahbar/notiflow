@@ -4,7 +4,7 @@ import 'package:google_fonts/google_fonts.dart';
 import '../../domain/engine/app_category.dart';
 import '../theme/app_theme.dart';
 import '../theme/presentation_motion.dart';
-import 'app_category_editor_dialog.dart';
+import 'app_category_editor_sheet.dart';
 import 'bottom_sheet_constraints.dart';
 
 IconData appCategoryIcon(
@@ -29,7 +29,6 @@ class AppCategoryChips extends StatelessWidget {
     required this.onSelected,
     this.categories,
     this.counts,
-    this.onCreateCategory,
     this.onManageCategories,
   });
 
@@ -37,7 +36,6 @@ class AppCategoryChips extends StatelessWidget {
   final ValueChanged<String> onSelected;
   final List<AppCategoryItem>? categories;
   final Map<String, int>? counts;
-  final Future<AppCategoryItem?> Function()? onCreateCategory;
   final VoidCallback? onManageCategories;
 
   static const int _maxInlineWhenOverflowing = 3;
@@ -106,11 +104,9 @@ class AppCategoryChips extends StatelessWidget {
               onTap: () => showAllCategoriesSheet(
                 context,
                 categories: moreItems,
-                allCategories: items,
                 selected: selected,
                 counts: counts,
                 onSelected: onSelected,
-                onCreateCategory: onCreateCategory,
                 onManageCategories: onManageCategories,
               ),
             ),
@@ -203,11 +199,9 @@ class _CategoryPill extends StatelessWidget {
 Future<void> showAllCategoriesSheet(
   BuildContext context, {
   required List<AppCategoryItem> categories,
-  required List<AppCategoryItem> allCategories,
   required String selected,
   Map<String, int>? counts,
   required ValueChanged<String> onSelected,
-  Future<AppCategoryItem?> Function()? onCreateCategory,
   VoidCallback? onManageCategories,
 }) {
   return showModalBottomSheet<void>(
@@ -225,12 +219,6 @@ Future<void> showAllCategoriesSheet(
           ? AppTheme.darkOnSurfaceVariant
           : AppTheme.lightOnSurfaceVariant;
       final primary = isDark ? AppTheme.darkPrimary : AppTheme.lightPrimary;
-      final secBg = isDark
-          ? AppTheme.darkSecondaryContainer
-          : AppTheme.lightSecondaryContainer;
-      final secFg = isDark
-          ? AppTheme.darkOnSecondaryContainer
-          : AppTheme.lightOnSecondaryContainer;
       final border = isDark
           ? AppTheme.darkOutlineVariant
           : AppTheme.lightOutlineVariant;
@@ -282,43 +270,6 @@ Future<void> showAllCategoriesSheet(
                         ),
                       ),
                     ),
-                    if (onCreateCategory != null)
-                      Material(
-                        color: secBg,
-                        borderRadius: BorderRadius.circular(20),
-                        child: InkWell(
-                          key: const ValueKey('categories-sheet-new-btn'),
-                          borderRadius: BorderRadius.circular(20),
-                          onTap: () async {
-                            final created = await onCreateCategory();
-                            if (created != null && sheetContext.mounted) {
-                              Navigator.of(sheetContext).pop();
-                              onSelected(created.id);
-                            }
-                          },
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 12,
-                              vertical: 7,
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(Icons.add_rounded, size: 16, color: secFg),
-                                const SizedBox(width: 4),
-                                Text(
-                                  'New',
-                                  style: GoogleFonts.plusJakartaSans(
-                                    fontSize: 12.5,
-                                    fontWeight: FontWeight.w700,
-                                    color: secFg,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
                     if (onManageCategories != null) ...[
                       const SizedBox(width: 4),
                       TextButton(

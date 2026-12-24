@@ -81,5 +81,11 @@ After app changes, install the verified current build on the connected phone
 and launch it, without uninstalling. If an in-place update fails, stop and
 inform the user.
 
+Installing and launching the app does not authorize phone inspection. Only
+inspect the phone when the user explicitly asks. Do not automatically capture
+screenshots or recordings, dump UI hierarchies, inspect screen contents, or
+simulate taps, swipes, or typing for verification after a build or launch.
+Otherwise, use targeted automated tests and build checks for verification.
+
 Use app display names, never package identifiers, in user-facing app lists,
 summaries, and dialogs.
