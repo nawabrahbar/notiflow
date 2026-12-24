@@ -29,9 +29,18 @@ the running implementation.
 | Type | Theme display/headline styles use Newsreader; title, body and labels use Plus Jakarta Sans. `AppTheme.headerTitleStyle` uses bundled Tangerine Bold, 38 dp on phone and 44 dp on tablet. Runtime font fetching is disabled in `lib/main.dart`; fonts and icons are packaged via `pubspec.yaml`. |
 | Global header | `StitchHeader` in `widgets/stitch_header.dart` is a borderless 60 dp header plus top inset, with a title and optional emblem/actions. Some screens use a custom header instead; preserve their Back behavior. |
 | Scroll transition | `HeaderScrollTransition` in the same file overlays a non-interactive 24 dp top fade/blur when the content scrolls. Its 150 ms fade respects reduced motion. |
-| Navigation | `MainNavigationShell` uses Dashboard, Apps, Activity and Settings. Below 600 dp it uses a floating pill bottom bar (32 dp corners, 16 dp side / 12 dp bottom margin plus safe area, with an animated active-tab pill highlight respecting reduced motion); at 600 dp and above it uses an 88 dp left rail. Apps resets its inner tab to Rules when leaving it. |
+| Navigation | `MainNavigationShell` uses Dashboard, Apps, Activity and Settings. Below 600 dp it uses a floating pill bottom bar (32 dp corners, 16 dp side / 12 dp bottom margin plus safe area, with an animated active-tab pill highlight respecting reduced motion); the shell body extends behind it, and phone Dashboard/Activity layouts do not reapply a bottom safe area over that overlay. The surrounding area shows page content, and scrollable tab content keeps enough bottom clearance to scroll above the pill. At 600 dp and above it uses an 88 dp left rail. Apps resets its inner tab to Rules when leaving it. |
 | Orientation | `lib/main.dart` requests portrait for devices with a shortest side below 600 dp; larger devices may rotate. Individual layouts use their own width constraints, so do not equate device orientation with the available page width. |
 | System-owned UI | Android access settings, file/time pickers, notification shade, launcher and Google Play UI are platform-owned. Notiflow controls entry points and app-owned explanations, not their layout. |
+
+Phone tab lists use a compact end gap above the floating navigation.
+`NavigationAwareFabLocation` shifts screen-owned floating actions above the
+shell's inherited bottom-navigation inset while retaining standard end-float
+placement on tablets and standalone Activity pages.
+The phone bar's single highlight slides between destinations over 500 ms with
+`easeInOutCubic`; icon and label colors animate alongside it. Reduced motion or
+Animations Off applies the final state immediately. Tablet rail motion is
+unchanged.
 
 ### Theme tokens
 

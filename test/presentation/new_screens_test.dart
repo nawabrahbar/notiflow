@@ -6448,6 +6448,282 @@ void main() {
     );
   }
 
+  testWidgets(
+    'Phone floating navigation is transparent around the pill and clears Dashboard cards',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      mockEmptyActivityBridge();
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme,
+          home: MainNavigationShell(repository: repository),
+        ),
+      );
+      await flushFontsAndSettle(tester);
+
+      final floatingBar = find.byKey(
+        const ValueKey('phone-floating-nav-bar'),
+      );
+      final navigationScaffold = find
+          .ancestor(of: floatingBar, matching: find.byType(Scaffold))
+          .first;
+      expect(tester.widget<Scaffold>(navigationScaffold).extendBody, isTrue);
+
+      await tester.tap(
+        find.descendant(of: floatingBar, matching: find.text('Activity')),
+      );
+      await flushFontsAndSettle(tester);
+      expect(
+        tester.widgetList<SafeArea>(find.byType(SafeArea)).any(
+          (safeArea) => !safeArea.bottom,
+        ),
+        isTrue,
+      );
+      await tester.tap(
+        find.descendant(of: floatingBar, matching: find.text('Dashboard')),
+      );
+      await flushFontsAndSettle(tester);
+
+      final scrollable = find.byType(Scrollable).first;
+      final barRect = tester.getRect(floatingBar);
+      expect(
+        tester.getRect(scrollable).bottom,
+        greaterThan(barRect.top),
+      );
+      await tester.drag(scrollable, const Offset(0, -4000));
+      await tester.pumpAndSettle();
+
+      final insights = find.byKey(const ValueKey('dashboard-insights'));
+      expect(insights, findsOneWidget);
+      expect(tester.getRect(insights).bottom, lessThanOrEqualTo(barRect.top));
+      expect(
+        barRect.top - tester.getRect(insights).bottom,
+        lessThanOrEqualTo(20),
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  for (final mode in [ThemeMode.light, ThemeMode.dark]) {
+    testWidgets('Phone floating actions clear navigation in $mode', (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      tester.view.padding = const FakeViewPadding(bottom: 24);
+      tester.view.viewPadding = const FakeViewPadding(bottom: 24);
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPadding);
+      addTearDown(tester.view.resetViewPadding);
+      mockEmptyActivityBridge();
+      final now = DateTime.now();
+      const channel = MethodChannel('com.notificationhandler/bridge');
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, (call) async {
+            if (call.method == 'getDigest') return '[]';
+            if (call.method == 'getActivityLog') {
+              return jsonEncode([
+                for (var i = 0; i < 20; i++)
+                  {
+                    'packageName': 'example.history$i',
+                    'appName': 'History app $i',
+                    'timestampMs':
+                        now.subtract(Duration(minutes: i)).millisecondsSinceEpoch,
+                    'isHistoryOnly': true,
+                    'isBlocked': false,
+                    'title': 'History message $i',
+                    'message': 'Recorded message',
+                  },
+              ]);
+            }
+            return null;
+          });
+      for (var i = 0; i < 12; i++) {
+        await repository.addApp(ManagedApp(
+          id: 'overlay-app-$i',
+          packageName: 'example.overlay$i',
+          displayName: 'Overlay app $i',
+          createdAt: now,
+          updatedAt: now,
+        ));
+      }
+      await tester.pumpWidget(MaterialApp(
+        theme: AppTheme.lightTheme,
+        darkTheme: AppTheme.darkTheme,
+        themeMode: mode,
+        home: MainNavigationShell(
+          repository: repository,
+          initialIndex: MainNavigationShell.rulesTab,
+        ),
+      ));
+      await flushFontsAndSettle(tester);
+      final bar = find.byKey(const ValueKey('phone-floating-nav-bar'));
+      final barTop = tester.getTopLeft(bar).dy;
+      void expectActionAboveBar(String key) {
+        final bottom = tester.getBottomLeft(find.byKey(ValueKey(key))).dy;
+        expect(barTop - bottom, inInclusiveRange(12, 24));
+      }
+
+      expectActionAboveBar('rules-apply-fab');
+      expect(
+        tester.getBottomLeft(find.byKey(const ValueKey('rules-add-app-fab'))).dy,
+        lessThan(barTop),
+      );
+      final appsScrollable = find.byType(Scrollable).first;
+      await tester.drag(appsScrollable, const Offset(0, -4000));
+      await flushFontsAndSettle(tester);
+      final appsList = tester.widget<ListView>(find.byType(ListView).first);
+      final lastAppsChild =
+          (appsList.childrenDelegate as SliverChildListDelegate).children.last;
+      expect(
+        barTop - tester.getBottomLeft(find.byWidget(lastAppsChild)).dy,
+        inInclusiveRange(8, 20),
+      );
+
+      await tester.tap(find.descendant(of: bar, matching: find.text('Activity')));
+      await flushFontsAndSettle(tester);
+      tester.state<ActivityScreenState>(find.byType(ActivityScreen)).showHistory();
+      await flushFontsAndSettle(tester);
+      expectActionAboveBar('history-manage-apps-fab');
+      await tester.drag(find.byType(Scrollable).last, const Offset(0, -6000));
+      await flushFontsAndSettle(tester);
+      final lastHistoryCard = find.byKey(ValueKey(
+        'log-example.history19|${now.subtract(const Duration(minutes: 19)).millisecondsSinceEpoch}',
+      ));
+      expect(
+        barTop - tester.getBottomLeft(lastHistoryCard.first).dy,
+        inInclusiveRange(8, 24),
+      );
+
+      await tester.tap(find.descendant(of: bar, matching: find.text('Settings')));
+      await flushFontsAndSettle(tester);
+      await tester.drag(find.byType(Scrollable).first, const Offset(0, -4000));
+      await flushFontsAndSettle(tester);
+      final settingsList = tester.widget<ListView>(find.byType(ListView).first);
+      final lastSettingsChild =
+          (settingsList.childrenDelegate as SliverChildListDelegate).children.last;
+      expect(
+        barTop - tester.getBottomLeft(find.byWidget(lastSettingsChild)).dy,
+        inInclusiveRange(8, 20),
+      );
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  for (final mode in [ThemeMode.light, ThemeMode.dark]) {
+    for (final reduced in [false, true]) {
+      testWidgets('Phone navigation slides in $mode with reduced motion $reduced', (
+        tester,
+      ) async {
+        tester.view.physicalSize = const Size(390, 844);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        mockEmptyActivityBridge();
+        final animations = ValueNotifier(true);
+        addTearDown(animations.dispose);
+        await tester.pumpWidget(MaterialApp(
+          theme: AppTheme.lightTheme,
+          darkTheme: AppTheme.darkTheme,
+          themeMode: mode,
+          builder: (context, child) => PresentationMotion(
+            notifier: animations,
+            child: MediaQuery(
+              data: MediaQuery.of(context).copyWith(disableAnimations: reduced),
+              child: child!,
+            ),
+          ),
+          home: MainNavigationShell(repository: repository),
+        ));
+        await flushFontsAndSettle(tester);
+        final bar = find.byKey(const ValueKey('phone-floating-nav-bar'));
+        final indicator = find.byKey(
+          const ValueKey('phone-nav-selection-indicator'),
+        );
+        Finder label(String text) =>
+            find.descendant(of: bar, matching: find.text(text));
+        final start = tester.getCenter(label('Dashboard')).dx;
+        final end = tester.getCenter(label('Settings')).dx;
+        final selectedColor = mode == ThemeMode.dark
+            ? AppTheme.darkPrimary
+            : AppTheme.lightPrimary;
+        final idleColor = mode == ThemeMode.dark
+            ? AppTheme.darkOnSurfaceVariant
+            : AppTheme.lightOnSurfaceVariant;
+        expect(indicator, findsOneWidget);
+        expect(tester.getCenter(indicator).dx, closeTo(start, 0.1));
+
+        await tester.tap(label('Settings'));
+        await tester.pump();
+        expect(tester.widget<IndexedStack>(find.byType(IndexedStack)).index, 3);
+        await tester.pump(const Duration(milliseconds: 100));
+        final intermediate = tester.getCenter(indicator).dx;
+        final labelColor = tester.widget<Text>(label('Settings')).style!.color;
+        if (reduced) {
+          expect(intermediate, closeTo(end, 0.1));
+          expect(labelColor, selectedColor);
+        } else {
+          expect(intermediate, inExclusiveRange(start, end));
+          expect(labelColor, isNot(idleColor));
+          expect(labelColor, isNot(selectedColor));
+        }
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(tester.getCenter(indicator).dx, closeTo(end, 0.1));
+        expect(
+          tester.widget<SvgPicture>(
+            find.descendant(of: bar, matching: find.byType(SvgPicture)).at(3),
+          ).colorFilter,
+          ColorFilter.mode(selectedColor, BlendMode.srcIn),
+        );
+
+        await tester.tap(label('Dashboard'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 150));
+        final beforeInterruption = tester.getCenter(indicator).dx;
+        await tester.tap(label('Settings'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 100));
+        if (!reduced) {
+          expect(tester.getCenter(indicator).dx, greaterThan(beforeInterruption));
+          expect(tester.getCenter(indicator).dx, lessThan(end));
+        }
+        animations.value = false;
+        await tester.pump();
+        expect(tester.getCenter(indicator).dx, closeTo(end, 0.1));
+        expect(tester.widget<Text>(label('Settings')).style!.color, selectedColor);
+        await tester.tap(label('Apps'));
+        await tester.pump();
+        expect(
+          tester.getCenter(indicator).dx,
+          closeTo(tester.getCenter(label('Apps')).dx, 0.1),
+        );
+        animations.value = true;
+        await tester.pump();
+        await tester.tap(label('Activity'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 100));
+        if (!reduced) {
+          expect(
+            tester.getCenter(indicator).dx,
+            inExclusiveRange(
+              tester.getCenter(label('Apps')).dx,
+              tester.getCenter(label('Activity')).dx,
+            ),
+          );
+        }
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(
+          tester.getCenter(indicator).dx,
+          closeTo(tester.getCenter(label('Activity')).dx, 0.1),
+        );
+        expect(tester.takeException(), isNull);
+      });
+    }
+  }
+
   String digestJson(
     DateTime now, {
     bool reviewed = false,

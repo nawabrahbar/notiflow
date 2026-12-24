@@ -1173,7 +1173,12 @@ class _SettingsScreenState extends State<SettingsScreen>
                   return ListView(
                     padding: isTablet
                         ? const EdgeInsets.fromLTRB(32, 16, 32, 40)
-                        : const EdgeInsets.fromLTRB(20, 12, 20, 32),
+                        : EdgeInsets.fromLTRB(
+                            20,
+                            12,
+                            20,
+                            12 + MediaQuery.paddingOf(context).bottom,
+                          ),
                     children: [
                       if (widget.updateController == null)
                         AppUpdateNotice(controller: _updates),

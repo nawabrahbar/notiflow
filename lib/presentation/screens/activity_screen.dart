@@ -19,6 +19,7 @@ import '../widgets/stitch_header.dart';
 import '../widgets/app_dialog.dart';
 import '../widgets/app_toast.dart';
 import '../widgets/animated_fab_label.dart';
+import '../widgets/navigation_aware_fab_location.dart';
 import '../widgets/bottom_sheet_constraints.dart';
 import '../widgets/sheet_elements.dart';
 import '../widgets/app_icon_fallback.dart';
@@ -1761,6 +1762,11 @@ class ActivityScreenState extends State<ActivityScreen>
 
     return Scaffold(
       backgroundColor: bg,
+      floatingActionButtonLocation: NavigationAwareFabLocation(
+        widget.isEmbedded && MediaQuery.sizeOf(context).width < 600
+            ? MediaQuery.paddingOf(context).bottom
+            : 0,
+      ),
       appBar: widget.isEmbedded
           ? null
           : StitchHeader(title: 'Activity Log', actions: [_filterButton()]),
@@ -1809,6 +1815,9 @@ class ActivityScreenState extends State<ActivityScreen>
           : NotificationListener<UserScrollNotification>(
               onNotification: _onActivityScroll,
               child: SafeArea(
+                bottom:
+                    !widget.isEmbedded ||
+                    MediaQuery.sizeOf(context).width >= 600,
                 child: LayoutBuilder(
                   builder: (context, constraints) {
                     final isTablet = constraints.maxWidth >= 600;
@@ -2424,7 +2433,9 @@ class ActivityScreenState extends State<ActivityScreen>
               : HeaderScrollTransition(
                   child: ListView.separated(
                     padding: EdgeInsets.only(
-                      bottom: _selectedFilter == 'history' ? 96 : 24,
+                      bottom:
+                          12 +
+                          MediaQuery.paddingOf(context).bottom,
                     ),
                     itemCount: events.length,
                     separatorBuilder: (_, __) => const SizedBox(height: 14),
@@ -2499,7 +2510,10 @@ class ActivityScreenState extends State<ActivityScreen>
     }
     return HeaderScrollTransition(
       child: ListView.separated(
-        padding: const EdgeInsets.only(top: 4, bottom: 24),
+        padding: EdgeInsets.only(
+          top: 4,
+          bottom: 12 + MediaQuery.paddingOf(context).bottom,
+        ),
         itemCount: _digest.length,
         separatorBuilder: (_, _) => const SizedBox(height: 12),
         itemBuilder: (context, index) {

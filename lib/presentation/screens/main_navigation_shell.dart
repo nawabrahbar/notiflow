@@ -741,12 +741,14 @@ class MainNavigationShellState extends State<MainNavigationShell>
         }
 
         // Phone Layout (< 600dp)
+        final reduceNavMotion = PresentationMotion.reduce(context);
         return PopScope(
           canPop: _currentIndex == MainNavigationShell.dashboardTab,
           onPopInvokedWithResult: (didPop, _) {
             if (!didPop) switchTab(MainNavigationShell.dashboardTab);
           },
           child: Scaffold(
+            extendBody: true,
             backgroundColor: bg,
             appBar: StitchHeader(
               title: _getTitle(),
@@ -783,8 +785,9 @@ class MainNavigationShellState extends State<MainNavigationShell>
                       ),
                       boxShadow: [
                         BoxShadow(
-                          color: (isDark ? Colors.black : AppTheme.lightOnSurface)
-                              .withValues(alpha: isDark ? 0.45 : 0.08),
+                          color:
+                              (isDark ? Colors.black : AppTheme.lightOnSurface)
+                                  .withValues(alpha: isDark ? 0.45 : 0.08),
                           blurRadius: 20,
                           offset: const Offset(0, 6),
                         ),
@@ -797,42 +800,90 @@ class MainNavigationShellState extends State<MainNavigationShell>
                           horizontal: 6,
                           vertical: 4,
                         ),
-                        child: Row(
+                        child: Stack(
                           children: [
-                            _PhoneBottomNavItem(
-                              svg: _NavSvgIcons.dashboard,
-                              label: 'Dashboard',
-                              isSelected:
-                                  _currentIndex ==
-                                  MainNavigationShell.dashboardTab,
-                              onTap: () =>
-                                  switchTab(MainNavigationShell.dashboardTab),
+                            Positioned.fill(
+                              child: IgnorePointer(
+                                child: AnimatedAlign(
+                                  key: ValueKey(reduceNavMotion),
+                                  duration: reduceNavMotion
+                                      ? Duration.zero
+                                      : const Duration(milliseconds: 500),
+                                  curve: Curves.easeInOutCubic,
+                                  alignment: AlignmentDirectional(
+                                    -1 + 2 * _currentIndex / 3,
+                                    0,
+                                  ),
+                                  child: FractionallySizedBox(
+                                    widthFactor: 0.25,
+                                    heightFactor: 1,
+                                    child: Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 2,
+                                      ),
+                                      child: DecoratedBox(
+                                        key: const ValueKey(
+                                          'phone-nav-selection-indicator',
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: isDark
+                                              ? AppTheme.darkPrimary.withValues(
+                                                  alpha: 0.16,
+                                                )
+                                              : AppTheme.lightPrimaryContainer
+                                                    .withValues(alpha: 0.24),
+                                          borderRadius: BorderRadius.circular(
+                                            28,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
                             ),
-                            _PhoneBottomNavItem(
-                              svg: _NavSvgIcons.rules,
-                              label: 'Apps',
-                              isSelected:
-                                  _currentIndex == MainNavigationShell.rulesTab,
-                              onTap: () =>
-                                  switchTab(MainNavigationShell.rulesTab),
-                            ),
-                            _PhoneBottomNavItem(
-                              svg: _NavSvgIcons.activity,
-                              label: 'Activity',
-                              isSelected:
-                                  _currentIndex ==
-                                  MainNavigationShell.activityTab,
-                              onTap: () =>
-                                  switchTab(MainNavigationShell.activityTab),
-                            ),
-                            _PhoneBottomNavItem(
-                              svg: _NavSvgIcons.settings,
-                              label: 'Settings',
-                              isSelected:
-                                  _currentIndex ==
-                                  MainNavigationShell.settingsTab,
-                              onTap: () =>
-                                  switchTab(MainNavigationShell.settingsTab),
+                            Row(
+                              children: [
+                                _PhoneBottomNavItem(
+                                  svg: _NavSvgIcons.dashboard,
+                                  label: 'Dashboard',
+                                  isSelected:
+                                      _currentIndex ==
+                                      MainNavigationShell.dashboardTab,
+                                  onTap: () => switchTab(
+                                    MainNavigationShell.dashboardTab,
+                                  ),
+                                ),
+                                _PhoneBottomNavItem(
+                                  svg: _NavSvgIcons.rules,
+                                  label: 'Apps',
+                                  isSelected:
+                                      _currentIndex ==
+                                      MainNavigationShell.rulesTab,
+                                  onTap: () =>
+                                      switchTab(MainNavigationShell.rulesTab),
+                                ),
+                                _PhoneBottomNavItem(
+                                  svg: _NavSvgIcons.activity,
+                                  label: 'Activity',
+                                  isSelected:
+                                      _currentIndex ==
+                                      MainNavigationShell.activityTab,
+                                  onTap: () => switchTab(
+                                    MainNavigationShell.activityTab,
+                                  ),
+                                ),
+                                _PhoneBottomNavItem(
+                                  svg: _NavSvgIcons.settings,
+                                  label: 'Settings',
+                                  isSelected:
+                                      _currentIndex ==
+                                      MainNavigationShell.settingsTab,
+                                  onTap: () => switchTab(
+                                    MainNavigationShell.settingsTab,
+                                  ),
+                                ),
+                              ],
                             ),
                           ],
                         ),
@@ -970,9 +1021,6 @@ class _PhoneBottomNavItem extends StatelessWidget {
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final selectedColor = isDark ? AppTheme.darkPrimary : AppTheme.lightPrimary;
-    final selectedPillBg = isDark
-        ? AppTheme.darkPrimary.withValues(alpha: 0.16)
-        : AppTheme.lightPrimaryContainer.withValues(alpha: 0.24);
     final unselectedColor = isDark
         ? AppTheme.darkOnSurfaceVariant
         : AppTheme.lightOnSurfaceVariant;
@@ -987,40 +1035,43 @@ class _PhoneBottomNavItem extends StatelessWidget {
           behavior: HitTestBehavior.opaque,
           child: ConstrainedBox(
             constraints: const BoxConstraints(minHeight: 48),
-            child: AnimatedContainer(
-              duration: PresentationMotion.reduce(context)
-                  ? Duration.zero
-                  : const Duration(milliseconds: 200),
-              curve: Curves.easeOutCubic,
+            child: Container(
               margin: const EdgeInsets.symmetric(horizontal: 2),
               padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
-              decoration: BoxDecoration(
-                color: isSelected ? selectedPillBg : Colors.transparent,
-                borderRadius: BorderRadius.circular(28),
-              ),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  SvgPicture.string(
-                    svg,
-                    width: 20,
-                    height: 20,
-                    colorFilter: ColorFilter.mode(color, BlendMode.srcIn),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: GoogleFonts.plusJakartaSans(
-                      fontSize: 11,
-                      height: 16 / 11,
-                      fontWeight: FontWeight.w700,
-                      color: color,
+              child: TweenAnimationBuilder<Color?>(
+                key: ValueKey(PresentationMotion.reduce(context)),
+                tween: ColorTween(end: color),
+                duration: PresentationMotion.reduce(context)
+                    ? Duration.zero
+                    : const Duration(milliseconds: 500),
+                curve: Curves.easeInOutCubic,
+                builder: (context, animatedColor, _) => Column(
+                  mainAxisSize: MainAxisSize.min,
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    SvgPicture.string(
+                      svg,
+                      width: 20,
+                      height: 20,
+                      colorFilter: ColorFilter.mode(
+                        animatedColor!,
+                        BlendMode.srcIn,
+                      ),
                     ),
-                  ),
-                ],
+                    const SizedBox(height: 2),
+                    Text(
+                      label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: GoogleFonts.plusJakartaSans(
+                        fontSize: 11,
+                        height: 16 / 11,
+                        fontWeight: FontWeight.w700,
+                        color: animatedColor,
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),

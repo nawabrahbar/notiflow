@@ -24,6 +24,7 @@ import '../widgets/app_dialog.dart';
 import '../widgets/bulk_apply_result_sheet.dart';
 import '../widgets/quick_mute_card.dart';
 import '../widgets/animated_fab_label.dart';
+import '../widgets/navigation_aware_fab_location.dart';
 import '../widgets/bottom_sheet_constraints.dart';
 import '../widgets/stitch_header.dart';
 import '../widgets/app_icon_fallback.dart';
@@ -1492,6 +1493,9 @@ class DashboardScreenState extends State<DashboardScreen>
 
         return Scaffold(
           backgroundColor: bg,
+          floatingActionButtonLocation: NavigationAwareFabLocation(
+            MediaQuery.paddingOf(context).bottom,
+          ),
           floatingActionButton: _isHome
               ? null
               : _selectedAppIds.isNotEmpty
@@ -1539,6 +1543,7 @@ class DashboardScreenState extends State<DashboardScreen>
                       )
               : _buildRulesFabs(isDark, showAddApp: apps.isNotEmpty),
           body: SafeArea(
+            bottom: MediaQuery.sizeOf(context).width >= 600,
             child: HeaderScrollTransition(
               child: LayoutBuilder(
                 builder: (context, constraints) {
@@ -2016,7 +2021,12 @@ class DashboardScreenState extends State<DashboardScreen>
                             ),
                           )
                         : ListView(
-                            padding: const EdgeInsets.fromLTRB(16, 12, 16, 152),
+                            padding: EdgeInsets.fromLTRB(
+                              16,
+                              12,
+                              16,
+                              MediaQuery.paddingOf(context).bottom + 12,
+                            ),
                             children: [
                               tabs,
                               const SizedBox(height: 16),
@@ -2077,10 +2087,13 @@ class DashboardScreenState extends State<DashboardScreen>
                   }
 
                   // Phone Mode (< 600dp): Single column linear stack
+                  final phoneNavInset = MediaQuery.paddingOf(context).bottom;
                   return ListView(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 12,
+                    padding: EdgeInsets.fromLTRB(
+                      16,
+                      12,
+                      16,
+                      phoneNavInset + 12,
                     ),
                     children: [
                       leftColumnContent,
@@ -2088,7 +2101,6 @@ class DashboardScreenState extends State<DashboardScreen>
                       digestCard,
                       const SizedBox(height: 16),
                       _buildInsightsCard(),
-                      const SizedBox(height: 32),
                     ],
                   );
                 },
