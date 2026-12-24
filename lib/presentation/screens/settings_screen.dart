@@ -1187,6 +1187,7 @@ class _SettingsScreenState extends State<SettingsScreen>
             final headerTitle = directCategory
                 ? _categoryMeta(widget.initialCategory, p).title
                 : 'Settings';
+            final selectedMeta = _categoryMeta(_selectedCategory, p);
 
             return Scaffold(
               backgroundColor: bg,
