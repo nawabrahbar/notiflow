@@ -12,9 +12,12 @@ seen-version marker are retained to avoid replaying first-run prompts. Android
 permissions and backup files saved outside the app are not erased. New activity
 can be collected after a reset.
 
-Sensitive-content detection adds no separate setting or persistent storage location.
-Reset All deletes protected and unprotected Activity rows in the same way;
-it also clears the in-memory sensitive-repeat cache. External backup files remain untouched.
+Sensitive-content protection (`privacy_settings.sensitive_content_protection_enabled`
+in `NotiflowDatabase`) defaults to enabled (`1` / `true`). Reset All restores it
+to enabled (`1`), deletes protected and unprotected Activity rows in the same
+way, clears the in-memory sensitive-repeat cache, and refreshes the active
+Settings screen so the toggle immediately shows On. External backup files
+remain untouched.
 
 The SQLCipher database uses a wrapped key in `notiflow_database_keys` and an
 Android Keystore wrapping key. Reset All clears user rows and resets database

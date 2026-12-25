@@ -26,7 +26,7 @@ class NotiflowDatabase private constructor(context: Context, prepared: PreparedD
 
     companion object {
         const val DB_NAME = "notiflow.db"
-        private const val DB_VERSION = 9
+        private const val DB_VERSION = 10
         const val RETENTION_MS = 30L * 24 * 60 * 60 * 1000
         private const val MAX_TEXT_LENGTH = 1000
         /** A group summary posted this close to a real message of the same app repeats it. */
@@ -107,6 +107,7 @@ class NotiflowDatabase private constructor(context: Context, prepared: PreparedD
         db.execSQL("CREATE INDEX idx_windows_package_end ON rule_windows(package_name, end_ms)")
         createHeldTable(db)
         createInsightsTables(db)
+        createPrivacySettingsTable(db)
         createActivityRevisionTrigger(db)
     }
 
@@ -151,6 +152,9 @@ class NotiflowDatabase private constructor(context: Context, prepared: PreparedD
         if (oldVersion < 9) {
             db.execSQL("ALTER TABLE notification_events ADD COLUMN suppressed_summary_revision INTEGER")
         }
+        if (oldVersion < 10) {
+            createPrivacySettingsTable(db)
+        }
     }
 
     private fun createActivityRevisionTrigger(db: SQLiteDatabase) {
@@ -180,6 +184,17 @@ class NotiflowDatabase private constructor(context: Context, prepared: PreparedD
         db.execSQL("CREATE TABLE insight_settings (id INTEGER PRIMARY KEY CHECK(id = 1), enabled INTEGER NOT NULL)")
         db.execSQL("INSERT INTO insight_settings(id, enabled) VALUES(1, 1)")
         db.execSQL("INSERT INTO insight_coverage(start_ms) VALUES(?)", arrayOf(System.currentTimeMillis()))
+    }
+
+    private fun createPrivacySettingsTable(db: SQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS privacy_settings (" +
+                "id INTEGER PRIMARY KEY CHECK(id = 1), " +
+                "sensitive_content_protection_enabled INTEGER NOT NULL DEFAULT 1)"
+        )
+        db.execSQL(
+            "INSERT OR IGNORE INTO privacy_settings(id, sensitive_content_protection_enabled) VALUES(1, 1)"
+        )
     }
 
     /**
@@ -302,15 +317,22 @@ class NotiflowDatabase private constructor(context: Context, prepared: PreparedD
     )
 
     private fun recordEventInTransaction(db: SQLiteDatabase, input: EventInput, windowId: Long?, dedupWindowMs: Long): RecordOutcome {
-        val sensitive = SensitiveContent.containsSensitiveContent(input.title, input.message, input.subText)
+        val protectionEnabled = sensitiveContentProtectionEnabled(db)
+        val sensitive = protectionEnabled &&
+            SensitiveContent.containsSensitiveContent(input.title, input.message, input.subText)
         val digest = if (sensitive && input.notificationKey.isNotBlank()) {
             sensitiveRepeats.fingerprint(input.title, input.message, input.subText)
         } else null
+        val storedTitle = if (sensitive) {
+            SensitiveContent.redactTitle(input.title).take(MAX_TEXT_LENGTH)
+        } else {
+            input.title.take(MAX_TEXT_LENGTH)
+        }
         val values = ContentValues().apply {
             put("package_name", input.packageName)
             put("user_id", input.userId)
             put("app_name", input.appName)
-            put("title", if (sensitive) SensitiveContent.HIDDEN else input.title.take(MAX_TEXT_LENGTH))
+            put("title", storedTitle)
             put("message", if (sensitive) SensitiveContent.HIDDEN else input.message.take(MAX_TEXT_LENGTH))
             put("sub_text", if (sensitive) SensitiveContent.HIDDEN else input.subText.take(MAX_TEXT_LENGTH))
             put("category", input.category)
@@ -489,6 +511,26 @@ class NotiflowDatabase private constructor(context: Context, prepared: PreparedD
         } finally {
             db.endTransaction()
         }
+    }
+
+    private fun sensitiveContentProtectionEnabled(db: SQLiteDatabase): Boolean =
+        db.rawQuery(
+            "SELECT sensitive_content_protection_enabled FROM privacy_settings WHERE id = 1",
+            null
+        ).use {
+            if (it.moveToFirst()) it.getInt(0) == 1 else true
+        }
+
+    @Synchronized
+    fun isSensitiveContentProtectionEnabled(): Boolean =
+        sensitiveContentProtectionEnabled(readableDatabase)
+
+    @Synchronized
+    fun setSensitiveContentProtectionEnabled(enabled: Boolean) {
+        writableDatabase.execSQL(
+            "INSERT OR REPLACE INTO privacy_settings(id, sensitive_content_protection_enabled) VALUES(1, ?)",
+            arrayOf(if (enabled) 1 else 0)
+        )
     }
 
     @Synchronized
@@ -1081,6 +1123,7 @@ class NotiflowDatabase private constructor(context: Context, prepared: PreparedD
                 db.delete(table, null, null)
             }
             db.execSQL("UPDATE insight_settings SET enabled = 1 WHERE id = 1")
+            db.execSQL("INSERT OR REPLACE INTO privacy_settings(id, sensitive_content_protection_enabled) VALUES(1, 1)")
             db.execSQL("INSERT INTO insight_coverage(start_ms) VALUES(?)", arrayOf(System.currentTimeMillis()))
             db.setTransactionSuccessful()
         } finally {

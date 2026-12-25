@@ -119,6 +119,10 @@ class _SettingsScreenState extends State<SettingsScreen>
   bool _insightsBusy = false;
   bool _insightsLoadFailed = false;
   int _insightsRevision = 0;
+  bool? _sensitiveContentProtectionEnabled;
+  bool _sensitiveContentProtectionBusy = false;
+  bool _sensitiveContentProtectionLoadFailed = false;
+  int _sensitiveContentProtectionRevision = 0;
   ({String version, String buildNumber})? _installedVersion;
   String? _versionError;
 
@@ -135,6 +139,7 @@ class _SettingsScreenState extends State<SettingsScreen>
     _checkStatus();
     _loadOvernightTimes();
     _loadInsightsSettings();
+    _loadSensitiveContentProtection();
     _versionLoading = _loadAppVersion();
   }
 
@@ -178,6 +183,7 @@ class _SettingsScreenState extends State<SettingsScreen>
       _checkStatus();
       _loadOvernightTimes();
       _loadInsightsSettings();
+      _loadSensitiveContentProtection();
     }
   }
 
@@ -590,6 +596,80 @@ class _SettingsScreenState extends State<SettingsScreen>
     }
   }
 
+  Future<void> _loadSensitiveContentProtection() async {
+    if (_sensitiveContentProtectionBusy) return;
+    final revision = ++_sensitiveContentProtectionRevision;
+    try {
+      final enabled =
+          await AndroidNotificationPlatform
+              .getSensitiveContentProtectionEnabled();
+      if (!mounted || revision != _sensitiveContentProtectionRevision) return;
+      _mutateState(() {
+        _sensitiveContentProtectionEnabled = enabled;
+        _sensitiveContentProtectionLoadFailed = false;
+      });
+    } catch (error) {
+      debugPrint('Could not load sensitive-content protection: $error');
+      if (mounted && revision == _sensitiveContentProtectionRevision) {
+        _mutateState(() {
+          _sensitiveContentProtectionEnabled = null;
+          _sensitiveContentProtectionLoadFailed = true;
+        });
+      }
+    }
+  }
+
+  Future<void> _onSensitiveContentProtectionChanged(
+    BuildContext ctx,
+    bool enabled,
+  ) async {
+    if (_sensitiveContentProtectionBusy) return;
+    if (!enabled) {
+      final confirmed = await showDialog<bool>(
+        context: ctx,
+        builder: (dialogCtx) => AppConfirmationDialog(
+          title: 'Turn off sensitive-content protection?',
+          message:
+              'Future OTPs, passwords, and payment details will be saved as plain text in Activity and backups. Previously hidden records cannot be restored.',
+          icon: Icons.warning_amber_rounded,
+          destructive: true,
+          confirmLabel: 'Turn Off',
+          onCancel: () => Navigator.pop(dialogCtx, false),
+          onConfirm: () => Navigator.pop(dialogCtx, true),
+        ),
+      );
+      if (confirmed != true || !mounted || _sensitiveContentProtectionBusy) {
+        return;
+      }
+    }
+    _sensitiveContentProtectionRevision++;
+    _mutateState(() => _sensitiveContentProtectionBusy = true);
+    try {
+      await AndroidNotificationPlatform.setSensitiveContentProtectionEnabled(
+        enabled,
+      );
+      if (mounted) {
+        _mutateState(() {
+          _sensitiveContentProtectionEnabled = enabled;
+          _sensitiveContentProtectionLoadFailed = false;
+        });
+      }
+    } catch (error) {
+      debugPrint('Could not update sensitive-content protection: $error');
+      if (ctx.mounted) {
+        AppToast.show(
+          ctx,
+          message: 'Could not update sensitive-content protection.',
+          type: AppToastType.warning,
+        );
+      }
+    } finally {
+      if (mounted) {
+        _mutateState(() => _sensitiveContentProtectionBusy = false);
+      }
+    }
+  }
+
   Future<void> _clearInsights(BuildContext ctx) async {
     final confirmed = await showDialog<bool>(
       context: ctx,
@@ -708,6 +788,7 @@ class _SettingsScreenState extends State<SettingsScreen>
           if (!mounted) return;
           _mutateState(() => _isResetting = true);
           _insightsRevision++;
+          _sensitiveContentProtectionRevision++;
           var succeeded = false;
           try {
             await _themeUpdate;
@@ -747,6 +828,7 @@ class _SettingsScreenState extends State<SettingsScreen>
               await _checkStatus();
               await _loadOvernightTimes();
               await _loadInsightsSettings();
+              await _loadSensitiveContentProtection();
               if (mounted) _mutateState(() => _isResetting = false);
             }
           }
@@ -3744,6 +3826,7 @@ class _SettingsScreenState extends State<SettingsScreen>
       required IconData icon,
       required String title,
       required String body,
+      Widget? trailing,
       Widget? action,
     }) {
       return Container(
@@ -3764,7 +3847,16 @@ class _SettingsScreenState extends State<SettingsScreen>
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(title, style: _titleStyle(p)),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      Expanded(child: Text(title, style: _titleStyle(p))),
+                      if (trailing != null) ...[
+                        const SizedBox(width: 12),
+                        trailing,
+                      ],
+                    ],
+                  ),
                   const SizedBox(height: 3),
                   Text(body, style: _bodyStyle(p)),
                   if (action != null) ...[
@@ -3779,6 +3871,34 @@ class _SettingsScreenState extends State<SettingsScreen>
       );
     }
 
+    final sensitiveEnabled = _sensitiveContentProtectionEnabled;
+    final sensitiveTrailing = sensitiveEnabled == null
+        ? null
+        : AbsorbPointer(
+            absorbing: _sensitiveContentProtectionBusy,
+            child: Opacity(
+              opacity: _sensitiveContentProtectionBusy ? 0.6 : 1,
+              child: StitchSwitch(
+                key: const ValueKey('settings-sensitive-content-toggle'),
+                value: sensitiveEnabled,
+                onChanged: (enabled) =>
+                    _onSensitiveContentProtectionChanged(ctx, enabled),
+              ),
+            ),
+          );
+    final sensitiveAction = sensitiveEnabled != null
+        ? null
+        : (_sensitiveContentProtectionLoadFailed
+              ? TextButton(
+                  key: const ValueKey('settings-sensitive-content-retry'),
+                  onPressed: _loadSensitiveContentProtection,
+                  child: const Text('Unable to load setting. Try again'),
+                )
+              : Text('Loading setting…', style: _bodyStyle(p)));
+    final sensitiveBody = sensitiveEnabled == false
+        ? 'Sensitive-content protection is off. Future OTPs, passwords, and payment details will be saved as plain text in Activity and backups; previously hidden records cannot be restored.'
+        : 'Detected sensitive content is hidden in newly recorded notifications. Detection can miss some content; older records and imports are not changed.';
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -3786,8 +3906,9 @@ class _SettingsScreenState extends State<SettingsScreen>
           key: const ValueKey('settings-sensitive-content-card'),
           icon: Icons.visibility_off_outlined,
           title: 'Sensitive content',
-          body:
-              'Detected sensitive content is hidden in newly recorded notifications. Detection can miss some content; older records and imports are not changed.',
+          body: sensitiveBody,
+          trailing: sensitiveTrailing,
+          action: sensitiveAction,
         ),
         const SizedBox(height: 12),
         card(

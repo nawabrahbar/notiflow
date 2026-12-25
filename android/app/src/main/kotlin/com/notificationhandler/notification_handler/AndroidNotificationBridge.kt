@@ -728,6 +728,43 @@ class AndroidNotificationBridge(
                     }
                 }
             }
+            "getSensitiveContentProtectionEnabled" -> {
+                dbExecutor.execute {
+                    try {
+                        val enabled = NotiflowDatabase.getInstance(context).isSensitiveContentProtectionEnabled()
+                        mainHandler.post { result.success(enabled) }
+                    } catch (e: Exception) {
+                        mainHandler.post {
+                            result.error(
+                                "PRIVACY_SETTINGS_ERROR",
+                                "Could not read sensitive-content protection setting",
+                                e.message
+                            )
+                        }
+                    }
+                }
+            }
+            "setSensitiveContentProtectionEnabled" -> {
+                val enabled = call.argument<Boolean>("enabled")
+                if (enabled == null) {
+                    result.error("INVALID_ARGUMENT", "A sensitive-content protection state is required", null)
+                    return
+                }
+                dbExecutor.execute {
+                    try {
+                        NotiflowDatabase.getInstance(context).setSensitiveContentProtectionEnabled(enabled)
+                        mainHandler.post { result.success(null) }
+                    } catch (e: Exception) {
+                        mainHandler.post {
+                            result.error(
+                                "PRIVACY_SETTINGS_ERROR",
+                                "Could not update sensitive-content protection setting",
+                                e.message
+                            )
+                        }
+                    }
+                }
+            }
             "getDigest" -> {
                 dbExecutor.execute {
                     try {
