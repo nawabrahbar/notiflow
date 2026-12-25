@@ -76,6 +76,13 @@ void main() {
     testWidgets(
       'adds VIP rule from Recent Senders, adds Contact/Group rule, toggles, and deletes',
       (tester) async {
+        tester.view.physicalSize = const Size(800, 1200);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
         await tester.pumpWidget(
           wrapWithApp(
             AppDetailsScreen(repository: repository, app: testApp),
@@ -95,7 +102,9 @@ void main() {
         await tester.tap(find.widgetWithText(ChoiceChip, 'Mom'));
         await flushFontsAndSettle(tester);
 
-        await tester.tap(find.byKey(const ValueKey('sender-rule-save')));
+        final saveBtn = find.byKey(const ValueKey('sender-rule-save'));
+        await tester.ensureVisible(saveBtn);
+        await tester.tap(saveBtn);
         await flushFontsAndSettle(tester);
 
         expect(repository.senderRules.length, 1);
@@ -123,7 +132,8 @@ void main() {
         await tester.tap(find.byKey(const ValueKey('sender-rule-mode-block')));
         await flushFontsAndSettle(tester);
 
-        await tester.tap(find.byKey(const ValueKey('sender-rule-save')));
+        await tester.ensureVisible(saveBtn);
+        await tester.tap(saveBtn);
         await flushFontsAndSettle(tester);
 
         expect(repository.senderRules.length, 2);
@@ -245,7 +255,7 @@ void main() {
           'title': 'Mom',
           'message': 'Reached safely',
           'timestampMs': now
-              .subtract(const Duration(minutes: 3))
+              .add(const Duration(seconds: 1))
               .millisecondsSinceEpoch,
           'isBlocked': false,
           'reason': 'Allowed: VIP breakthrough',
@@ -315,6 +325,13 @@ void main() {
     testWidgets(
       'shows VIP badge on All tab and ONLY IMPORTANT / EVERYTHING ELSE with feedback on Digest tab',
       (tester) async {
+        tester.view.physicalSize = const Size(800, 1200);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
         final activityKey = GlobalKey<ActivityScreenState>();
         await tester.pumpWidget(
           wrapWithApp(
