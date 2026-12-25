@@ -2444,6 +2444,15 @@ class ActivityScreenState extends State<ActivityScreen>
                                                                             isDark,
                                                                       ),
                                                                     ],
+                                                                    if (_isVipBreakthrough(evt)) ...[
+                                                                      const SizedBox(
+                                                                        height:
+                                                                            4,
+                                                                      ),
+                                                                      _vipBadge(
+                                                                        isDark,
+                                                                      ),
+                                                                    ],
                                                                     const SizedBox(
                                                                       height: 2,
                                                                     ),
@@ -3435,6 +3444,10 @@ class ActivityScreenState extends State<ActivityScreen>
                     ),
                   ),
                   const SizedBox(width: 8),
+                  if (_isVipBreakthrough(evt)) ...[
+                    _vipBadge(isDark),
+                    const SizedBox(width: 6),
+                  ],
                   _eventStatusBadge(
                     isBlocked: isBlocked,
                     isHistoryOnly: isHistoryOnly,

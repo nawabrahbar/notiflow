@@ -438,11 +438,11 @@ void main() {
         final onlyImportantRow = find.byKey(
           const ValueKey('settings-digest-only-important'),
         );
-        await tester.ensureVisible(onlyImportantRow);
         final onlyImportantSwitch = find.descendant(
           of: onlyImportantRow,
           matching: find.byType(StitchSwitch),
         );
+        await tester.ensureVisible(onlyImportantSwitch);
         await tester.tap(onlyImportantSwitch);
         await flushFontsAndSettle(tester);
 
