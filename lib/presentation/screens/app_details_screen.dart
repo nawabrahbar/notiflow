@@ -6,13 +6,17 @@ import '../../data/services/installed_apps_cache.dart';
 import '../../domain/engine/app_category.dart';
 import '../../domain/models/managed_app.dart';
 import '../../domain/models/schedule_rule.dart';
+import '../../domain/models/sender_rule.dart';
 import '../../domain/models/temporary_override.dart';
+import '../../platform/android_notification_platform.dart';
 import '../theme/app_theme.dart';
 import '../widgets/stitch_header.dart';
 import '../widgets/stitch_switch.dart';
 import '../widgets/app_toast.dart';
 import '../widgets/app_dialog.dart';
 import '../widgets/app_icon_fallback.dart';
+import '../widgets/bottom_sheet_constraints.dart';
+import '../widgets/sheet_elements.dart';
 import 'main_navigation_shell.dart';
 import 'schedule_editor_screen.dart';
 
@@ -131,6 +135,7 @@ class AppDetailsScreen extends StatelessWidget {
             : currentApp.category ?? 'Applications';
 
         final rules = repository.getRulesForApp(currentApp.id);
+        final senderRules = repository.getSenderRulesForApp(currentApp.appKey);
         final hasFullWeekBlock = isCovered24x7ByBlockRules(rules);
         final override = repository.getOverrideForApp(currentApp.id);
 
@@ -1078,6 +1083,21 @@ class AppDetailsScreen extends StatelessWidget {
                         ),
                       ),
                     ),
+                    const SizedBox(height: 24),
+                    _buildSenderRulesSection(
+                      context,
+                      currentApp: currentApp,
+                      senderRules: senderRules,
+                      isDark: isDark,
+                      cardBg: cardBg,
+                      cardBgHighest: cardBgHighest,
+                      borderCol: borderCol,
+                      textMain: textMain,
+                      textMuted: textMuted,
+                      primaryCol: primaryCol,
+                      secondaryContainerCol: secondaryContainerCol,
+                      onSecondaryContainerCol: onSecondaryContainerCol,
+                    ),
                   ],
                 );
 
@@ -1470,4 +1490,923 @@ class AppDetailsScreen extends StatelessWidget {
       ),
     );
   }
+
+  Widget _buildSenderRulesSection(
+    BuildContext context, {
+    required ManagedApp currentApp,
+    required List<SenderRule> senderRules,
+    required bool isDark,
+    required Color cardBg,
+    required Color cardBgHighest,
+    required Color borderCol,
+    required Color textMain,
+    required Color textMuted,
+    required Color primaryCol,
+    required Color secondaryContainerCol,
+    required Color onSecondaryContainerCol,
+  }) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          'VIP & CONTACT RULES (${senderRules.length})',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: GoogleFonts.plusJakartaSans(
+            fontSize: 11.5,
+            fontWeight: FontWeight.w700,
+            letterSpacing: 0.8,
+            color: textMuted,
+          ),
+        ),
+        const SizedBox(height: 8),
+        if (senderRules.isEmpty)
+          Container(
+            key: const ValueKey('sender-rules-empty'),
+            padding: const EdgeInsets.symmetric(vertical: 24, horizontal: 16),
+            decoration: BoxDecoration(
+              color: cardBg,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: borderCol),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: isDark ? 0.2 : 0.03),
+                  blurRadius: 4,
+                  offset: const Offset(0, 1),
+                ),
+              ],
+            ),
+            child: Column(
+              children: [
+                Icon(Icons.person_pin_outlined, color: textMuted, size: 32),
+                const SizedBox(height: 8),
+                Text(
+                  'No VIP or contact rules',
+                  style: GoogleFonts.plusJakartaSans(
+                    fontWeight: FontWeight.w700,
+                    color: textMain,
+                    fontSize: 15,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'Let VIP senders break through quiet hours, or mute specific contacts and group chats.',
+                  style: GoogleFonts.plusJakartaSans(
+                    fontSize: 13,
+                    color: textMuted,
+                  ),
+                  textAlign: TextAlign.center,
+                ),
+              ],
+            ),
+          )
+        else
+          ...senderRules.map((rule) {
+            final isBlock =
+                rule.mode == ScheduleMode.blockDuring ||
+                rule.mode == ScheduleMode.allDayBlock;
+            final hasWindow =
+                (rule.mode == ScheduleMode.blockDuring ||
+                    rule.mode == ScheduleMode.allowDuring) &&
+                rule.startTime != null &&
+                rule.endTime != null;
+            final windowText = hasWindow
+                ? '${repository.formatTime(rule.startTime!)} → ${repository.formatTime(rule.endTime!)}'
+                : 'All day';
+            final subtitleParts = <String>[
+              if (rule.isVip) ...[
+                'VIP Breakthrough',
+                if (rule.strongAlert) 'Strong alert',
+              ] else ...[
+                if (rule.isGroup) 'Group',
+                windowText,
+                _formatDaysSummary(rule.daysOfWeek),
+              ],
+            ];
+            final badgeLabel = rule.isVip
+                ? 'VIP'
+                : (isBlock ? 'Block' : 'Allow');
+
+            return Container(
+              key: ValueKey('sender-rule-${rule.id}'),
+              margin: const EdgeInsets.only(bottom: 12),
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: cardBg,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: borderCol),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: isDark ? 0.2 : 0.03),
+                    blurRadius: 4,
+                    offset: const Offset(0, 1),
+                  ),
+                ],
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: GestureDetector(
+                          onTap: () => _showSenderRuleSheet(
+                            context,
+                            currentApp,
+                            existingRule: rule,
+                          ),
+                          behavior: HitTestBehavior.opaque,
+                          child: Row(
+                            children: [
+                              Container(
+                                width: 36,
+                                height: 36,
+                                decoration: BoxDecoration(
+                                  color: rule.isVip
+                                      ? primaryCol.withValues(alpha: 0.15)
+                                      : secondaryContainerCol.withValues(
+                                          alpha: 0.7,
+                                        ),
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                                child: Icon(
+                                  rule.isVip
+                                      ? Icons.star_rounded
+                                      : (rule.isGroup
+                                            ? Icons.group_outlined
+                                            : Icons.person_outline_rounded),
+                                  size: 18,
+                                  color: rule.isVip
+                                      ? primaryCol
+                                      : onSecondaryContainerCol,
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      rule.senderPattern,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: GoogleFonts.plusJakartaSans(
+                                        fontSize: 15,
+                                        fontWeight: FontWeight.w700,
+                                        color: textMain,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      subtitleParts.join(' · '),
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: GoogleFonts.plusJakartaSans(
+                                        fontSize: 12.5,
+                                        fontWeight: FontWeight.w500,
+                                        color: textMuted,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      StitchSwitch(
+                        value: rule.enabled,
+                        onChanged: (val) => repository.saveSenderRule(
+                          rule.copyWith(enabled: val, updatedAt: DateTime.now()),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 3,
+                        ),
+                        decoration: BoxDecoration(
+                          color: rule.isVip
+                              ? primaryCol.withValues(alpha: 0.16)
+                              : isBlock
+                              ? secondaryContainerCol
+                              : (isDark
+                                    ? const Color(0xFF052E16)
+                                    : const Color(0xFFDCFCE7)),
+                          borderRadius: BorderRadius.circular(20),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (rule.isVip) ...[
+                              Icon(
+                                Icons.star_rounded,
+                                size: 12,
+                                color: primaryCol,
+                              ),
+                              const SizedBox(width: 4),
+                            ],
+                            Text(
+                              badgeLabel,
+                              style: GoogleFonts.plusJakartaSans(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w700,
+                                color: rule.isVip
+                                    ? primaryCol
+                                    : isBlock
+                                    ? onSecondaryContainerCol
+                                    : const Color(0xFF16A34A),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const Spacer(),
+                      IconButton(
+                        icon: Icon(
+                          Icons.edit_outlined,
+                          size: 18,
+                          color: textMuted,
+                        ),
+                        tooltip: 'Edit Sender Rule',
+                        onPressed: () => _showSenderRuleSheet(
+                          context,
+                          currentApp,
+                          existingRule: rule,
+                        ),
+                        constraints: const BoxConstraints(
+                          minWidth: 32,
+                          minHeight: 32,
+                        ),
+                        padding: EdgeInsets.zero,
+                        style: const ButtonStyle(
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                      ),
+                      IconButton(
+                        key: ValueKey('delete-sender-rule-${rule.id}'),
+                        icon: const Icon(
+                          Icons.delete_outline_rounded,
+                          size: 18,
+                          color: Color(0xFFEF4444),
+                        ),
+                        tooltip: 'Delete Sender Rule',
+                        onPressed: () async {
+                          final confirmed = await showDialog<bool>(
+                            context: context,
+                            builder: (dialogCtx) => AppConfirmationDialog(
+                              title: 'Delete sender rule?',
+                              message:
+                                  'Remove the rule for "${rule.senderPattern}" from ${currentApp.displayName}?',
+                              confirmLabel: 'Delete',
+                              destructive: true,
+                              icon: Icons.delete_outline_rounded,
+                              onCancel: () => Navigator.of(dialogCtx).pop(false),
+                              onConfirm: () => Navigator.of(dialogCtx).pop(true),
+                            ),
+                          );
+                          if (confirmed != true) return;
+                          await repository.deleteSenderRule(rule.id);
+                          if (!context.mounted) return;
+                          AppToast.show(
+                            context,
+                            message: 'Removed rule for "${rule.senderPattern}".',
+                          );
+                        },
+                        constraints: const BoxConstraints(
+                          minWidth: 32,
+                          minHeight: 32,
+                        ),
+                        padding: EdgeInsets.zero,
+                        alignment: Alignment.centerRight,
+                        style: const ButtonStyle(
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            );
+          }),
+        const SizedBox(height: 12),
+        Semantics(
+          button: true,
+          child: GestureDetector(
+            key: const ValueKey('add-sender-rule'),
+            onTap: () => _showSenderRuleSheet(context, currentApp),
+            behavior: HitTestBehavior.opaque,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+              decoration: BoxDecoration(
+                color: cardBg,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(
+                  color: primaryCol.withValues(alpha: 0.5),
+                  width: 1.5,
+                ),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: isDark ? 0.2 : 0.03),
+                    blurRadius: 4,
+                    offset: const Offset(0, 1),
+                  ),
+                ],
+              ),
+              child: Row(
+                children: [
+                  Container(
+                    width: 40,
+                    height: 40,
+                    decoration: BoxDecoration(
+                      color: primaryCol.withValues(alpha: 0.15),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Icon(
+                      Icons.person_add_alt_1_rounded,
+                      color: primaryCol,
+                      size: 22,
+                    ),
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Add VIP or Contact Rule',
+                          style: GoogleFonts.plusJakartaSans(
+                            fontSize: 14.5,
+                            fontWeight: FontWeight.w700,
+                            color: textMain,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          'Prioritize VIPs or filter specific senders & groups',
+                          style: GoogleFonts.plusJakartaSans(
+                            fontSize: 12,
+                            color: textMuted,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Icon(Icons.chevron_right_rounded, color: textMuted, size: 20),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Future<void> _showSenderRuleSheet(
+    BuildContext context,
+    ManagedApp currentApp, {
+    SenderRule? existingRule,
+  }) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      constraints: bottomSheetConstraints(context),
+      backgroundColor: Theme.of(context).brightness == Brightness.dark
+          ? AppTheme.darkSurfaceContainerLow
+          : AppTheme.lightSurfaceContainerLow,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) => _SenderRuleEditorSheet(
+        repository: repository,
+        app: currentApp,
+        existingRule: existingRule,
+      ),
+    );
+  }
 }
+
+class _SenderRuleEditorSheet extends StatefulWidget {
+  final ScheduleRepository repository;
+  final ManagedApp app;
+  final SenderRule? existingRule;
+
+  const _SenderRuleEditorSheet({
+    required this.repository,
+    required this.app,
+    this.existingRule,
+  });
+
+  @override
+  State<_SenderRuleEditorSheet> createState() => _SenderRuleEditorSheetState();
+}
+
+class _SenderRuleEditorSheetState extends State<_SenderRuleEditorSheet> {
+  late final TextEditingController _senderController;
+  late bool _isVip;
+  late bool _strongAlert;
+  late bool _isGroup;
+  late bool _isBlockMode;
+  late bool _useTimeWindow;
+  late TimeOfDayValue _startTime;
+  late TimeOfDayValue _endTime;
+  late Set<int> _daysOfWeek;
+  List<String> _recentSenders = const [];
+  bool _loadingRecent = true;
+  bool _saving = false;
+  String? _errorText;
+
+  static const _dayLabels = <int, String>{
+    1: 'Mon',
+    2: 'Tue',
+    3: 'Wed',
+    4: 'Thu',
+    5: 'Fri',
+    6: 'Sat',
+    7: 'Sun',
+  };
+
+  @override
+  void initState() {
+    super.initState();
+    final existing = widget.existingRule;
+    _senderController = TextEditingController(
+      text: existing?.senderPattern ?? '',
+    );
+    _isVip = existing?.isVip ?? true;
+    _strongAlert = existing?.strongAlert ?? false;
+    _isGroup = existing?.isGroup ?? false;
+    _isBlockMode =
+        existing == null
+            ? true
+            : (existing.mode == ScheduleMode.allDayBlock ||
+                  existing.mode == ScheduleMode.blockDuring);
+    _useTimeWindow =
+        existing != null &&
+        !existing.isVip &&
+        (existing.mode == ScheduleMode.blockDuring ||
+            existing.mode == ScheduleMode.allowDuring) &&
+        existing.startTime != null &&
+        existing.endTime != null;
+    _startTime =
+        existing?.startTime ?? const TimeOfDayValue(hour: 22, minute: 0);
+    _endTime = existing?.endTime ?? const TimeOfDayValue(hour: 7, minute: 0);
+    _daysOfWeek = existing != null
+        ? Set<int>.of(existing.daysOfWeek)
+        : {1, 2, 3, 4, 5, 6, 7};
+    _loadRecentSenders();
+  }
+
+  Future<void> _loadRecentSenders() async {
+    final senders = await AndroidNotificationPlatform.getRecentSenders(
+      widget.app.packageName,
+      userId: widget.app.userId,
+    );
+    if (!mounted) return;
+    setState(() {
+      _recentSenders = senders;
+      _loadingRecent = false;
+    });
+  }
+
+  @override
+  void dispose() {
+    _senderController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _pickTime({required bool isStart}) async {
+    final initial = isStart ? _startTime : _endTime;
+    final picked = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay(hour: initial.hour, minute: initial.minute),
+      builder: (context, child) => MediaQuery(
+        data: MediaQuery.of(
+          context,
+        ).copyWith(alwaysUse24HourFormat: widget.repository.use24HourFormat),
+        child: child ?? const SizedBox.shrink(),
+      ),
+    );
+    if (picked == null || !mounted) return;
+    setState(() {
+      final value = TimeOfDayValue(hour: picked.hour, minute: picked.minute);
+      if (isStart) {
+        _startTime = value;
+      } else {
+        _endTime = value;
+      }
+    });
+  }
+
+  Future<void> _save() async {
+    final pattern = _senderController.text.trim();
+    if (pattern.isEmpty) {
+      setState(() => _errorText = 'Enter a sender or group name.');
+      return;
+    }
+    if (!_isVip && _daysOfWeek.isEmpty) {
+      setState(() => _errorText = 'Select at least one day of the week.');
+      return;
+    }
+
+    setState(() {
+      _saving = true;
+      _errorText = null;
+    });
+
+    final now = DateTime.now();
+    final existing = widget.existingRule;
+    final ScheduleMode mode;
+    if (_isVip) {
+      mode = ScheduleMode.allDayAllow;
+    } else if (_useTimeWindow) {
+      mode = _isBlockMode ? ScheduleMode.blockDuring : ScheduleMode.allowDuring;
+    } else {
+      mode = _isBlockMode ? ScheduleMode.allDayBlock : ScheduleMode.allDayAllow;
+    }
+
+    final rule = SenderRule(
+      id: existing?.id ?? 'sender_${now.microsecondsSinceEpoch}',
+      appKey: widget.app.appKey,
+      packageName: widget.app.packageName,
+      userId: widget.app.userId,
+      senderPattern: pattern,
+      isGroup: _isVip ? false : _isGroup,
+      isVip: _isVip,
+      mode: mode,
+      startTime: (!_isVip && _useTimeWindow) ? _startTime : null,
+      endTime: (!_isVip && _useTimeWindow) ? _endTime : null,
+      daysOfWeek: _isVip ? const {1, 2, 3, 4, 5, 6, 7} : _daysOfWeek,
+      strongAlert: _isVip ? _strongAlert : false,
+      enabled: existing?.enabled ?? true,
+      createdAt: existing?.createdAt ?? now,
+      updatedAt: now,
+    );
+
+    try {
+      await widget.repository.saveSenderRule(rule);
+      if (!mounted) return;
+      Navigator.of(context).pop();
+      AppToast.show(
+        context,
+        message: existing == null
+            ? 'Added rule for "$pattern".'
+            : 'Updated rule for "$pattern".',
+      );
+    } on Exception {
+      if (!mounted) return;
+      setState(() {
+        _saving = false;
+        _errorText = 'Could not save rule. Please try again.';
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final isEditing = widget.existingRule != null;
+
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: EdgeInsets.only(
+          bottom: MediaQuery.viewInsetsOf(context).bottom,
+        ),
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(24, 8, 24, 24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              sheetHeading(
+                context,
+                isEditing ? 'Edit VIP or Contact Rule' : 'Add VIP or Contact Rule',
+                Icons.person_pin_outlined,
+              ),
+              const SizedBox(height: 16),
+              sheetSectionHeading(
+                context,
+                'SENDER OR GROUP',
+                Icons.person_search_outlined,
+                compact: true,
+              ),
+              const SizedBox(height: 8),
+              sheetPanel(context, [
+                TextField(
+                  key: const ValueKey('sender-rule-name-input'),
+                  controller: _senderController,
+                  textInputAction: TextInputAction.done,
+                  decoration: InputDecoration(
+                    labelText: 'Sender or group name',
+                    hintText: 'e.g. Mom, Team Standup',
+                    errorText: _errorText,
+                    suffixIcon: _senderController.text.isNotEmpty
+                        ? IconButton(
+                            tooltip: 'Clear',
+                            onPressed: () {
+                              setState(() {
+                                _senderController.clear();
+                                _errorText = null;
+                              });
+                            },
+                            icon: const Icon(Icons.close_rounded, size: 18),
+                          )
+                        : null,
+                  ),
+                  onChanged: (_) {
+                    if (_errorText != null) {
+                      setState(() => _errorText = null);
+                    } else {
+                      setState(() {});
+                    }
+                  },
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  'Recent senders',
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
+                    color: colors.onSurfaceVariant,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                if (_loadingRecent)
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 6),
+                    child: LinearProgressIndicator(minHeight: 2),
+                  )
+                else if (_recentSenders.isEmpty)
+                  Text(
+                    'No recent senders recorded yet. Type any sender or group name above.',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: colors.onSurfaceVariant,
+                    ),
+                  )
+                else
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    children: _recentSenders.map((sender) {
+                      final selected =
+                          _senderController.text.trim().toLowerCase() ==
+                          sender.trim().toLowerCase();
+                      return ChoiceChip(
+                        label: Text(sender),
+                        selected: selected,
+                        onSelected: (_) => setState(() {
+                          _senderController.text = sender;
+                          _errorText = null;
+                        }),
+                      );
+                    }).toList(),
+                  ),
+              ]),
+              const SizedBox(height: 16),
+              sheetSectionHeading(
+                context,
+                'RULE TYPE',
+                Icons.shield_outlined,
+                compact: true,
+              ),
+              const SizedBox(height: 8),
+              sheetPanel(context, [
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    ChoiceChip(
+                      key: const ValueKey('sender-rule-type-vip'),
+                      avatar: const Icon(Icons.star_rounded, size: 16),
+                      label: const Text('VIP Breakthrough'),
+                      selected: _isVip,
+                      onSelected: (_) => setState(() => _isVip = true),
+                    ),
+                    ChoiceChip(
+                      key: const ValueKey('sender-rule-type-contact'),
+                      avatar: const Icon(Icons.tune_rounded, size: 16),
+                      label: const Text('Contact / Group Rule'),
+                      selected: !_isVip,
+                      onSelected: (_) => setState(() => _isVip = false),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                if (_isVip) ...[
+                  Text(
+                    'Always allow notifications from this sender, even during active silent schedules or Quick Mute.',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: colors.onSurfaceVariant,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Strong Alert',
+                              style: theme.textTheme.bodyMedium?.copyWith(
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            Text(
+                              'Play sound or vibration when this VIP notifies you.',
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: colors.onSurfaceVariant,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      StitchSwitch(
+                        key: const ValueKey('sender-rule-strong-alert'),
+                        value: _strongAlert,
+                        onChanged: (val) => setState(() => _strongAlert = val),
+                      ),
+                    ],
+                  ),
+                ] else ...[
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Group conversation',
+                              style: theme.textTheme.bodyMedium?.copyWith(
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            Text(
+                              'Match group or conversation title first.',
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: colors.onSurfaceVariant,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      StitchSwitch(
+                        key: const ValueKey('sender-rule-is-group'),
+                        value: _isGroup,
+                        onChanged: (val) => setState(() => _isGroup = val),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      ChoiceChip(
+                        key: const ValueKey('sender-rule-mode-block'),
+                        label: const Text('Block'),
+                        selected: _isBlockMode,
+                        onSelected: (_) => setState(() => _isBlockMode = true),
+                      ),
+                      ChoiceChip(
+                        key: const ValueKey('sender-rule-mode-allow'),
+                        label: const Text('Allow'),
+                        selected: !_isBlockMode,
+                        onSelected: (_) => setState(() => _isBlockMode = false),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          'Limit to time window',
+                          style: theme.textTheme.bodyMedium?.copyWith(
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                      StitchSwitch(
+                        key: const ValueKey('sender-rule-time-window-toggle'),
+                        value: _useTimeWindow,
+                        onChanged: (val) =>
+                            setState(() => _useTimeWindow = val),
+                      ),
+                    ],
+                  ),
+                  if (_useTimeWindow) ...[
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            onPressed: () => _pickTime(isStart: true),
+                            icon: const Icon(Icons.schedule_rounded, size: 16),
+                            label: Text(
+                              'Start: ${widget.repository.formatTime(_startTime)}',
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            onPressed: () => _pickTime(isStart: false),
+                            icon: const Icon(Icons.schedule_rounded, size: 16),
+                            label: Text(
+                              'End: ${widget.repository.formatTime(_endTime)}',
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                  const SizedBox(height: 12),
+                  Text(
+                    'Active days',
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      fontWeight: FontWeight.w700,
+                      color: colors.onSurfaceVariant,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: _dayLabels.entries.map((entry) {
+                      final selected = _daysOfWeek.contains(entry.key);
+                      return FilterChip(
+                        label: Text(entry.value),
+                        selected: selected,
+                        onSelected: (val) {
+                          setState(() {
+                            if (val) {
+                              _daysOfWeek.add(entry.key);
+                            } else {
+                              _daysOfWeek.remove(entry.key);
+                            }
+                            _errorText = null;
+                          });
+                        },
+                      );
+                    }).toList(),
+                  ),
+                ],
+              ]),
+              const SizedBox(height: 20),
+              Align(
+                alignment: Alignment.centerRight,
+                child: Wrap(
+                  spacing: 10,
+                  runSpacing: 8,
+                  alignment: WrapAlignment.end,
+                  children: [
+                    OutlinedButton(
+                      onPressed: _saving ? null : () => Navigator.of(context).pop(),
+                      style: sheetSecondaryStyle(context),
+                      child: const Text('Cancel'),
+                    ),
+                    FilledButton(
+                      key: const ValueKey('sender-rule-save'),
+                      onPressed: _saving ? null : _save,
+                      style: sheetPrimaryStyle(context).copyWith(
+                        backgroundColor: const WidgetStatePropertyAll(
+                          AppTheme.lightPrimary,
+                        ),
+                        foregroundColor: const WidgetStatePropertyAll(
+                          Colors.white,
+                        ),
+                      ),
+                      child: _saving
+                          ? const SizedBox(
+                              width: 18,
+                              height: 18,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: Colors.white,
+                              ),
+                            )
+                          : const Text('Save Rule'),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+

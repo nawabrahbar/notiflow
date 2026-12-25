@@ -8,6 +8,7 @@ import '../domain/models/dual_app_detection.dart';
 import '../domain/models/insights.dart';
 import '../domain/models/managed_app.dart';
 import '../domain/models/schedule_rule.dart';
+import '../domain/models/sender_rule.dart';
 import '../domain/models/temporary_override.dart';
 import 'notification_platform_interface.dart';
 import 'quick_mute_platform.dart';
@@ -276,6 +277,8 @@ class AndroidNotificationPlatform
     required List<TemporaryOverride> overrides,
     bool unmanagedAppsUntouched = true,
     bool vipEmergencyBypass = true,
+    List<SenderRule> senderRules = const [],
+    SignalImportanceConfig? signalImportance,
   }) async {
     final payload = jsonEncode({
       'managedApps': managedApps.map((a) => a.toJson()).toList(),
@@ -283,6 +286,9 @@ class AndroidNotificationPlatform
       'overrides': overrides.map((o) => o.toJson()).toList(),
       'unmanagedAppsUntouched': unmanagedAppsUntouched,
       'vipEmergencyBypass': vipEmergencyBypass,
+      'senderRules': senderRules.map((r) => r.toJson()).toList(),
+      if (signalImportance != null)
+        'signalImportance': signalImportance.toJson(),
     });
 
     await _channel.invokeMethod<void>('syncSchedules', {'payload': payload});
@@ -463,9 +469,65 @@ class AndroidNotificationPlatform
             (raw['eveningMinutes'] as num?)?.toInt() ??
             DigestNotificationSettings.defaultEveningMinutes,
         weeklyInsightsEnabled: raw['weeklyInsightsEnabled'] as bool? ?? true,
+        onlyIfImportant: raw['onlyIfImportant'] as bool? ?? false,
       );
     } on Exception {
       return null;
+    }
+  }
+
+  static Future<void> saveDigestSettings({
+    bool? enabled,
+    int? morningMinutes,
+    int? eveningMinutes,
+    bool? weeklyInsightsEnabled,
+    bool? onlyIfImportant,
+  }) async {
+    try {
+      await _channel.invokeMethod<void>('saveDigestSettings', {
+        if (enabled != null) 'enabled': enabled,
+        if (morningMinutes != null) 'morningMinutes': morningMinutes,
+        if (eveningMinutes != null) 'eveningMinutes': eveningMinutes,
+        if (weeklyInsightsEnabled != null)
+          'weeklyInsightsEnabled': weeklyInsightsEnabled,
+        if (onlyIfImportant != null) 'onlyIfImportant': onlyIfImportant,
+      });
+    } on Exception {
+      // Keep the previous native value.
+    }
+  }
+
+  /// Returns distinct recent sender names for [packageName] and [userId].
+  static Future<List<String>> getRecentSenders(
+    String packageName, {
+    int userId = 0,
+  }) async {
+    try {
+      final raw = await _channel.invokeMethod<List<dynamic>>(
+        'getRecentSenders',
+        {'packageName': packageName, 'userId': userId},
+      );
+      if (raw == null) return [];
+      return raw.whereType<String>().toList();
+    } on Exception {
+      return [];
+    }
+  }
+
+  /// Updates the importance flag and reason for a recorded activity event.
+  static Future<void> setEventImportance(
+    int eventId, {
+    required bool isImportant,
+    required String reason,
+  }) async {
+    try {
+      await _channel.invokeMethod<void>('setEventImportance', {
+        'id': eventId,
+        'isImportant': isImportant,
+        'reason': reason,
+      });
+    } on Exception {
+      // No-op when running in tests or non-Android platform
     }
   }
 
@@ -769,6 +831,7 @@ class DigestNotificationSettings {
     this.morningMinutes = defaultMorningMinutes,
     this.eveningMinutes = defaultEveningMinutes,
     this.weeklyInsightsEnabled = true,
+    this.onlyIfImportant = false,
   });
 
   final bool enabled;
@@ -776,6 +839,7 @@ class DigestNotificationSettings {
   final int morningMinutes;
   final int eveningMinutes;
   final bool weeklyInsightsEnabled;
+  final bool onlyIfImportant;
 
   DigestNotificationSettings copyWith({
     bool? enabled,
@@ -783,6 +847,7 @@ class DigestNotificationSettings {
     int? morningMinutes,
     int? eveningMinutes,
     bool? weeklyInsightsEnabled,
+    bool? onlyIfImportant,
   }) {
     return DigestNotificationSettings(
       enabled: enabled ?? this.enabled,
@@ -791,6 +856,7 @@ class DigestNotificationSettings {
       eveningMinutes: eveningMinutes ?? this.eveningMinutes,
       weeklyInsightsEnabled:
           weeklyInsightsEnabled ?? this.weeklyInsightsEnabled,
+      onlyIfImportant: onlyIfImportant ?? this.onlyIfImportant,
     );
   }
 }

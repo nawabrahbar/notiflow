@@ -26,7 +26,7 @@ class NotiflowDatabase private constructor(context: Context, prepared: PreparedD
 
     companion object {
         const val DB_NAME = "notiflow.db"
-        private const val DB_VERSION = 10
+        private const val DB_VERSION = 11
         const val RETENTION_MS = 30L * 24 * 60 * 60 * 1000
         private const val MAX_TEXT_LENGTH = 1000
         /** A group summary posted this close to a real message of the same app repeats it. */
@@ -81,6 +81,9 @@ class NotiflowDatabase private constructor(context: Context, prepared: PreparedD
                 digest_read INTEGER NOT NULL DEFAULT 0,
                 activity_revision INTEGER NOT NULL DEFAULT 1,
                 suppressed_summary_revision INTEGER,
+                is_important INTEGER NOT NULL DEFAULT 0,
+                importance_reason TEXT NOT NULL DEFAULT '',
+                sender_name TEXT NOT NULL DEFAULT '',
                 backup_id TEXT NOT NULL UNIQUE
             )
             """.trimIndent()
@@ -152,8 +155,27 @@ class NotiflowDatabase private constructor(context: Context, prepared: PreparedD
         if (oldVersion < 9) {
             db.execSQL("ALTER TABLE notification_events ADD COLUMN suppressed_summary_revision INTEGER")
         }
-        if (oldVersion < 10) {
+        if (oldVersion < 11) {
             createPrivacySettingsTable(db)
+            ensureNotificationEventColumns(db)
+        }
+    }
+
+    private fun ensureNotificationEventColumns(db: SQLiteDatabase) {
+        val existing = mutableSetOf<String>()
+        db.rawQuery("PRAGMA table_info(notification_events)", null).use { cursor ->
+            while (cursor.moveToNext()) {
+                existing.add(cursor.getString(1))
+            }
+        }
+        if ("is_important" !in existing) {
+            db.execSQL("ALTER TABLE notification_events ADD COLUMN is_important INTEGER NOT NULL DEFAULT 0")
+        }
+        if ("importance_reason" !in existing) {
+            db.execSQL("ALTER TABLE notification_events ADD COLUMN importance_reason TEXT NOT NULL DEFAULT ''")
+        }
+        if ("sender_name" !in existing) {
+            db.execSQL("ALTER TABLE notification_events ADD COLUMN sender_name TEXT NOT NULL DEFAULT ''")
         }
     }
 
@@ -218,6 +240,7 @@ class NotiflowDatabase private constructor(context: Context, prepared: PreparedD
     override fun onOpen(db: SQLiteDatabase) {
         super.onOpen(db)
         db.execSQL("CREATE TABLE IF NOT EXISTS migration_state (name TEXT PRIMARY KEY)")
+        ensureNotificationEventColumns(db)
     }
 
     data class EventInput(
@@ -236,7 +259,10 @@ class NotiflowDatabase private constructor(context: Context, prepared: PreparedD
         val timeWindow: String?,
         val isGroupSummary: Boolean,
         val isHistoryOnly: Boolean = false,
-        val userId: Int = 0
+        val userId: Int = 0,
+        val isImportant: Boolean = false,
+        val importanceReason: String = "",
+        val senderName: String = ""
     )
 
     /**
@@ -346,6 +372,9 @@ class NotiflowDatabase private constructor(context: Context, prepared: PreparedD
             if (windowId != null) put("window_id", windowId) else putNull("window_id")
             put("is_group_summary", if (input.isGroupSummary) 1 else 0)
             put("history_only", if (input.isHistoryOnly) 1 else 0)
+            put("is_important", if (input.isImportant) 1 else 0)
+            put("importance_reason", input.importanceReason)
+            put("sender_name", if (sensitive) "" else input.senderName.take(MAX_TEXT_LENGTH))
         }
 
         if (input.isGroupSummary && hasMessageSibling(db, input.packageName, input.userId, input.postTimeMs)) return RecordOutcome(false)
@@ -1266,7 +1295,8 @@ class NotiflowDatabase private constructor(context: Context, prepared: PreparedD
         val summaries = hiddenSummaryVersions(db, "e.post_time_ms >= ?", arrayOf(sinceMs.toString()))
         db.rawQuery(
             "SELECT id, package_name, app_name, title, message, sub_text, category, post_time_ms, action, " +
-                "reason, rule_name, time_window, window_id, delivery, conversation_key, history_only, notification_key, user_id, activity_revision FROM notification_events e " +
+                "reason, rule_name, time_window, window_id, delivery, conversation_key, history_only, notification_key, user_id, activity_revision, " +
+                "is_important, importance_reason, sender_name FROM notification_events e " +
                 "WHERE post_time_ms >= ? AND (is_group_summary = 0 OR suppressed_summary_revision IS NULL OR suppressed_summary_revision != activity_revision) " +
                 "AND NOT (is_group_summary = 1 AND EXISTS (" +
                 "SELECT 1 FROM notification_events s WHERE s.package_name = e.package_name AND s.user_id = e.user_id AND s.is_group_summary = 0 " +
@@ -1307,6 +1337,12 @@ class NotiflowDatabase private constructor(context: Context, prepared: PreparedD
         if (keyIdx >= 0) c.getString(keyIdx)?.takeIf { it.isNotBlank() }?.let { put("notificationKey", it) }
         val revisionIdx = c.getColumnIndex("activity_revision")
         if (revisionIdx >= 0) put("activityRevision", c.getLong(revisionIdx))
+        val importantIdx = c.getColumnIndex("is_important")
+        put("isImportant", importantIdx >= 0 && c.getInt(importantIdx) != 0)
+        val importanceReasonIdx = c.getColumnIndex("importance_reason")
+        put("importanceReason", if (importanceReasonIdx >= 0) (c.getString(importanceReasonIdx) ?: "") else "")
+        val senderNameIdx = c.getColumnIndex("sender_name")
+        put("senderName", if (senderNameIdx >= 0) (c.getString(senderNameIdx) ?: "") else "")
     }
 
     private fun hiddenSummaryVersions(
@@ -1351,9 +1387,11 @@ class NotiflowDatabase private constructor(context: Context, prepared: PreparedD
                 val events = JSONArray()
                 var priority = false
                 var unreadCount = 0
+                var importantCount = 0
                 db.rawQuery(
                     "SELECT id, package_name, app_name, title, message, sub_text, category, post_time_ms, action, " +
-                        "reason, rule_name, time_window, window_id, conversation_key, delivery, history_only, digest_revision, digest_read, notification_key, user_id, activity_revision FROM notification_events " +
+                        "reason, rule_name, time_window, window_id, conversation_key, delivery, history_only, digest_revision, digest_read, notification_key, user_id, activity_revision, " +
+                        "is_important, importance_reason, sender_name FROM notification_events " +
                         "WHERE window_id = ? AND is_group_summary = 0 ORDER BY post_time_ms DESC, id DESC",
                     arrayOf(windowId.toString())
                 ).use { ec ->
@@ -1364,6 +1402,7 @@ class NotiflowDatabase private constructor(context: Context, prepared: PreparedD
                             put("hiddenSummaryVersions", summaries[ec.getLong(0)] ?: JSONArray())
                         })
                         if (ec.getInt(17) == 0) unreadCount++
+                        if (ec.getInt(21) != 0) importantCount++
                         if (isPriority(ec.getString(6) ?: "", ec.getString(13) ?: "")) priority = true
                     }
                 }
@@ -1377,6 +1416,7 @@ class NotiflowDatabase private constructor(context: Context, prepared: PreparedD
                     put("endMs", c.getLong(5))
                     put("reviewed", unreadCount == 0)
                     put("unreadCount", unreadCount)
+                    put("importantCount", importantCount)
                     put("isPriority", priority)
                     put("count", events.length())
                     put("events", events)
@@ -1384,6 +1424,45 @@ class NotiflowDatabase private constructor(context: Context, prepared: PreparedD
             }
         }
         return windows.toString()
+    }
+
+    @Synchronized
+    fun getRecentSenders(packageName: String, userId: Int = 0): List<String> {
+        val seen = LinkedHashSet<String>()
+        readableDatabase.rawQuery(
+            "SELECT sender_name, title FROM notification_events " +
+                "WHERE package_name = ? AND user_id = ? AND is_group_summary = 0 " +
+                "ORDER BY post_time_ms DESC, id DESC LIMIT 200",
+            arrayOf(packageName, userId.toString())
+        ).use { c ->
+            while (c.moveToNext()) {
+                val sender = c.getString(0)?.trim().orEmpty()
+                val title = c.getString(1)?.trim().orEmpty()
+                val candidate = when {
+                    sender.isNotEmpty() && sender != SensitiveContent.HIDDEN -> sender
+                    title.isNotEmpty() && title != SensitiveContent.HIDDEN -> title
+                    else -> ""
+                }
+                if (candidate.isNotEmpty() && seen.none { it.equals(candidate, ignoreCase = true) }) {
+                    seen.add(candidate)
+                    if (seen.size >= 40) break
+                }
+            }
+        }
+        return seen.toList()
+    }
+
+    @Synchronized
+    fun updateEventImportance(eventId: Long, isImportant: Boolean, reason: String) {
+        writableDatabase.update(
+            "notification_events",
+            ContentValues().apply {
+                put("is_important", if (isImportant) 1 else 0)
+                put("importance_reason", reason)
+            },
+            "id = ?",
+            arrayOf(eventId.toString())
+        )
     }
 
     /** Marks ended windows as reviewed; windows still running are left unreviewed. */
@@ -1441,7 +1520,15 @@ class NotiflowDatabase private constructor(context: Context, prepared: PreparedD
 
     data class OpenWindow(val id: Long, val packageName: String, val startMs: Long, val endMs: Long, val userId: Int = 0)
 
-    data class DueWindow(val id: Long, val packageName: String, val appName: String, val endMs: Long, val count: Int, val events: List<DigestEventVersion>)
+    data class DueWindow(
+        val id: Long,
+        val packageName: String,
+        val appName: String,
+        val endMs: Long,
+        val count: Int,
+        val events: List<DigestEventVersion>,
+        val importantCount: Int = 0
+    )
 
     data class WeeklyInsightsSummary(
         val enabled: Boolean,
@@ -1702,13 +1789,15 @@ class NotiflowDatabase private constructor(context: Context, prepared: PreparedD
     private fun queryDigestWindows(where: String, args: Array<String>): List<DueWindow> {
         val result = mutableListOf<DueWindow>()
         readableDatabase.rawQuery(
-            "SELECT w.id, w.package_name, w.app_name, w.end_ms, (SELECT COUNT(*) FROM notification_events e " +
-                "WHERE e.window_id = w.id AND e.is_group_summary = 0 AND e.digest_read = 0) AS cnt FROM rule_windows w WHERE $where " +
-                "ORDER BY w.end_ms",
+            "SELECT w.id, w.package_name, w.app_name, w.end_ms, " +
+                "(SELECT COUNT(*) FROM notification_events e WHERE e.window_id = w.id AND e.is_group_summary = 0 AND e.digest_read = 0) AS cnt, " +
+                "(SELECT COUNT(*) FROM notification_events e WHERE e.window_id = w.id AND e.is_group_summary = 0 AND e.digest_read = 0 AND e.is_important = 1) AS imp_cnt " +
+                "FROM rule_windows w WHERE $where ORDER BY w.end_ms",
             args
         ).use { c ->
             while (c.moveToNext()) {
                 val count = c.getInt(4)
+                val importantCount = c.getInt(5)
                 if (count > 0) {
                     val id = c.getLong(0)
                     val events = mutableListOf<DigestEventVersion>()
@@ -1716,7 +1805,7 @@ class NotiflowDatabase private constructor(context: Context, prepared: PreparedD
                         "SELECT id, digest_revision FROM notification_events WHERE window_id = ? AND is_group_summary = 0 AND digest_read = 0",
                         arrayOf(id.toString())
                     ).use { ec -> while (ec.moveToNext()) events.add(DigestEventVersion(ec.getLong(0), ec.getLong(1))) }
-                    result.add(DueWindow(id, c.getString(1), c.getString(2) ?: "", c.getLong(3), count, events))
+                    result.add(DueWindow(id, c.getString(1), c.getString(2) ?: "", c.getLong(3), count, events, importantCount))
                 }
             }
         }

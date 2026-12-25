@@ -54,6 +54,31 @@ data class NativeOverride(
     val endMs: Long
 )
 
+data class NativeSenderRule(
+    val id: String,
+    val appKey: String,
+    val packageName: String,
+    val userId: Int = 0,
+    val senderPattern: String,
+    val isGroup: Boolean = false,
+    val isVip: Boolean = false,
+    val mode: String, // allDayAllow, allDayBlock, allowDuring, blockDuring
+    val startTime: NativeTimeOfDay? = null,
+    val endTime: NativeTimeOfDay? = null,
+    val daysOfWeek: Set<Int> = setOf(1, 2, 3, 4, 5, 6, 7),
+    val isOvernight: Boolean = false,
+    val strongAlert: Boolean = false,
+    val enabled: Boolean = true
+)
+
+data class NativeSignalImportanceConfig(
+    val importantKeywords: List<String> = emptyList(),
+    val ignoredKeywords: List<String> = emptyList(),
+    val importantSenders: Map<String, List<String>> = emptyMap(),
+    val ignoredSenders: Map<String, List<String>> = emptyMap(),
+    val gentleAlertForImportant: Boolean = false
+)
+
 data class NativeEvaluationDecision(
     val shouldBlock: Boolean,
     val isManagedOrOverridden: Boolean,
@@ -90,6 +115,14 @@ class NativeScheduleEvaluator {
         private set
 
     @Volatile
+    var cachedSenderRules: List<NativeSenderRule> = emptyList()
+        private set
+
+    @Volatile
+    var cachedSignalImportance: NativeSignalImportanceConfig = NativeSignalImportanceConfig()
+        private set
+
+    @Volatile
     var unmanagedAppsUntouched: Boolean = true
         private set
 
@@ -103,6 +136,8 @@ class NativeScheduleEvaluator {
             cachedApps = emptyMap()
             cachedRules = emptyList()
             cachedOverrides = emptyMap()
+            cachedSenderRules = emptyList()
+            cachedSignalImportance = NativeSignalImportanceConfig()
             unmanagedAppsUntouched = true
             vipEmergencyBypass = true
             return
@@ -195,9 +230,97 @@ class NativeScheduleEvaluator {
                 }
             }
             cachedOverrides = overridesMap
+
+            // 4. Sender / Group Rules (optional for backwards compatibility)
+            val senderRulesArray = root.optJSONArray("senderRules")
+            val senderRulesList = mutableListOf<NativeSenderRule>()
+            if (senderRulesArray != null) {
+                for (i in 0 until senderRulesArray.length()) {
+                    val obj = senderRulesArray.optJSONObject(i) ?: continue
+                    val pkg = obj.optString("packageName", "").trim()
+                    val uid = obj.optInt("userId", 0)
+                    val appKey = obj.optString("appKey", "").trim().ifEmpty {
+                        if (pkg.isNotEmpty()) appKeyFor(pkg, uid) else ""
+                    }
+                    val pattern = obj.optString("senderPattern", obj.optString("sender", "")).trim()
+                    if (appKey.isEmpty() || pattern.isEmpty()) continue
+                    val startObj = obj.optJSONObject("startTime")
+                    val endObj = obj.optJSONObject("endTime")
+                    val startTime = if (startObj != null) {
+                        NativeTimeOfDay(startObj.optInt("hour", 0), startObj.optInt("minute", 0))
+                    } else null
+                    val endTime = if (endObj != null) {
+                        NativeTimeOfDay(endObj.optInt("hour", 23), endObj.optInt("minute", 59))
+                    } else null
+                    val daysArray = obj.optJSONArray("daysOfWeek")
+                    val daysSet = mutableSetOf<Int>()
+                    if (daysArray != null) {
+                        for (d in 0 until daysArray.length()) {
+                            daysSet.add(daysArray.optInt(d))
+                        }
+                    }
+                    val effectiveDays = if (daysSet.isEmpty()) setOf(1, 2, 3, 4, 5, 6, 7) else daysSet
+                    val isOvernight = startTime != null && endTime != null && startTime > endTime
+                    senderRulesList.add(
+                        NativeSenderRule(
+                            id = obj.optString("id", "sender_$i"),
+                            appKey = appKey,
+                            packageName = pkg,
+                            userId = uid,
+                            senderPattern = pattern,
+                            isGroup = obj.optBoolean("isGroup", false),
+                            isVip = obj.optBoolean("isVip", false),
+                            mode = obj.optString("mode", "allDayAllow"),
+                            startTime = startTime,
+                            endTime = endTime,
+                            daysOfWeek = effectiveDays,
+                            isOvernight = isOvernight,
+                            strongAlert = obj.optBoolean("strongAlert", false),
+                            enabled = obj.optBoolean("enabled", true)
+                        )
+                    )
+                }
+            }
+            cachedSenderRules = senderRulesList
+
+            // 5. Signal Importance Config (optional for backwards compatibility)
+            val signalObj = root.optJSONObject("signalImportance")
+            cachedSignalImportance = if (signalObj != null) {
+                NativeSignalImportanceConfig(
+                    importantKeywords = parseStringList(signalObj.optJSONArray("importantKeywords")),
+                    ignoredKeywords = parseStringList(signalObj.optJSONArray("ignoredKeywords")),
+                    importantSenders = parseStringListMap(signalObj.optJSONObject("importantSenders")),
+                    ignoredSenders = parseStringListMap(signalObj.optJSONObject("ignoredSenders")),
+                    gentleAlertForImportant = signalObj.optBoolean("gentleAlertForImportant", false)
+                )
+            } else {
+                NativeSignalImportanceConfig()
+            }
         } catch (e: Exception) {
             // Gracefully ignore parse error in background
         }
+    }
+
+    private fun parseStringList(arr: org.json.JSONArray?): List<String> {
+        if (arr == null) return emptyList()
+        val list = mutableListOf<String>()
+        for (i in 0 until arr.length()) {
+            val s = arr.optString(i, "").trim()
+            if (s.isNotEmpty()) list.add(s)
+        }
+        return list
+    }
+
+    private fun parseStringListMap(obj: JSONObject?): Map<String, List<String>> {
+        if (obj == null) return emptyMap()
+        val map = mutableMapOf<String, List<String>>()
+        val keys = obj.keys()
+        while (keys.hasNext()) {
+            val k = keys.next()
+            val list = parseStringList(obj.optJSONArray(k))
+            if (list.isNotEmpty()) map[k] = list
+        }
+        return map
     }
 
     private fun parseTimestampMs(obj: JSONObject, keyIso: String, keyMs: String): Long {
@@ -265,12 +388,95 @@ class NativeScheduleEvaluator {
             ?: cachedApps.entries.firstOrNull { it.key.equals(key, ignoreCase = true) }?.value
     }
 
+    fun isVipSender(
+        packageName: String,
+        userId: Int = 0,
+        title: String = "",
+        conversationTitle: String = "",
+        subText: String = ""
+    ): Boolean {
+        return findMatchingSenderRules(packageName, userId, title, conversationTitle, subText)
+            .any { it.isVip }
+    }
+
+    private fun findMatchingSenderRules(
+        packageName: String,
+        userId: Int,
+        title: String,
+        conversationTitle: String,
+        subText: String
+    ): List<NativeSenderRule> {
+        if (cachedSenderRules.isEmpty()) return emptyList()
+        if (title.isBlank() && conversationTitle.isBlank() && subText.isBlank()) return emptyList()
+        val appKey = appKeyFor(packageName, userId)
+        return cachedSenderRules.filter { rule ->
+            rule.enabled &&
+                (rule.appKey.equals(appKey, ignoreCase = true) ||
+                    (rule.userId == userId && rule.packageName.equals(packageName, ignoreCase = true))) &&
+                matchesSender(rule, title, conversationTitle, subText)
+        }
+    }
+
+    private fun matchesSender(
+        rule: NativeSenderRule,
+        title: String,
+        conversationTitle: String,
+        subText: String
+    ): Boolean {
+        val pattern = rule.senderPattern.trim()
+        if (pattern.isEmpty()) return false
+        val candidates = if (rule.isGroup) {
+            listOf(conversationTitle, subText, title)
+        } else {
+            listOf(title, conversationTitle, subText)
+        }.map { it.trim() }.filter { it.isNotEmpty() }
+        return candidates.any { candidate ->
+            candidate.equals(pattern, ignoreCase = true) ||
+                (pattern.length >= 2 && candidate.contains(pattern, ignoreCase = true))
+        }
+    }
+
+    private fun isSenderRuleMatching(
+        rule: NativeSenderRule,
+        todayIso: Int,
+        yesterdayIso: Int,
+        currentTime: NativeTimeOfDay
+    ): Boolean {
+        if (rule.mode == "allDayAllow" || rule.mode == "allDayBlock") {
+            return rule.daysOfWeek.isEmpty() || rule.daysOfWeek.contains(todayIso)
+        }
+        val start = rule.startTime ?: return rule.daysOfWeek.isEmpty() || rule.daysOfWeek.contains(todayIso)
+        val end = rule.endTime ?: return rule.daysOfWeek.isEmpty() || rule.daysOfWeek.contains(todayIso)
+        if (!rule.isOvernight) {
+            if (!rule.daysOfWeek.contains(todayIso)) return false
+            return currentTime >= start && currentTime <= end
+        }
+        if (rule.daysOfWeek.contains(todayIso) && currentTime >= start) return true
+        if (rule.daysOfWeek.contains(yesterdayIso) && currentTime <= end) return true
+        return false
+    }
+
+    private fun formatSenderRuleWindow(rule: NativeSenderRule): String {
+        if (rule.mode == "allDayAllow" || rule.mode == "allDayBlock" || rule.startTime == null || rule.endTime == null) {
+            return "All Day"
+        }
+        return String.format(
+            "%02d:%02d - %02d:%02d",
+            rule.startTime.hour,
+            rule.startTime.minute,
+            rule.endTime.hour,
+            rule.endTime.minute
+        )
+    }
+
     fun evaluateNotification(
         packageName: String,
         postTimeMs: Long,
         category: String = "",
         title: String = "",
-        userId: Int = 0
+        userId: Int = 0,
+        conversationTitle: String = "",
+        subText: String = ""
     ): NativeEvaluationDecision {
         // Keep the legacy repeat-caller implementation below dormant for future research.
         if (isCallNotification(category, false)) {
@@ -291,6 +497,27 @@ class NativeScheduleEvaluator {
                 shouldBlock = false,
                 isManagedOrOverridden = true,
                 reason = "Unmanaged or paused app"
+            )
+        }
+
+        val cal = Calendar.getInstance().apply { timeInMillis = postTimeMs }
+        val dayOfWeek = cal.get(Calendar.DAY_OF_WEEK)
+        val todayIso = if (dayOfWeek == Calendar.SUNDAY) 7 else dayOfWeek - 1
+        val yesterdayIso = if (todayIso == 1) 7 else todayIso - 1
+        val currentTime = NativeTimeOfDay(cal.get(Calendar.HOUR_OF_DAY), cal.get(Calendar.MINUTE))
+
+        val matchingSenderRules = findMatchingSenderRules(packageName, userId, title, conversationTitle, subText)
+
+        // Priority 1: VIP breakthrough (breaks through BLOCK rules, Permanent Block, Quick Mute, and Strict Mode)
+        val vipRule = matchingSenderRules.firstOrNull { rule ->
+            rule.isVip && (rule.mode == "allDayAllow" || isSenderRuleMatching(rule, todayIso, yesterdayIso, currentTime))
+        }
+        if (vipRule != null) {
+            return NativeEvaluationDecision(
+                shouldBlock = false,
+                isManagedOrOverridden = true,
+                reason = "Allowed: VIP breakthrough",
+                ruleName = "VIP"
             )
         }
 
@@ -364,6 +591,49 @@ class NativeScheduleEvaluator {
             )
         }
 
+        // Priority 2: Per-Contact / Group Rule (!isVip) before app-level rules
+        val nonVipSenderRules = matchingSenderRules.filter { !it.isVip }
+        if (nonVipSenderRules.isNotEmpty()) {
+            val senderBlockRules = nonVipSenderRules.filter { it.mode == "blockDuring" || it.mode == "allDayBlock" }
+            for (rule in senderBlockRules) {
+                if (isSenderRuleMatching(rule, todayIso, yesterdayIso, currentTime)) {
+                    val window = formatSenderRuleWindow(rule)
+                    return NativeEvaluationDecision(
+                        shouldBlock = true,
+                        isManagedOrOverridden = true,
+                        reason = "Blocked sender ‘${rule.senderPattern}’ ($window)",
+                        ruleName = rule.senderPattern,
+                        timeWindow = window
+                    )
+                }
+            }
+            val senderAllowRules = nonVipSenderRules.filter { it.mode == "allowDuring" || it.mode == "allDayAllow" }
+            if (senderAllowRules.isNotEmpty()) {
+                for (rule in senderAllowRules) {
+                    if (isSenderRuleMatching(rule, todayIso, yesterdayIso, currentTime)) {
+                        val window = formatSenderRuleWindow(rule)
+                        return NativeEvaluationDecision(
+                            shouldBlock = false,
+                            isManagedOrOverridden = true,
+                            reason = "Allowed sender ‘${rule.senderPattern}’ ($window)",
+                            ruleName = rule.senderPattern,
+                            timeWindow = window
+                        )
+                    }
+                }
+                val firstAllow = senderAllowRules.first()
+                val window = formatSenderRuleWindow(firstAllow)
+                return NativeEvaluationDecision(
+                    shouldBlock = true,
+                    isManagedOrOverridden = true,
+                    reason = "Blocked sender ‘${firstAllow.senderPattern}’ outside allow window ($window)",
+                    ruleName = firstAllow.senderPattern,
+                    timeWindow = window
+                )
+            }
+        }
+
+        // Priority 3: App-level rules
         val activeRules = cachedRules.filter { it.appId == app.id && it.enabled }
         if (activeRules.isEmpty()) {
             return NativeEvaluationDecision(
@@ -372,12 +642,6 @@ class NativeScheduleEvaluator {
                 reason = "Allowed (no active schedule rules)"
             )
         }
-
-        val cal = Calendar.getInstance().apply { timeInMillis = postTimeMs }
-        val dayOfWeek = cal.get(Calendar.DAY_OF_WEEK)
-        val todayIso = if (dayOfWeek == Calendar.SUNDAY) 7 else dayOfWeek - 1
-        val yesterdayIso = if (todayIso == 1) 7 else todayIso - 1
-        val currentTime = NativeTimeOfDay(cal.get(Calendar.HOUR_OF_DAY), cal.get(Calendar.MINUTE))
 
         val allowRules = activeRules.filter { it.mode == "allowDuring" || it.mode == "allDayAllow" }
         val blockRules = activeRules.filter { it.mode == "blockDuring" || it.mode == "allDayBlock" }
@@ -773,7 +1037,10 @@ class NativeScheduleStore(context: Context) {
         category: String = "",
         notificationKey: String = "",
         canSnooze: Boolean = false,
-        userId: Int = 0
+        userId: Int = 0,
+        title: String = "",
+        conversationTitle: String = "",
+        subText: String = ""
     ): FastPathDecision {
         reloadIfChanged()
         val snapshot = lastLoadedPayload
@@ -781,7 +1048,10 @@ class NativeScheduleStore(context: Context) {
             packageName = packageName,
             postTimeMs = evaluationTimeMs,
             category = category,
-            userId = userId
+            title = title,
+            userId = userId,
+            conversationTitle = conversationTitle,
+            subText = subText
         )
         val heldRelease = if (notificationKey.isNotBlank()) heldKeys[notificationKey] else null
         val isKnownHeld = heldRelease != null &&
@@ -837,7 +1107,11 @@ class NativeScheduleStore(context: Context) {
         fast: FastPathDecision,
         hiddenAction: FastHideOutcome,
         controller: HeldNotificationController? = null,
-        userId: Int = 0
+        userId: Int = 0,
+        conversationTitle: String = "",
+        isImportant: Boolean = false,
+        importanceReason: String = "",
+        senderName: String = ""
     ) = synchronized(resetLock) {
         if (fast.resetGeneration != resetGeneration) return@synchronized
         reloadIfChanged()
@@ -859,7 +1133,9 @@ class NativeScheduleStore(context: Context) {
                 postTimeMs = nowMs,
                 category = category,
                 title = title,
-                userId = userId
+                userId = userId,
+                conversationTitle = conversationTitle,
+                subText = subText
             )
             if (!latestDecision.shouldBlock) {
                 controller?.snooze(notificationKey, DigestPlanner.RELEASE_NOW_MS)
@@ -947,7 +1223,10 @@ class NativeScheduleStore(context: Context) {
                 notificationKey = notificationKey,
                 conversationKey = conversationKey,
                 isHistoryOnly = evaluator.isHistoryOnlyPackage(packageName, userId),
-                userId = userId
+                userId = userId,
+                isImportant = isImportant,
+                importanceReason = importanceReason,
+                senderName = senderName
             )
         }
 
@@ -1306,6 +1585,34 @@ class NativeScheduleStore(context: Context) {
         return window
     }
 
+    fun classifyImportance(
+        packageName: String,
+        userId: Int,
+        title: String,
+        message: String,
+        subText: String,
+        conversationTitle: String,
+        senderName: String,
+        burstCount: Int
+    ): ImportanceResult {
+        reloadIfChanged()
+        val isVip = evaluator.isVipSender(packageName, userId, title, conversationTitle, subText)
+        val cfg = evaluator.cachedSignalImportance
+        return SignalImportance.classify(
+            title = title,
+            message = message,
+            subText = subText,
+            isVip = isVip,
+            burstCount = burstCount,
+            importantKeywords = cfg.importantKeywords,
+            ignoredKeywords = cfg.ignoredKeywords,
+            importantSenders = cfg.importantSenders,
+            ignoredSenders = cfg.ignoredSenders,
+            appKey = appKeyFor(packageName, userId),
+            senderName = senderName
+        )
+    }
+
     @Synchronized
     fun recordTriageEvent(
         packageName: String,
@@ -1323,7 +1630,10 @@ class NativeScheduleStore(context: Context) {
         notificationKey: String = "",
         conversationKey: String = "",
         isHistoryOnly: Boolean = false,
-        userId: Int = 0
+        userId: Int = 0,
+        isImportant: Boolean = false,
+        importanceReason: String = "",
+        senderName: String = ""
     ): Long? {
         return try {
             val displayName = if (userId != 0 && appName.isNotBlank() && appName != packageName &&
@@ -1352,7 +1662,10 @@ class NativeScheduleStore(context: Context) {
                     timeWindow = timeWindow,
                     isGroupSummary = isGroupSummary,
                     isHistoryOnly = isHistoryOnly,
-                    userId = userId
+                    userId = userId,
+                    isImportant = isImportant,
+                    importanceReason = importanceReason,
+                    senderName = senderName
                 ),
                 windowId,
                 DEDUP_WINDOW_MS
@@ -1444,7 +1757,7 @@ class NativeScheduleStore(context: Context) {
         check(heldKeysToRelease.isEmpty() || controller != null) {
             "Notification access is needed to release held notifications"
         }
-        val emptyPayload = """{"managedApps":[],"schedules":[],"overrides":[],"unmanagedAppsUntouched":true,"vipEmergencyBypass":true}"""
+        val emptyPayload = """{"managedApps":[],"schedules":[],"overrides":[],"senderRules":[],"signalImportance":{},"unmanagedAppsUntouched":true,"vipEmergencyBypass":true}"""
         check(prefs.edit().putString(KEY_PAYLOAD, emptyPayload)
             .remove(KEY_ACTIVITY_LOG).remove(KEY_LAST_PRUNE_MS).commit()) {
             "Could not reset native schedule settings"

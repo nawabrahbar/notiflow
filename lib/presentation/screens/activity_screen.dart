@@ -236,6 +236,7 @@ class ActivityScreen extends StatefulWidget {
 class ActivityScreenState extends State<ActivityScreen>
     with WidgetsBindingObserver {
   String _selectedFilter = 'all';
+  bool _highlightOnlyImportant = false;
   bool _historyFabExtended = true;
   final _historyActionKey = GlobalKey<SlidingFloatingActionState>();
   final ScrollController _filterScrollController = ScrollController();
@@ -435,8 +436,9 @@ class ActivityScreenState extends State<ActivityScreen>
   }
 
   /// Switches to the Digest filter (used by the Dashboard "review now" card).
-  void showDigest() {
+  void showDigest({bool onlyImportant = false}) {
     if (!mounted) return;
+    setState(() => _highlightOnlyImportant = onlyImportant);
     _selectFilter('digest');
     _loadNativeEvents();
   }
@@ -602,10 +604,12 @@ class ActivityScreenState extends State<ActivityScreen>
           ? 'Recorded for history, no app-specific rules'
           : storedReason;
 
+      final appKey = userId == 0 ? pkg : '$pkg#$userId';
       return <String, dynamic>{
         'id': raw['id']?.toString() ?? '',
         'packageName': pkg,
         'userId': userId,
+        'appKey': appKey,
         'icon': appIconFallback(displayName, context: AppIconContext.activity),
         'iconBytes': iconBytes,
         'appName': displayName,
@@ -613,6 +617,7 @@ class ActivityScreenState extends State<ActivityScreen>
         'notifTitle': (raw['title'] as String?)?.trim() ?? '',
         'notifMessage': (raw['message'] as String?)?.trim() ?? '',
         'subText': (raw['subText'] as String?)?.trim() ?? '',
+        'senderName': (raw['senderName'] as String?)?.trim() ?? '',
         'conversationKey': (raw['conversationKey'] as String?)?.trim() ?? '',
         'notificationKey': (raw['notificationKey'] as String?)?.trim() ?? '',
         'time': _formatShortTime(dt),
@@ -620,6 +625,8 @@ class ActivityScreenState extends State<ActivityScreen>
         'timestampMs': tsMs,
         'isBlocked': isBlocked,
         'isHistoryOnly': raw['isHistoryOnly'] == true,
+        'isImportant': raw['isImportant'] == true,
+        'importanceReason': (raw['importanceReason'] as String?)?.trim() ?? '',
         'digestRead': raw['digestRead'] == true,
         'digestRevision': (raw['digestRevision'] as num?)?.toInt() ?? 1,
         'activityRevision': (raw['activityRevision'] as num?)?.toInt(),
@@ -837,6 +844,162 @@ class ActivityScreenState extends State<ActivityScreen>
           ),
         ],
       ),
+    );
+  }
+
+  bool _isVipBreakthrough(Map<String, dynamic> evt) =>
+      (evt['reason'] as String? ?? '').trim() == 'Allowed: VIP breakthrough';
+
+  Widget _vipBadge(bool isDark) {
+    final bg = isDark
+        ? AppTheme.darkPrimary.withValues(alpha: 0.2)
+        : AppTheme.lightPrimary.withValues(alpha: 0.14);
+    final fg = isDark ? AppTheme.darkPrimary : AppTheme.lightPrimary;
+    return Container(
+      key: const ValueKey('activity-vip-badge'),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: fg.withValues(alpha: 0.35)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(Icons.star_rounded, size: 12, color: fg),
+          const SizedBox(width: 4),
+          Text(
+            'VIP',
+            style: GoogleFonts.plusJakartaSans(
+              fontSize: 10.5,
+              fontWeight: FontWeight.w800,
+              color: fg,
+              letterSpacing: 0.5,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _importanceBadge(String reason, bool isDark) {
+    final label = reason.trim().isNotEmpty ? reason.trim() : 'Important';
+    final bg = isDark
+        ? AppTheme.darkPrimaryContainer.withValues(alpha: 0.25)
+        : AppTheme.lightPrimaryContainer.withValues(alpha: 0.35);
+    final fg = isDark ? AppTheme.darkPrimary : const Color(0xFF623F18);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: fg.withValues(alpha: 0.3)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(Icons.bolt_rounded, size: 12, color: fg),
+          const SizedBox(width: 4),
+          Text(
+            label,
+            style: GoogleFonts.plusJakartaSans(
+              fontSize: 10.5,
+              fontWeight: FontWeight.w700,
+              color: fg,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _toggleEventImportance(
+    Map<String, dynamic> evt, {
+    required bool isImportant,
+  }) async {
+    final reason = isImportant ? 'Marked important' : 'Marked not important';
+    final ids = _eventIds(evt);
+    final targetIds = ids.isNotEmpty
+        ? ids
+        : [
+            if ((evt['id']?.toString() ?? '').isNotEmpty)
+              evt['id'].toString(),
+          ];
+
+    for (final rawId in targetIds) {
+      final parsedId = int.tryParse(rawId);
+      if (parsedId != null && parsedId > 0) {
+        await AndroidNotificationPlatform.setEventImportance(
+          parsedId,
+          isImportant: isImportant,
+          reason: reason,
+        );
+      }
+    }
+
+    final pkg = (evt['packageName'] as String? ?? '').trim();
+    final userId = (evt['userId'] as num?)?.toInt() ?? 0;
+    final appKey = (evt['appKey'] as String? ?? '').trim().isNotEmpty
+        ? (evt['appKey'] as String).trim()
+        : (userId == 0 ? pkg : '$pkg#$userId');
+    final senderName =
+        ((evt['senderName'] as String?)?.trim().isNotEmpty == true
+                ? evt['senderName'] as String
+                : evt['notifTitle'] as String? ?? '')
+            .trim();
+    if (appKey.isNotEmpty && senderName.isNotEmpty) {
+      await widget.repository.markSenderImportant(
+        appKey,
+        senderName,
+        isImportant,
+      );
+    }
+
+    if (!mounted) return;
+    final idSet = targetIds.toSet();
+    setState(() {
+      _rawLogs = _rawLogs
+          .map(
+            (e) => idSet.contains(e['id']?.toString() ?? '')
+                ? {
+                    ...e,
+                    'isImportant': isImportant,
+                    'importanceReason': reason,
+                  }
+                : e,
+          )
+          .toList();
+      _rawDigest = _rawDigest
+          .map(
+            (w) => DigestWindow(
+              id: w.id,
+              packageName: w.packageName,
+              appName: w.appName,
+              ruleName: w.ruleName,
+              start: w.start,
+              end: w.end,
+              reviewed: w.reviewed,
+              isPriority: w.isPriority,
+              events: w.events
+                  .map(
+                    (e) => idSet.contains(e['id']?.toString() ?? '')
+                        ? {
+                            ...e,
+                            'isImportant': isImportant,
+                            'importanceReason': reason,
+                          }
+                        : e,
+                  )
+                  .toList(),
+            ),
+          )
+          .toList();
+      _rebuildDisplay();
+    });
+    _loadNativeEvents();
+    AppToast.show(
+      context,
+      message: isImportant ? 'Marked as important.' : 'Marked as not important.',
     );
   }
 
@@ -1647,6 +1810,41 @@ class ActivityScreenState extends State<ActivityScreen>
                     if (_eventIds(evt).isNotEmpty ||
                         (packageName.isNotEmpty && !isUninstalled)) ...[
                       const SizedBox(height: 14),
+                      if (_eventIds(evt).isNotEmpty) ...[
+                        SizedBox(
+                          width: double.infinity,
+                          child: OutlinedButton.icon(
+                            key: const ValueKey(
+                              'activity-detail-importance-button',
+                            ),
+                            style: OutlinedButton.styleFrom(
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                            ),
+                            onPressed: () {
+                              final nextImportant = evt['isImportant'] != true;
+                              Navigator.pop(ctx);
+                              _toggleEventImportance(
+                                evt,
+                                isImportant: nextImportant,
+                              );
+                            },
+                            icon: Icon(
+                              evt['isImportant'] == true
+                                  ? Icons.notifications_off_outlined
+                                  : Icons.bolt_rounded,
+                              size: 18,
+                            ),
+                            label: Text(
+                              evt['isImportant'] == true
+                                  ? 'Not important'
+                                  : 'This was important',
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                      ],
                       Row(
                         children: [
                           if (packageName.isNotEmpty && !isUninstalled) ...[
@@ -2527,28 +2725,256 @@ class ActivityScreenState extends State<ActivityScreen>
         message: 'Nothing to catch up on. Notifications silenced by active and ended rules are grouped here by app.',
       );
     }
+
+    final importantItems = <({DigestWindow window, Map<String, dynamic> evt})>[];
+    for (final window in _digest) {
+      final events = _digestEvents[window.id] ?? const [];
+      for (final evt in events) {
+        if (evt['isImportant'] == true) {
+          importantItems.add((window: window, evt: evt));
+        }
+      }
+    }
+
+    final accent = isDark ? AppTheme.darkPrimary : AppTheme.lightPrimary;
+    final hasImportant = importantItems.isNotEmpty;
+
     return HeaderScrollTransition(
-      child: ListView.separated(
+      child: ListView(
         padding: EdgeInsets.only(
           top: 4,
           bottom: 12 + MediaQuery.paddingOf(context).bottom,
         ),
-        itemCount: _digest.length,
-        separatorBuilder: (_, _) => const SizedBox(height: 12),
-        itemBuilder: (context, index) {
-          final window = _digest[index];
-          final card = _buildDigestCard(window, isDark, textMain, textMuted);
-          if (activityFilters.value.unreadOnly &&
-              _pinnedDigestVersions.containsKey(window.id)) {
-            return card;
-          }
-          return _swipeToDelete(
-            key: ValueKey('digest-${window.id}'),
-            radius: BorderRadius.circular(12),
-            onDelete: () => _deleteDigestWindow(window),
-            child: card,
-          );
-        },
+        children: [
+          if (hasImportant) ...[
+            Container(
+              key: const ValueKey('digest-only-important-section'),
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: _highlightOnlyImportant
+                    ? accent.withValues(alpha: isDark ? 0.14 : 0.08)
+                    : (isDark
+                          ? const Color(0xFF1A211D)
+                          : AppTheme.lightSurfaceContainerLow),
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(
+                  color: _highlightOnlyImportant
+                      ? accent.withValues(alpha: 0.65)
+                      : accent.withValues(alpha: isDark ? 0.3 : 0.25),
+                  width: _highlightOnlyImportant ? 1.5 : 1,
+                ),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Icon(Icons.bolt_rounded, size: 18, color: accent),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          'ONLY IMPORTANT (${importantItems.length})',
+                          style: GoogleFonts.plusJakartaSans(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: 0.8,
+                            color: accent,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  for (var i = 0; i < importantItems.length; i++) ...[
+                    if (i > 0)
+                      Divider(
+                        height: 16,
+                        color: isDark
+                            ? const Color(0xFF2A362F)
+                            : AppTheme.lightOutlineVariant.withValues(
+                                alpha: 0.4,
+                              ),
+                      ),
+                    _buildDigestImportantItem(
+                      importantItems[i].window,
+                      importantItems[i].evt,
+                      isDark,
+                      textMain,
+                      textMuted,
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            const SizedBox(height: 16),
+            Text(
+              'EVERYTHING ELSE',
+              style: GoogleFonts.plusJakartaSans(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w700,
+                letterSpacing: 0.8,
+                color: textMuted,
+              ),
+            ),
+            const SizedBox(height: 8),
+          ],
+          for (var i = 0; i < _digest.length; i++) ...[
+            if (i > 0) const SizedBox(height: 12),
+            Builder(
+              builder: (context) {
+                final window = _digest[i];
+                final card = _buildDigestCard(
+                  window,
+                  isDark,
+                  textMain,
+                  textMuted,
+                );
+                if (activityFilters.value.unreadOnly &&
+                    _pinnedDigestVersions.containsKey(window.id)) {
+                  return card;
+                }
+                return _swipeToDelete(
+                  key: ValueKey('digest-${window.id}'),
+                  radius: BorderRadius.circular(12),
+                  onDelete: () => _deleteDigestWindow(window),
+                  child: card,
+                );
+              },
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildDigestImportantItem(
+    DigestWindow window,
+    Map<String, dynamic> evt,
+    bool isDark,
+    Color textMain,
+    Color textMuted,
+  ) {
+    final appName = evt['appName'] as String? ?? window.displayName;
+    final iconBytes = evt['iconBytes'] as Uint8List?;
+    final title = (evt['notifTitle'] as String? ?? '').trim();
+    final message = (evt['notifMessage'] as String? ?? '').trim();
+    final importanceReason = (evt['importanceReason'] as String? ?? '').trim();
+    final notificationKey = (evt['notificationKey'] as String? ?? '').trim();
+
+    return InkWell(
+      onTap: () => AndroidNotificationPlatform.openNotification(
+        notificationKey: notificationKey.isNotEmpty ? notificationKey : null,
+        packageName: window.packageName,
+      ),
+      borderRadius: BorderRadius.circular(10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 28,
+                height: 28,
+                decoration: BoxDecoration(
+                  color: isDark
+                      ? AppTheme.darkSurfaceContainerHigh
+                      : AppTheme.lightSurfaceContainerHigh,
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: iconBytes != null
+                    ? Image.memory(
+                        iconBytes,
+                        width: 28,
+                        height: 28,
+                        fit: BoxFit.cover,
+                      )
+                    : Icon(
+                        appIconFallback(
+                          appName,
+                          context: AppIconContext.activity,
+                        ),
+                        size: 16,
+                        color: textMain,
+                      ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  appName,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: GoogleFonts.plusJakartaSans(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: textMain,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 6),
+              Text(
+                _formatClock(
+                  DateTime.fromMillisecondsSinceEpoch(
+                    evt['timestampMs'] as int? ?? 0,
+                  ),
+                ),
+                style: GoogleFonts.plusJakartaSans(
+                  fontSize: 11,
+                  color: textMuted,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 6,
+            runSpacing: 4,
+            children: [
+              if (_isVipBreakthrough(evt)) _vipBadge(isDark),
+              _importanceBadge(importanceReason, isDark),
+            ],
+          ),
+          if (title.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Text(
+              title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: GoogleFonts.plusJakartaSans(
+                fontSize: 13,
+                fontWeight: FontWeight.w700,
+                color: textMain,
+              ),
+            ),
+          ],
+          if (message.isNotEmpty) ...[
+            const SizedBox(height: 2),
+            Text(
+              message,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: GoogleFonts.plusJakartaSans(
+                fontSize: 13,
+                color: textMuted,
+                height: 1.4,
+              ),
+            ),
+          ],
+          const SizedBox(height: 6),
+          Align(
+            alignment: Alignment.centerRight,
+            child: TextButton.icon(
+              onPressed: () =>
+                  _toggleEventImportance(evt, isImportant: false),
+              style: TextButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              ),
+              icon: const Icon(Icons.notifications_off_outlined, size: 15),
+              label: const Text('Not important'),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -2738,61 +3164,103 @@ class ActivityScreenState extends State<ActivityScreen>
     Color textMain,
     Color textMuted,
   ) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final title = (evt['notifTitle'] as String? ?? '').trim();
     final message = (evt['notifMessage'] as String? ?? '').trim();
     final notificationKey = (evt['notificationKey'] as String? ?? '').trim();
+    final isImportant = evt['isImportant'] == true;
+    final importanceReason = (evt['importanceReason'] as String? ?? '').trim();
+    final isVip = _isVipBreakthrough(evt);
+
     return InkWell(
       onTap: () => AndroidNotificationPlatform.openNotification(
         notificationKey: notificationKey.isNotEmpty ? notificationKey : null,
         packageName: window.packageName,
       ),
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(60, 10, 16, 4),
-        child: Row(
+        padding: const EdgeInsets.fromLTRB(60, 10, 16, 6),
+        child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  if (title.isNotEmpty)
-                    Text(
-                      title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: GoogleFonts.plusJakartaSans(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w700,
-                        color: textMain,
-                        height: 1.4,
-                      ),
-                    ),
-                  if (message.isNotEmpty)
-                    Text(
-                      message,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: GoogleFonts.plusJakartaSans(
-                        fontSize: 13,
-                        color: textMain,
-                        height: 1.4,
-                      ),
-                    ),
-                ],
-              ),
-            ),
-            const SizedBox(width: 8),
-            Text(
-              _formatClock(
-                DateTime.fromMillisecondsSinceEpoch(
-                  evt['timestampMs'] as int? ?? 0,
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (title.isNotEmpty)
+                        Text(
+                          title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: GoogleFonts.plusJakartaSans(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
+                            color: textMain,
+                            height: 1.4,
+                          ),
+                        ),
+                      if (message.isNotEmpty)
+                        Text(
+                          message,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: GoogleFonts.plusJakartaSans(
+                            fontSize: 13,
+                            color: textMain,
+                            height: 1.4,
+                          ),
+                        ),
+                    ],
+                  ),
                 ),
-              ),
-              style: GoogleFonts.plusJakartaSans(
-                fontSize: 11,
-                color: textMuted,
-                height: 1.6,
-              ),
+                const SizedBox(width: 8),
+                Text(
+                  _formatClock(
+                    DateTime.fromMillisecondsSinceEpoch(
+                      evt['timestampMs'] as int? ?? 0,
+                    ),
+                  ),
+                  style: GoogleFonts.plusJakartaSans(
+                    fontSize: 11,
+                    color: textMuted,
+                    height: 1.6,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 6,
+              runSpacing: 4,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                if (isVip) _vipBadge(isDark),
+                if (isImportant) _importanceBadge(importanceReason, isDark),
+                TextButton.icon(
+                  onPressed: () =>
+                      _toggleEventImportance(evt, isImportant: !isImportant),
+                  style: TextButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 2,
+                    ),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                  icon: Icon(
+                    isImportant
+                        ? Icons.notifications_off_outlined
+                        : Icons.bolt_rounded,
+                    size: 14,
+                  ),
+                  label: Text(
+                    isImportant ? 'Not important' : 'This was important',
+                    style: GoogleFonts.plusJakartaSans(fontSize: 11.5),
+                  ),
+                ),
+              ],
             ),
           ],
         ),
@@ -3059,6 +3527,38 @@ class ActivityScreenState extends State<ActivityScreen>
                         ),
                       ],
                     ],
+                  ),
+                ),
+              ],
+              if (_eventIds(evt).isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: TextButton.icon(
+                    onPressed: () => _toggleEventImportance(
+                      evt,
+                      isImportant: evt['isImportant'] != true,
+                    ),
+                    style: TextButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 2,
+                      ),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    icon: Icon(
+                      evt['isImportant'] == true
+                          ? Icons.notifications_off_outlined
+                          : Icons.bolt_rounded,
+                      size: 15,
+                    ),
+                    label: Text(
+                      evt['isImportant'] == true
+                          ? 'Not important'
+                          : 'This was important',
+                      style: GoogleFonts.plusJakartaSans(fontSize: 12),
+                    ),
                   ),
                 ),
               ],

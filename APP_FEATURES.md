@@ -23,6 +23,7 @@ the current navigation and metric UI are described in
 - [Quick Mute Android widget](docs/quick-mute-widget.md)
 - [Settings layout](docs/settings-layout.md)
 - [Catch-Up Digest](docs/catch-up-digest.md)
+- [Sender rules, VIP breakthrough & Signal Digest](docs/sender-rules-and-signal-digest.md)
 - [History-only notification tracking](docs/history-only.md)
 - [Weekly focus insights](docs/weekly-focus-insights.md)
 - [Apply rules and saved-rule creation](docs/apply-rules.md)

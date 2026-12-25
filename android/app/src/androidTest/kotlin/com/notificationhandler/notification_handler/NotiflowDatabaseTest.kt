@@ -458,6 +458,49 @@ class NotiflowDatabaseTest {
     }
 
     @Test
+    fun versionTenPrivacySchemaUpgradesWithoutChangingPrivacyOrEvents() {
+        verifyVersionTenUpgrade(hasPrivacy = true)
+    }
+
+    @Test
+    fun versionTenSenderSchemaUpgradesWithoutLosingImportance() {
+        verifyVersionTenUpgrade(hasPrivacy = false)
+    }
+
+    private fun verifyVersionTenUpgrade(hasPrivacy: Boolean) {
+        database.close()
+        context.deleteDatabase(name)
+        context.deleteDatabase("$name.encrypted")
+        context.openOrCreateDatabase(name, Context.MODE_PRIVATE, null).use { db ->
+            val senderColumns = if (hasPrivacy) "" else
+                ", is_important INTEGER NOT NULL DEFAULT 0, importance_reason TEXT NOT NULL DEFAULT '', sender_name TEXT NOT NULL DEFAULT ''"
+            db.execSQL("CREATE TABLE notification_events (id INTEGER PRIMARY KEY, title TEXT NOT NULL$senderColumns)")
+            if (hasPrivacy) {
+                db.execSQL("CREATE TABLE privacy_settings (id INTEGER PRIMARY KEY, sensitive_content_protection_enabled INTEGER NOT NULL)")
+                db.execSQL("INSERT INTO privacy_settings VALUES(1, 0)")
+                db.execSQL("INSERT INTO notification_events(id, title) VALUES(1, 'Existing')")
+            } else {
+                db.execSQL("INSERT INTO notification_events(id, title, is_important, importance_reason, sender_name) VALUES(1, 'Existing', 1, 'VIP', 'Alice')")
+            }
+            db.version = 10
+        }
+        database = NotiflowDatabase(context, name)
+        val db = database.readableDatabase
+        assertEquals(11, db.version)
+        db.rawQuery("SELECT sensitive_content_protection_enabled FROM privacy_settings WHERE id = 1", null).use {
+            assertTrue(it.moveToFirst())
+            assertEquals(if (hasPrivacy) 0 else 1, it.getInt(0))
+        }
+        db.rawQuery("SELECT title, is_important, importance_reason, sender_name FROM notification_events WHERE id = 1", null).use {
+            assertTrue(it.moveToFirst())
+            assertEquals("Existing", it.getString(0))
+            assertEquals(if (hasPrivacy) 0 else 1, it.getInt(1))
+            assertEquals(if (hasPrivacy) "" else "VIP", it.getString(2))
+            assertEquals(if (hasPrivacy) "" else "Alice", it.getString(3))
+        }
+    }
+
+    @Test
     fun versionTwoUpgradeKeepsExistingRowsWithoutHistoryClassification() {
         database.close()
         context.deleteDatabase("$name.encrypted")

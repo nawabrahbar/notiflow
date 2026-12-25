@@ -6,11 +6,13 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../data/repositories/schedule_repository.dart';
 import '../../data/services/app_rating_controller.dart';
 import '../../data/services/app_update_controller.dart';
+import '../../data/services/installed_apps_cache.dart';
 import '../../domain/engine/app_category.dart';
 import '../../domain/engine/overnight_schedule.dart';
 import '../../domain/models/rule_template.dart';
 import '../../domain/models/activity_filters.dart';
 import '../../domain/models/schedule_rule.dart';
+import '../../domain/models/sender_rule.dart';
 import '../../main.dart' show themeModeNotifier, updateAppThemeMode;
 import '../../platform/android_notification_platform.dart';
 import '../../platform/notification_platform_interface.dart';
@@ -26,6 +28,7 @@ import '../widgets/app_update_notice.dart';
 import '../widgets/bottom_sheet_constraints.dart';
 import '../widgets/import_summary_sheet.dart';
 import '../widgets/selective_backup_dialogs.dart';
+import '../widgets/sheet_elements.dart';
 import '../widgets/whats_new_sheet.dart';
 import 'import_rules_screen.dart';
 import 'main_navigation_shell.dart';
@@ -327,6 +330,18 @@ class _SettingsScreenState extends State<SettingsScreen>
     if (enabled && !current.permissionGranted) {
       await AndroidNotificationPlatform.requestNotificationPermission();
     }
+    await _checkStatus();
+  }
+
+  Future<void> _setDigestOnlyIfImportant(bool onlyIfImportant) async {
+    final current = _digestSettings;
+    if (current == null) return;
+    _mutateState(() {
+      _digestSettings = current.copyWith(onlyIfImportant: onlyIfImportant);
+    });
+    await AndroidNotificationPlatform.saveDigestSettings(
+      onlyIfImportant: onlyIfImportant,
+    );
     await _checkStatus();
   }
 
@@ -1048,6 +1063,8 @@ class _SettingsScreenState extends State<SettingsScreen>
       case SettingsCategory.notifications:
         return [
           _buildTriageSection(p),
+          const SizedBox(height: 24),
+          _buildSignalImportanceSection(p, ctx),
           if (_digestSettings != null) ...[
             const SizedBox(height: 24),
             _buildDigestSection(p, _digestSettings!, ctx),
@@ -3295,6 +3312,23 @@ class _SettingsScreenState extends State<SettingsScreen>
                     );
                   },
                 ),
+                const SizedBox(height: 16),
+                _divider(p),
+                const SizedBox(height: 14),
+                _buildToggleRow(
+                  p,
+                  key: const ValueKey('settings-digest-only-important'),
+                  icon: Icons.bolt_rounded,
+                  iconBg: p.isTablet ? p.inner : p.lowest,
+                  iconFg: p.isTablet
+                      ? p.textMain
+                      : (p.isDark ? p.primaryContainer : p.primary),
+                  title: 'Only notify if important',
+                  description:
+                      'Skip catch-up notifications when no important signals were silenced.',
+                  value: digest.onlyIfImportant,
+                  onChanged: _setDigestOnlyIfImportant,
+                ),
               ],
               if (needsPermission) ...[
                 const SizedBox(height: 16),
@@ -3306,6 +3340,82 @@ class _SettingsScreenState extends State<SettingsScreen>
           ),
         ),
       ],
+    );
+  }
+
+  Widget _buildSignalImportanceSection(_SettingsPalette p, BuildContext ctx) {
+    final config = widget.repository.signalImportanceConfig;
+    final senderCount =
+        config.importantSenders.values.fold<int>(0, (s, l) => s + l.length) +
+        config.ignoredSenders.values.fold<int>(0, (s, l) => s + l.length);
+    final keywordCount =
+        config.importantKeywords.length + config.ignoredKeywords.length;
+    final subtitleParts = <String>[
+      if (keywordCount > 0)
+        '$keywordCount keyword${keywordCount == 1 ? '' : 's'}',
+      if (senderCount > 0) '$senderCount sender${senderCount == 1 ? '' : 's'}',
+      if (config.gentleAlertForImportant) 'Gentle alerts on',
+    ];
+    final summary = subtitleParts.isEmpty
+        ? 'Customize important & ignored keywords, senders, and gentle alerts.'
+        : subtitleParts.join(' · ');
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _sectionLabel(p, 'Signal Importance'),
+        InkWell(
+          key: const ValueKey('settings-signal-importance-card'),
+          onTap: () => _showSignalImportanceSheet(ctx),
+          borderRadius: BorderRadius.circular(16),
+          child: Container(
+            padding: EdgeInsets.all(p.isTablet ? 20 : 16),
+            decoration: _cardDecoration(p),
+            child: Row(
+              children: [
+                _iconBox(
+                  Icons.bolt_rounded,
+                  bg: p.isTablet ? p.inner : p.lowest,
+                  fg: p.isTablet
+                      ? p.textMain
+                      : (p.isDark ? p.primaryContainer : p.primary),
+                  circle: p.isTablet,
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('Important Keywords & Senders', style: _titleStyle(p)),
+                      const SizedBox(height: 2),
+                      Text(summary, style: _descStyle(p)),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Icon(Icons.chevron_right_rounded, color: p.textMuted, size: 20),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Future<void> _showSignalImportanceSheet(BuildContext ctx) async {
+    await showModalBottomSheet<void>(
+      context: ctx,
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      constraints: bottomSheetConstraints(ctx),
+      backgroundColor: Theme.of(ctx).brightness == Brightness.dark
+          ? AppTheme.darkSurfaceContainerLow
+          : AppTheme.lightSurfaceContainerLow,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (_) => _SignalImportanceSheet(repository: widget.repository),
     );
   }
 
@@ -4707,3 +4817,376 @@ class _SettingsPalette {
     );
   }
 }
+
+class _SignalImportanceSheet extends StatefulWidget {
+  final ScheduleRepository repository;
+
+  const _SignalImportanceSheet({required this.repository});
+
+  @override
+  State<_SignalImportanceSheet> createState() => _SignalImportanceSheetState();
+}
+
+class _SignalImportanceSheetState extends State<_SignalImportanceSheet> {
+  final TextEditingController _importantKeywordController =
+      TextEditingController();
+  final TextEditingController _ignoredKeywordController =
+      TextEditingController();
+
+  @override
+  void dispose() {
+    _importantKeywordController.dispose();
+    _ignoredKeywordController.dispose();
+    super.dispose();
+  }
+
+  String _appDisplayNameForKey(String appKey) {
+    for (final app in widget.repository.allManagedApps) {
+      if (app.appKey == appKey &&
+          app.displayName.trim().isNotEmpty &&
+          app.displayName != app.packageName) {
+        return app.displayName;
+      }
+    }
+    final pkg = appKey.split('#').first;
+    final discovered = InstalledAppsCache.instance.appFor(pkg);
+    if (discovered != null &&
+        discovered.displayName.trim().isNotEmpty &&
+        discovered.displayName != pkg) {
+      return discovered.displayName;
+    }
+    return 'App name unavailable';
+  }
+
+  Future<void> _addKeyword({required bool important}) async {
+    final controller = important
+        ? _importantKeywordController
+        : _ignoredKeywordController;
+    final trimmed = controller.text.trim();
+    if (trimmed.isEmpty) return;
+    controller.clear();
+    await widget.repository.markKeywordImportant(trimmed, important);
+  }
+
+  Future<void> _removeKeyword(String keyword, {required bool important}) async {
+    final config = widget.repository.signalImportanceConfig;
+    final lower = keyword.trim().toLowerCase();
+    if (important) {
+      final next = config.importantKeywords
+          .where((k) => k.trim().toLowerCase() != lower)
+          .toList();
+      await widget.repository.updateSignalImportanceConfig(
+        config.copyWith(importantKeywords: next),
+      );
+    } else {
+      final next = config.ignoredKeywords
+          .where((k) => k.trim().toLowerCase() != lower)
+          .toList();
+      await widget.repository.updateSignalImportanceConfig(
+        config.copyWith(ignoredKeywords: next),
+      );
+    }
+  }
+
+  Future<void> _removeSender(
+    String appKey,
+    String sender, {
+    required bool important,
+  }) async {
+    final config = widget.repository.signalImportanceConfig;
+    final lower = sender.trim().toLowerCase();
+    final source = important ? config.importantSenders : config.ignoredSenders;
+    final next = {
+      for (final e in source.entries) e.key: List<String>.of(e.value),
+    };
+    final list = next[appKey];
+    if (list == null) return;
+    list.removeWhere((s) => s.trim().toLowerCase() == lower);
+    if (list.isEmpty) next.remove(appKey);
+
+    await widget.repository.updateSignalImportanceConfig(
+      important
+          ? config.copyWith(importantSenders: next)
+          : config.copyWith(ignoredSenders: next),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+
+    return ListenableBuilder(
+      listenable: widget.repository,
+      builder: (context, _) {
+        final config = widget.repository.signalImportanceConfig;
+        return SafeArea(
+          top: false,
+          child: Padding(
+            padding: EdgeInsets.only(
+              bottom: MediaQuery.viewInsetsOf(context).bottom,
+            ),
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(24, 8, 24, 24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  sheetHeading(
+                    context,
+                    'Important Keywords & Senders',
+                    Icons.bolt_rounded,
+                  ),
+                  const SizedBox(height: 16),
+                  sheetPanel(context, [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Gentle alert for important signals',
+                                style: theme.textTheme.bodyMedium?.copyWith(
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                'Send a quiet notification when an important silenced message arrives.',
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  color: colors.onSurfaceVariant,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        StitchSwitch(
+                          key: const ValueKey('signal-gentle-alert-switch'),
+                          value: config.gentleAlertForImportant,
+                          onChanged: (val) =>
+                              widget.repository.updateSignalImportanceConfig(
+                                config.copyWith(gentleAlertForImportant: val),
+                              ),
+                        ),
+                      ],
+                    ),
+                  ]),
+                  const SizedBox(height: 16),
+                  sheetSectionHeading(
+                    context,
+                    'IMPORTANT KEYWORDS',
+                    Icons.label_important_outline_rounded,
+                    compact: true,
+                  ),
+                  const SizedBox(height: 8),
+                  sheetPanel(context, [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            key: const ValueKey(
+                              'signal-important-keyword-input',
+                            ),
+                            controller: _importantKeywordController,
+                            textInputAction: TextInputAction.done,
+                            onSubmitted: (_) => _addKeyword(important: true),
+                            decoration: const InputDecoration(
+                              hintText: 'Add important keyword (e.g. flight)',
+                              isDense: true,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        FilledButton.tonal(
+                          key: const ValueKey('signal-important-keyword-add'),
+                          onPressed: () => _addKeyword(important: true),
+                          child: const Text('Add'),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    if (config.importantKeywords.isEmpty)
+                      Text(
+                        'No custom important keywords yet.',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: colors.onSurfaceVariant,
+                        ),
+                      )
+                    else
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 6,
+                        children: config.importantKeywords
+                            .map(
+                              (kw) => InputChip(
+                                label: Text(kw),
+                                onDeleted: () =>
+                                    _removeKeyword(kw, important: true),
+                              ),
+                            )
+                            .toList(),
+                      ),
+                  ]),
+                  const SizedBox(height: 16),
+                  sheetSectionHeading(
+                    context,
+                    'IGNORED KEYWORDS',
+                    Icons.notifications_off_outlined,
+                    compact: true,
+                  ),
+                  const SizedBox(height: 8),
+                  sheetPanel(context, [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            key: const ValueKey(
+                              'signal-ignored-keyword-input',
+                            ),
+                            controller: _ignoredKeywordController,
+                            textInputAction: TextInputAction.done,
+                            onSubmitted: (_) => _addKeyword(important: false),
+                            decoration: const InputDecoration(
+                              hintText: 'Add ignored keyword (e.g. promo)',
+                              isDense: true,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        FilledButton.tonal(
+                          key: const ValueKey('signal-ignored-keyword-add'),
+                          onPressed: () => _addKeyword(important: false),
+                          child: const Text('Add'),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    if (config.ignoredKeywords.isEmpty)
+                      Text(
+                        'No ignored keywords yet.',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: colors.onSurfaceVariant,
+                        ),
+                      )
+                    else
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 6,
+                        children: config.ignoredKeywords
+                            .map(
+                              (kw) => InputChip(
+                                label: Text(kw),
+                                onDeleted: () =>
+                                    _removeKeyword(kw, important: false),
+                              ),
+                            )
+                            .toList(),
+                      ),
+                  ]),
+                  const SizedBox(height: 16),
+                  sheetSectionHeading(
+                    context,
+                    'LEARNED SENDERS',
+                    Icons.person_outline_rounded,
+                    compact: true,
+                  ),
+                  const SizedBox(height: 8),
+                  sheetPanel(context, [
+                    if (config.importantSenders.isEmpty &&
+                        config.ignoredSenders.isEmpty)
+                      Text(
+                        'Corrections you make in Activity & Digest ("This was important" / "Not important") appear here.',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: colors.onSurfaceVariant,
+                        ),
+                      )
+                    else ...[
+                      if (config.importantSenders.isNotEmpty) ...[
+                        Text(
+                          'Important senders',
+                          style: theme.textTheme.labelMedium?.copyWith(
+                            fontWeight: FontWeight.w700,
+                            color: colors.onSurfaceVariant,
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 6,
+                          children: [
+                            for (final entry in config.importantSenders.entries)
+                              for (final sender in entry.value)
+                                InputChip(
+                                  label: Text(
+                                    '$sender · ${_appDisplayNameForKey(entry.key)}',
+                                  ),
+                                  onDeleted: () => _removeSender(
+                                    entry.key,
+                                    sender,
+                                    important: true,
+                                  ),
+                                ),
+                          ],
+                        ),
+                      ],
+                      if (config.importantSenders.isNotEmpty &&
+                          config.ignoredSenders.isNotEmpty)
+                        const SizedBox(height: 12),
+                      if (config.ignoredSenders.isNotEmpty) ...[
+                        Text(
+                          'Ignored senders',
+                          style: theme.textTheme.labelMedium?.copyWith(
+                            fontWeight: FontWeight.w700,
+                            color: colors.onSurfaceVariant,
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 6,
+                          children: [
+                            for (final entry in config.ignoredSenders.entries)
+                              for (final sender in entry.value)
+                                InputChip(
+                                  label: Text(
+                                    '$sender · ${_appDisplayNameForKey(entry.key)}',
+                                  ),
+                                  onDeleted: () => _removeSender(
+                                    entry.key,
+                                    sender,
+                                    important: false,
+                                  ),
+                                ),
+                          ],
+                        ),
+                      ],
+                    ],
+                  ]),
+                  const SizedBox(height: 20),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: FilledButton(
+                      onPressed: () => Navigator.of(context).pop(),
+                      style: sheetPrimaryStyle(context).copyWith(
+                        backgroundColor: const WidgetStatePropertyAll(
+                          AppTheme.lightPrimary,
+                        ),
+                        foregroundColor: const WidgetStatePropertyAll(
+                          Colors.white,
+                        ),
+                      ),
+                      child: const Text('Done'),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+

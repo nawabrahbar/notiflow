@@ -18,6 +18,7 @@ import '../../domain/models/import_report.dart';
 import '../../domain/models/managed_app.dart';
 import '../../domain/models/schedule_decision.dart';
 import '../../domain/models/schedule_rule.dart';
+import '../../domain/models/sender_rule.dart';
 import '../../domain/models/temporary_override.dart';
 import '../../domain/models/rule_preset.dart';
 import '../../domain/models/rule_template.dart';
@@ -49,6 +50,8 @@ class ScheduleRepository extends ChangeNotifier {
   static const String _keyUse24HourFormat = 'pref_use_24_hour_format';
   static const String _keyAppCategories = 'pref_app_categories';
   static const String _keyManagedAppCategories = 'pref_managed_app_categories';
+  static const String _keySenderRules = 'pref_sender_rules';
+  static const String _keySignalImportance = 'pref_signal_importance';
 
   final NotificationPlatformInterface _platformService;
   final ScheduleEvaluator _evaluator;
@@ -62,6 +65,9 @@ class ScheduleRepository extends ChangeNotifier {
   List<AppCategoryItem> _managedCategories = List.of(
     defaultAssignableAppCategories,
   );
+  List<SenderRule> _senderRules = [];
+  SignalImportanceConfig _signalImportanceConfig =
+      const SignalImportanceConfig();
 
   bool _unmanagedAppsUntouched = true;
   bool _vipEmergencyBypass = true;
@@ -212,6 +218,105 @@ class ScheduleRepository extends ChangeNotifier {
   List<ScheduleRule> get schedules => List.unmodifiable(_schedules);
   List<RuleTemplate> get ruleTemplates => List.unmodifiable(_ruleTemplates);
   List<RuleTemplate> get savedTemplates => ruleTemplates;
+  List<SenderRule> get senderRules => List.unmodifiable(_senderRules);
+  SignalImportanceConfig get signalImportanceConfig => _signalImportanceConfig;
+
+  List<SenderRule> getSenderRulesForApp(String appKey) =>
+      List.unmodifiable(_senderRules.where((r) => r.appKey == appKey));
+
+  List<SenderRule> getVipRulesForApp(String appKey) => List.unmodifiable(
+    _senderRules.where((r) => r.appKey == appKey && r.isVip),
+  );
+
+  Future<void> saveSenderRule(SenderRule rule) async {
+    final index = _senderRules.indexWhere((r) => r.id == rule.id);
+    if (index >= 0) {
+      _senderRules[index] = rule;
+    } else {
+      _senderRules.add(rule);
+    }
+    await _persist();
+  }
+
+  Future<void> deleteSenderRule(String id) async {
+    final before = _senderRules.length;
+    _senderRules.removeWhere((r) => r.id == id);
+    if (_senderRules.length != before) {
+      await _persist();
+    }
+  }
+
+  Future<void> updateSignalImportanceConfig(
+    SignalImportanceConfig config,
+  ) async {
+    _signalImportanceConfig = config;
+    await _persist();
+  }
+
+  Future<void> markSenderImportant(
+    String appKey,
+    String sender,
+    bool important,
+  ) async {
+    final trimmed = sender.trim();
+    if (trimmed.isEmpty) return;
+    final lower = trimmed.toLowerCase();
+
+    final nextImportant = {
+      for (final e in _signalImportanceConfig.importantSenders.entries)
+        e.key: List<String>.of(e.value),
+    };
+    final nextIgnored = {
+      for (final e in _signalImportanceConfig.ignoredSenders.entries)
+        e.key: List<String>.of(e.value),
+    };
+
+    final impList = nextImportant.putIfAbsent(appKey, () => []);
+    final ignList = nextIgnored.putIfAbsent(appKey, () => []);
+
+    impList.removeWhere((s) => s.trim().toLowerCase() == lower);
+    ignList.removeWhere((s) => s.trim().toLowerCase() == lower);
+
+    if (important) {
+      impList.add(trimmed);
+    } else {
+      ignList.add(trimmed);
+    }
+
+    if (impList.isEmpty) nextImportant.remove(appKey);
+    if (ignList.isEmpty) nextIgnored.remove(appKey);
+
+    _signalImportanceConfig = _signalImportanceConfig.copyWith(
+      importantSenders: nextImportant,
+      ignoredSenders: nextIgnored,
+    );
+    await _persist();
+  }
+
+  Future<void> markKeywordImportant(String keyword, bool important) async {
+    final trimmed = keyword.trim();
+    if (trimmed.isEmpty) return;
+    final lower = trimmed.toLowerCase();
+
+    final nextImportant = List<String>.of(
+      _signalImportanceConfig.importantKeywords,
+    )..removeWhere((k) => k.trim().toLowerCase() == lower);
+    final nextIgnored = List<String>.of(
+      _signalImportanceConfig.ignoredKeywords,
+    )..removeWhere((k) => k.trim().toLowerCase() == lower);
+
+    if (important) {
+      nextImportant.add(trimmed);
+    } else {
+      nextIgnored.add(trimmed);
+    }
+
+    _signalImportanceConfig = _signalImportanceConfig.copyWith(
+      importantKeywords: nextImportant,
+      ignoredKeywords: nextIgnored,
+    );
+    await _persist();
+  }
 
   List<AppCategoryItem> get allAppCategories =>
       List.unmodifiable([allAppsCategoryItem, ..._managedCategories]);
@@ -534,6 +639,36 @@ class ScheduleRepository extends ChangeNotifier {
       };
     }
 
+    final senderRulesJson = prefs.getString(_keySenderRules);
+    if (senderRulesJson != null) {
+      try {
+        final List<dynamic> decoded = jsonDecode(senderRulesJson);
+        _senderRules = decoded
+            .map(
+              (e) => SenderRule.fromJson(Map<String, dynamic>.from(e as Map)),
+            )
+            .toList();
+      } catch (e) {
+        debugPrint('Failed to decode sender rules: $e');
+        _senderRules = [];
+      }
+    }
+
+    final signalImportanceJson = prefs.getString(_keySignalImportance);
+    if (signalImportanceJson != null) {
+      try {
+        final decoded = jsonDecode(signalImportanceJson);
+        if (decoded is Map) {
+          _signalImportanceConfig = SignalImportanceConfig.fromJson(
+            Map<String, dynamic>.from(decoded),
+          );
+        }
+      } catch (e) {
+        debugPrint('Failed to decode signal importance config: $e');
+        _signalImportanceConfig = const SignalImportanceConfig();
+      }
+    }
+
     _unmanagedAppsUntouched = prefs.getBool(_keyUnmanagedUntouched) ?? true;
     _vipEmergencyBypass = prefs.getBool(_keyVipBypass) ?? true;
     _defaultScheduleMode = prefs.getString(_keyDefaultScheduleMode) ?? 'allow';
@@ -636,6 +771,8 @@ class ScheduleRepository extends ChangeNotifier {
     await _changeNativeGlobal(action: 'end');
     _managedApps.clear();
     _schedules.clear();
+    _senderRules.clear();
+    _signalImportanceConfig = const SignalImportanceConfig();
     _overrides.clear();
     _ruleTemplates = [RuleTemplate.defaultWorkFocus];
     await AndroidNotificationPlatform.clearNativeActivityLog();
@@ -649,6 +786,8 @@ class ScheduleRepository extends ChangeNotifier {
     _globalOverrideError = null;
     _managedApps.clear();
     _schedules.clear();
+    _senderRules.clear();
+    _signalImportanceConfig = const SignalImportanceConfig();
     _overrides.clear();
     _ruleTemplates.clear();
     _unmanagedAppsUntouched = true;
@@ -2483,6 +2622,14 @@ class ScheduleRepository extends ChangeNotifier {
     );
     await prefs.setString(_keyOverrides, overridesJson);
 
+    final senderRulesJson = jsonEncode(
+      _senderRules.map((r) => r.toJson()).toList(),
+    );
+    await prefs.setString(_keySenderRules, senderRulesJson);
+
+    final signalImportanceJson = jsonEncode(_signalImportanceConfig.toJson());
+    await prefs.setString(_keySignalImportance, signalImportanceJson);
+
     notifyListeners();
     try {
       await _syncToNative();
@@ -2492,13 +2639,26 @@ class ScheduleRepository extends ChangeNotifier {
   }
 
   Future<void> _syncToNative() async {
-    await _platformService.syncSchedules(
-      managedApps: _managedApps.where((a) => !a.isDormantVault).toList(),
-      schedules: _schedules,
-      overrides: _overrides.values.toList(),
-      unmanagedAppsUntouched: _unmanagedAppsUntouched,
-      vipEmergencyBypass: _vipEmergencyBypass,
-    );
+    final platform = _platformService;
+    if (platform is AndroidNotificationPlatform) {
+      await platform.syncSchedules(
+        managedApps: _managedApps.where((a) => !a.isDormantVault).toList(),
+        schedules: _schedules,
+        overrides: _overrides.values.toList(),
+        unmanagedAppsUntouched: _unmanagedAppsUntouched,
+        vipEmergencyBypass: _vipEmergencyBypass,
+        senderRules: _senderRules,
+        signalImportance: _signalImportanceConfig,
+      );
+    } else {
+      await platform.syncSchedules(
+        managedApps: _managedApps.where((a) => !a.isDormantVault).toList(),
+        schedules: _schedules,
+        overrides: _overrides.values.toList(),
+        unmanagedAppsUntouched: _unmanagedAppsUntouched,
+        vipEmergencyBypass: _vipEmergencyBypass,
+      );
+    }
     await refreshGlobalOverrides();
   }
 

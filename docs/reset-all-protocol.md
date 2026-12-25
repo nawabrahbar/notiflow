@@ -51,13 +51,24 @@ Reset All also resets native summary notification state via
 notification preferences in `notiflow_digest`
 (`digest_notifications_enabled`, `digest_morning_minutes`,
 `digest_evening_minutes`, `last_posted_digest_slot_id`,
+`only_if_important` / `KEY_ONLY_IF_IMPORTANT` for `onlyIfImportant`,
 `weekly_insights_notifications_enabled`, and `last_posted_insights_week_id`) so
-defaults (enabled, `7:00 AM` / `7:00 PM`, Sunday `9:00 AM` Insights enabled) are
-restored, cancels both active notification IDs (`7001` for Catch-up Digest and
-`7002` for Weekly Insights), and cancels both scheduled alarms.
+defaults (enabled, `7:00 AM` / `7:00 PM`, `onlyIfImportant = false`, Sunday
+`9:00 AM` Insights enabled) are restored, cancels both active notification IDs
+(`7001` for Catch-up Digest and `7002` for Weekly Insights), and cancels both
+scheduled alarms.
 The Catch-up Digest card also has one reset control that restores both times
 to the same `7:00 AM` and `7:00 PM` defaults. It is disabled when both already
 match those defaults.
+
+Per-contact/group rules (`pref_sender_rules`) and offline signal-importance
+configuration (`pref_signal_importance`, including custom important/ignored
+keywords and senders) are cleared in memory and removed from `SharedPreferences`
+by both `ScheduleRepository.resetAllRules()` and `ScheduleRepository.resetAllData()`.
+`NativeScheduleStore.resetAllData(...)` also clears synced `senderRules`,
+`signalImportance`, and in-memory repeat-burst counters, and wipes the
+`notification_events` importance columns (`is_important`, `importance_reason`,
+`sender_name`).
 
 App update reminder dismissals and check cooldowns are memory-only and are
 cleared for the current Settings session on Reset All. Google Play owns any

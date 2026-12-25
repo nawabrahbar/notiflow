@@ -70,15 +70,17 @@ When Notiflow silences an app during a rule window, the user has to open the Act
 *(Supersedes the original per-rule-end notification wording; `DigestPlanner.digestText` remains in code for compatibility while live posting uses `DigestPlanner.scheduledDigestText` via `DigestNotifier.postScheduledDailyDigest`.)*
 
 - Fires twice daily at the user's configured **Morning** (default `7:00 AM`) and **Evening** (default `7:00 PM`) times only when `getUnreviewedEndedWindowsInRange(slot.windowStartMs, slot.windowEndMs, nowMs)` returns at least one unreviewed ended window.
-- Stays completely silent when 0 unreviewed ended windows exist for that elapsed period.
+- Stays completely silent when 0 unreviewed ended windows exist for that elapsed period, or when **Only if important** (`onlyIfImportant`, `KEY_ONLY_IF_IMPORTANT`) is enabled and `totalImportant == 0`.
 - If **Daily Catch-up Summary** is toggled off or `POST_NOTIFICATIONS` is denied, non-empty due windows in that slot are marked `DIGEST_SKIPPED` (`2`) so they are not posted later, while still appearing in `Activity → Digest`. Otherwise they are marked `DIGEST_SHOWN` (`1`) and posted on channel `catch_up_digest` (notification ID `7001`, `IMPORTANCE_DEFAULT`).
 - Wording (`DigestPlanner.scheduledDigestText`, using `DateFormat.getTimeFormat(context)` for `<start> – <end>`):
   - Title: `Quiet summary · <start> – <end>`
   - Single app body: `<AppName>: <total> silenced`
   - Several apps body: `<total> silenced · <App1> <N1> · <App2> <N2>` (sorted by count descending, then display name)
+  - When `totalImportant > 0` (Signal Digest): `"$totalWaited waited · $totalImportant important · Top: ..."` (with `EXTRA_ONLY_IMPORTANT = "onlyImportant"` on the tap `PendingIntent`).
 - Content after unlock: **app display names and counts only** (no sender names or message text).
 - Lock screen (`VISIBILITY_PRIVATE` public version): `Quiet summary · <total> silenced`.
-- Tapping opens **Activity → Digest**; tapping or dismissing the summary marks only the event versions included in that summary reviewed. New arrivals or updates after it was prepared remain unread. Reviewing or deleting in the app cancels notification `7001` if no shown-unreviewed events remain.
+- Tapping opens **Activity → Digest** (filtering to important items when `EXTRA_ONLY_IMPORTANT` is set); tapping or dismissing the summary marks only the event versions included in that summary reviewed. New arrivals or updates after it was prepared remain unread. Reviewing or deleting in the app cancels notification `7001` if no shown-unreviewed events remain.
+- Database v11 adds `is_important`, `importance_reason`, and `sender_name` to `notification_events` and `importantCount` on `DueWindow` (`getEventsJson` / `getDigestJson`); see [`sender-rules-and-signal-digest.md`](sender-rules-and-signal-digest.md).
 
 ### 3.3 Notification permission
 
