@@ -207,7 +207,8 @@ void main() {
       );
       await tester.pumpAndSettle();
       await tester.tap(find.text('Turn Off'));
-      await flushFontsAndSettle(tester);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
       expect(readToggle(tester).value, isTrue);
       expect(
         find.text('Could not update sensitive-content protection.'),
