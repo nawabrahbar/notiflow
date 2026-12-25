@@ -3388,7 +3388,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                     children: [
                       Text('Important Keywords & Senders', style: _titleStyle(p)),
                       const SizedBox(height: 2),
-                      Text(summary, style: _descStyle(p)),
+                      Text(summary, style: _bodyStyle(p)),
                     ],
                   ),
                 ),
