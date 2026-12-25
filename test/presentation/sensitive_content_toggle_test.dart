@@ -8,6 +8,7 @@ import 'package:notification_handler/data/repositories/schedule_repository.dart'
 import 'package:notification_handler/platform/platform_factory.dart';
 import 'package:notification_handler/presentation/screens/settings_screen.dart';
 import 'package:notification_handler/presentation/theme/app_theme.dart';
+import 'package:notification_handler/presentation/widgets/app_toast.dart';
 import 'package:notification_handler/presentation/widgets/stitch_switch.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -29,7 +30,8 @@ void main() {
     failGetSensitive = false;
     failSetSensitive = false;
     resetCalled = false;
-    PlatformFactory.mockPlatformService = MockPlatformService();
+    final platform = MockPlatformService();
+    PlatformFactory.mockPlatformService = platform;
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(channel, (call) async {
           switch (call.method) {
@@ -69,14 +71,16 @@ void main() {
               return null;
           }
         });
-    repository = ScheduleRepository();
-    await repository.init();
+    repository = ScheduleRepository(platformService: platform);
+    await repository.initialize();
   });
 
   tearDown(() {
+    repository.dispose();
+    AppToast.hide();
+    PlatformFactory.mockPlatformService = null;
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(channel, null);
-    repository.dispose();
   });
 
   Future<void> pumpPrivacySettings(
