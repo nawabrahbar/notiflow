@@ -158,7 +158,7 @@ class _WhatsNewSheetState extends State<_WhatsNewSheet> {
                       context,
                       Icons.bedtime_outlined,
                       'Overnight Quick Mute',
-                      'One tap on Dashboard mutes overnight (default 9 PM – 6 AM) or schedules tonight\'s window; hold the button to customize your hours.',
+                      'One tap on Dashboard mutes overnight (default 9 PM – 6 AM) or schedules tonight\'s window. Hold the button to customize your hours.',
                       action: 'Open Dashboard',
                       destination: WhatsNewDestination.dashboard,
                     ),
@@ -205,7 +205,7 @@ class _WhatsNewSheetState extends State<_WhatsNewSheet> {
                     context,
                     Icons.privacy_tip_outlined,
                     'Sensitive content protection',
-                    'Detected codes, passwords, and financial details are hidden in newly recorded notifications. Detection is not guaranteed; existing records and imported backups stay unchanged.',
+                    'Detected codes, passwords, and financial details are hidden in newly recorded notifications. Detection is not guaranteed. Existing records and imported backups stay unchanged.',
                   ),
                   ..._digestAndSocialHighlights(context),
                 ] else if (current165) ...[
@@ -248,7 +248,7 @@ class _WhatsNewSheetState extends State<_WhatsNewSheet> {
                       top: BorderSide(color: Theme.of(context).dividerColor),
                     ),
                     title: Text(
-                      'Previous highlights · $previousVersion',
+                      'Previous highlights',
                       style: GoogleFonts.plusJakartaSans(
                         color: text,
                         fontWeight: FontWeight.w700,

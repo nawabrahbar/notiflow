@@ -30,6 +30,60 @@ void main() {
     'schedules': [rule.toJson()],
   };
 
+  test(
+    'inspects global VIPs independently and rejects malformed sections',
+    () async {
+      final valid = backup()
+        ..['globalVips'] = [
+          {
+            'id': 'vip',
+            'name': 'Alice',
+            'aliases': ['Mom'],
+            'enabled': false,
+          },
+        ];
+      final inspected = await inspectBackup(BackupCodec.encode(valid));
+      expect(inspected.payload['globalVips'], valid['globalVips']);
+      for (final raw in [
+        [
+          {'id': '', 'name': 'Alice'},
+        ],
+        [
+          {'id': 'vip', 'name': '  '},
+        ],
+        [
+          {
+            'id': 'vip',
+            'name': 'Alice',
+            'aliases': [1],
+          },
+        ],
+        [
+          {'id': 'vip', 'name': 'Alice', 'enabled': 'yes'},
+        ],
+        [
+          {'id': 'vip', 'name': 'Alice'},
+          {'id': 'vip', 'name': 'Bob'},
+        ],
+        'invalid',
+      ]) {
+        final result = await inspectBackup(
+          BackupCodec.encode({...valid, 'globalVips': raw}),
+        );
+        expect(result.payload.containsKey('globalVips'), isFalse);
+        expect(result.unavailableSections.containsKey('globalVips'), isTrue);
+        expect(result.apps, hasLength(1));
+      }
+      final future = await inspectBackup(
+        BackupCodec.encode({
+          ...valid,
+          'sectionVersions': {'globalVips': 2},
+        }),
+      );
+      expect(future.unavailableSections.containsKey('globalVips'), isTrue);
+    },
+  );
+
   test('inspects older encoded files without inventing sections', () async {
     final old = await inspectBackup(BackupCodec.encode(backup()));
     expect(old.apps.single.packageName, 'com.example');

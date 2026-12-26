@@ -189,9 +189,12 @@ class _AppCategoryEditorSheetState extends State<_AppCategoryEditorSheet> {
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      TextField(
-                        key: const ValueKey('category-editor-name-field'),
+                      SheetTextField(
+                        fieldKey: const ValueKey('category-editor-name-field'),
                         controller: _nameController,
+                        label: 'Category name',
+                        hint: 'e.g. Study, Shopping, News',
+                        error: _errorText,
                         enabled: !_saving,
                         maxLength: 30,
                         textInputAction: TextInputAction.done,
@@ -201,16 +204,6 @@ class _AppCategoryEditorSheetState extends State<_AppCategoryEditorSheet> {
                             setState(() => _errorText = null);
                           }
                         },
-                        decoration: InputDecoration(
-                          labelText: 'Category name',
-                          hintText: 'e.g. Study, Shopping, News',
-                          errorText: _errorText,
-                          filled: true,
-                          fillColor: surfaceLow,
-                          border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(14),
-                          ),
-                        ),
                       ),
                       const SizedBox(height: 12),
                       sheetSectionHeading(

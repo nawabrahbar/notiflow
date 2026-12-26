@@ -237,6 +237,10 @@ void main() {
         await _flushFontsAndSettle(tester);
         expect(sheet, findsOneWidget);
         expect(find.byType(AlertDialog), findsNothing);
+        final nameField = tester.widget<TextField>(name);
+        expect(nameField.style!.fontSize, 15);
+        expect(nameField.decoration!.isDense, isTrue);
+        expect(nameField.maxLength, 30);
         expect(
           tester.getRect(save).right,
           closeTo(tester.getRect(sheet).right - 20, 0.1),

@@ -3,6 +3,135 @@ import 'package:google_fonts/google_fonts.dart';
 
 import '../theme/app_theme.dart';
 
+class SheetTextField extends StatelessWidget {
+  const SheetTextField({
+    super.key,
+    required this.fieldKey,
+    required this.controller,
+    required this.label,
+    required this.hint,
+    this.error,
+    this.enabled = true,
+    this.maxLength,
+    this.minLines,
+    this.maxLines = 1,
+    this.textCapitalization = TextCapitalization.none,
+    this.textInputAction,
+    this.onChanged,
+    this.onSubmitted,
+  });
+
+  final Key fieldKey;
+  final TextEditingController controller;
+  final String label;
+  final String hint;
+  final String? error;
+  final bool enabled;
+  final int? maxLength;
+  final int? minLines;
+  final int? maxLines;
+  final TextCapitalization textCapitalization;
+  final TextInputAction? textInputAction;
+  final ValueChanged<String>? onChanged;
+  final ValueChanged<String>? onSubmitted;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final textStyle = theme.textTheme.bodyMedium;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final labelPainter = TextPainter(
+          text: TextSpan(text: label, style: textStyle),
+          textScaler: MediaQuery.textScalerOf(context),
+          textDirection: Directionality.of(context),
+          maxLines: 1,
+        )..layout();
+        final externalLabel = labelPainter.width + 28 > constraints.maxWidth;
+        labelPainter.dispose();
+        final field = TextField(
+          key: fieldKey,
+          controller: controller,
+          enabled: enabled,
+          maxLength: maxLength,
+          minLines: minLines,
+          maxLines: maxLines,
+          textCapitalization: textCapitalization,
+          textInputAction: textInputAction,
+          onChanged: onChanged,
+          onSubmitted: onSubmitted,
+          style: textStyle,
+          decoration: InputDecoration(
+            labelText: externalLabel ? null : label,
+            hintText: hint,
+            errorText: error,
+            labelStyle: textStyle,
+            hintStyle: textStyle?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+            filled: true,
+            fillColor: isDark
+                ? AppTheme.darkSurfaceContainer
+                : AppTheme.lightSurfaceContainerLow,
+            isDense: true,
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: 14,
+              vertical: 12,
+            ),
+            border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
+          ),
+        );
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (externalLabel) ...[
+              ExcludeSemantics(child: Text(label, style: textStyle)),
+              const SizedBox(height: 6),
+            ],
+            Semantics(
+              key: ObjectKey(controller),
+              label: externalLabel ? label : null,
+              child: field,
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+class SheetCompactSwitch extends StatelessWidget {
+  const SheetCompactSwitch({
+    super.key,
+    required this.value,
+    required this.onChanged,
+    required this.semanticLabel,
+  });
+
+  final bool value;
+  final ValueChanged<bool>? onChanged;
+  final String semanticLabel;
+
+  @override
+  Widget build(BuildContext context) => SizedBox.square(
+    dimension: 48,
+    child: MergeSemantics(
+      child: Semantics(
+        label: semanticLabel,
+        child: Center(
+          child: Transform.scale(
+            scale: 0.75,
+            transformHitTests: false,
+            child: Switch(value: value, onChanged: onChanged),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
 BoxDecoration sheetResultFrameDecoration({
   required Color background,
   required Color border,
@@ -96,15 +225,15 @@ Widget sheetSectionHeading(
   String title,
   IconData icon, {
   bool compact = false,
-}) =>
-    Row(
-      children: [
-        Icon(icon, size: 20, color: Theme.of(context).colorScheme.primary),
-        const SizedBox(width: 8),
-        Expanded(
-          child: Text(
-            title,
-            style: (compact
+}) => Row(
+  children: [
+    Icon(icon, size: 20, color: Theme.of(context).colorScheme.primary),
+    const SizedBox(width: 8),
+    Expanded(
+      child: Text(
+        title,
+        style:
+            (compact
                     ? Theme.of(context).textTheme.bodySmall
                     : Theme.of(context).textTheme.bodyMedium)
                 ?.copyWith(
@@ -112,10 +241,10 @@ Widget sheetSectionHeading(
                   fontWeight: FontWeight.w700,
                   letterSpacing: 0.4,
                 ),
-          ),
-        ),
-      ],
-    );
+      ),
+    ),
+  ],
+);
 
 BoxDecoration sheetPanelDecoration(
   BuildContext context, {
@@ -187,7 +316,8 @@ Widget sheetAppIcon(
       borderRadius: BorderRadius.circular(9),
     ),
     clipBehavior: Clip.antiAlias,
-    child: image ??
+    child:
+        image ??
         Icon(
           fallbackIcon,
           size: 18,
@@ -210,9 +340,7 @@ Widget sheetAppSelectionTile(
   secondary: icon,
   title: Text(
     name,
-    style: Theme.of(context)
-        .textTheme
-        .bodyMedium
+    style: Theme.of(context).textTheme.bodyMedium
         ?.copyWith(fontWeight: FontWeight.w400),
   ),
   subtitle: subtitle,

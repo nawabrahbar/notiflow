@@ -518,8 +518,7 @@ class AndroidNotificationBridge(
                         "permissionGranted" to DigestNotifier.canPostNotifications(context),
                         "morningMinutes" to DigestNotifier.getMorningMinutes(context),
                         "eveningMinutes" to DigestNotifier.getEveningMinutes(context),
-                        "weeklyInsightsEnabled" to DigestNotifier.isWeeklyInsightsEnabled(context),
-                        "onlyIfImportant" to DigestNotifier.isOnlyIfImportant(context)
+                        "weeklyInsightsEnabled" to DigestNotifier.isWeeklyInsightsEnabled(context)
                     )
                 )
             }
@@ -528,7 +527,6 @@ class AndroidNotificationBridge(
                 val morningMinutes = call.argument<Number>("morningMinutes")?.toInt()
                 val eveningMinutes = call.argument<Number>("eveningMinutes")?.toInt()
                 val weeklyInsightsEnabled = call.argument<Boolean>("weeklyInsightsEnabled")
-                val onlyIfImportant = call.argument<Boolean>("onlyIfImportant")
                 if (morningMinutes != null || eveningMinutes != null) {
                     val m = morningMinutes ?: DigestNotifier.getMorningMinutes(context)
                     val e = eveningMinutes ?: DigestNotifier.getEveningMinutes(context)
@@ -544,7 +542,6 @@ class AndroidNotificationBridge(
                 }
                 if (enabled != null) DigestNotifier.setEnabled(context, enabled)
                 if (weeklyInsightsEnabled != null) DigestNotifier.setWeeklyInsightsEnabled(context, weeklyInsightsEnabled)
-                if (onlyIfImportant != null) DigestNotifier.setOnlyIfImportant(context, onlyIfImportant)
                 result.success(null)
             }
             "setDigestEnabled" -> {
@@ -570,48 +567,6 @@ class AndroidNotificationBridge(
             "setWeeklyInsightsEnabled" -> {
                 DigestNotifier.setWeeklyInsightsEnabled(context, call.argument<Boolean>("enabled") ?: true)
                 result.success(null)
-            }
-            "getRecentSenders" -> {
-                val pkg = call.argument<String>("packageName")
-                val userId = call.argument<Number>("userId")?.toInt() ?: 0
-                if (pkg.isNullOrBlank()) {
-                    result.error("INVALID_ARGUMENT", "An app package is required", null)
-                    return
-                }
-                dbExecutor.execute {
-                    try {
-                        val senders = NotiflowDatabase.getInstance(context).getRecentSenders(pkg, userId)
-                        mainHandler.post { result.success(senders) }
-                    } catch (e: Exception) {
-                        mainHandler.post {
-                            result.error("RECENT_SENDERS_ERROR", "Could not load recent senders", e.message)
-                        }
-                    }
-                }
-            }
-            "setEventImportance" -> {
-                val id = when (val raw = call.argument<Any>("id")) {
-                    is Number -> raw.toLong()
-                    is String -> raw.toLongOrNull()
-                    else -> null
-                }
-                val isImportant = call.argument<Boolean>("isImportant")
-                val reason = call.argument<String>("reason") ?: ""
-                if (id == null || id <= 0 || isImportant == null) {
-                    result.error("INVALID_ARGUMENT", "Event id and isImportant are required", null)
-                    return
-                }
-                dbExecutor.execute {
-                    try {
-                        NotiflowDatabase.getInstance(context).updateEventImportance(id, isImportant, reason)
-                        NativeScheduleStore.onActivityUpdatedListener?.invoke()
-                        mainHandler.post { result.success(null) }
-                    } catch (e: Exception) {
-                        mainHandler.post {
-                            result.error("EVENT_IMPORTANCE_ERROR", "Could not update event importance", e.message)
-                        }
-                    }
-                }
             }
             "requestNotificationPermission" -> {
                 requestNotificationPermission(result, startupOnly = false)

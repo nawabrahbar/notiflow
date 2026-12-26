@@ -122,10 +122,37 @@ Unavailable Activity data still suppresses the action.
 Activity details use the shared sheet height limit, app display names and
 42 dp icons, not package identifiers. Single-message content scrolls within
 the bounded sheet rather than expanding beyond the available screen. Tapping an
-Activity or Digest entry attempts to launch the exact original notification
-target from the bounded in-memory `PendingIntentCache` (same session only,
-using API 34+ background-activity launch options), falling back to opening the
-app's home screen when the cached intent is unavailable or expired.
+Activity entry opens its details sheet. Tapping an expanded Digest
+entry attempts to launch the exact original notification target from the bounded
+in-memory `PendingIntentCache` (same session only, using API 34+
+background-activity launch options), falling back to opening the app's home
+screen when the cached intent is unavailable or expired. Each Digest entry
+also has a **Notification details** icon that opens the same details sheet
+without launching the original. For entries without a valid positive event ID,
+the details remain readable, but deletion actions are unavailable.
+Signal Importance badges, reasons, feedback and the separate important-items
+section are no longer shown. The regular Digest and VIP shortcuts remain.
+New notification messages have trailing whitespace and a recognized repeated
+invisible-padding sequence removed before the 1,000-character storage limit.
+Activity and Digest display apply the same padding cleanup to previously stored
+messages without changing their database rows or backup contents. Internal
+line breaks, joiners and text following a similar sequence are preserved.
+Activity cards offer a compact VIP shortcut for eligible sender names.
+Grouped cards place it below the expand control, aligned with the first message
+preview, and single-message cards place it alongside the preview. Phone card
+previews sit close to the sender name and use one line with an ellipsis when
+needed. Message panels keep compact bottom padding while their VIP shortcut
+retains a 48 dp touch target; the details sheet retains the full message.
+Details provide a full-width **Add to VIP** or **Edit VIP** button instead of
+a sender-row pill.
+Both shortcuts open the shared Add or Edit VIP editor without navigating to
+Settings.
+
+Expanded Digest entries show their time below the app icon, to the left of the
+sender. Sender and message alignment stays unchanged at normal text sizes.
+The time column expands when needed for enlarged text. The entry keeps its
+existing open and notification-details actions.
+The phone Activity section heading and Clear Log action wrap when needed.
 
 In **Apps → Rules**, apps with Permanent / Always Block (`allDayBlock`) rules
 display permanent-block summaries, and **App Details** surfaces a clear

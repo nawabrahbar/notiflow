@@ -1,6 +1,6 @@
-# Sender Rules, VIP Breakthrough & Signal Digest
+# VIP Breakthrough
 
-**Status:** Domain, repository, and native Android engine implemented; UI screens in progress (`ui-worker`); automated test execution and physical-device verification pending.  
+**Status:** Global VIP rework implemented; live notification and physical-device interaction checks pending.
 **Platform:** Android only (iOS cannot intercept other apps' notifications — see [`ios-platform-limitations.md`](ios-platform-limitations.md))  
 **Related backlog items:** NF-027 (VIP People Breakthrough), NF-031 (Per-Contact / Group Rules), NF-026 (Signal Digest Only Important), NF-028 (Digest Delivery Notifications)
 
@@ -8,64 +8,61 @@
 
 ## 1. Status and purpose
 
-Time-based app schedules silence entire apps during focus or sleep windows, which creates two friction points:
-
-1. **All-or-nothing app silencing:** Users often need specific people (family, partner, manager) or specific group chats to break through a quiet window or follow their own schedule, without unmuting the whole app.
-2. **Noisy Catch-Up Digests:** Reviewing every silenced promotional or routine notification in Digest can defeat the purpose of staying focused. Users want Notiflow to surface **important** silenced notifications first—entirely offline—and optionally notify them only when something important was caught.
+Time-based app schedules silence entire apps during focus or sleep windows.
+VIP People lets selected people or group chats break through without unmuting
+the whole app.
 
 **Scope:**
-- **NF-027 (VIP People Breakthrough):** Mark specific senders or group chats per app as VIP so their notifications break through app-level schedules, Quick Mute, and Strict Mode.
-- **NF-031 (Per-Contact / Group Rules):** Configure per-sender or per-group schedules (`BLOCK` / `ALLOW` / `Permanent` / `Always Allow`) evaluated ahead of app-level rules.
-- **NF-026 (Signal Digest Only Important):** Classify silenced notifications offline for importance (`VIP sender`, `Important sender`, `OTP detected`, `Security`, `Payment`, `Delivery`, `Urgent keyword`, `Repeated messages`), filter Digest to important items, and allow local user feedback ("Important" / "Not important").
-- **NF-028 (Digest Delivery Notifications):** Add an **Only if important** option to Daily Catch-up Summary so scheduled Digest notifications stay silent unless at least one important silenced notification is waiting.
+- **NF-027 (VIP People Breakthrough):** Manage VIP names and aliases centrally for enabled Rules-managed app profiles, so matching notifications break through app-level schedules, Quick Mute, and Strict Mode.
+- **NF-031 (Per-Contact / Group Rules):** Removed. Individual contact and group schedules are not supported.
+- **NF-026 / NF-028:** Signal Importance classification, feedback and
+  importance-only Digest delivery are removed for now. Regular scheduled
+  Catch-up Digest remains available.
 
 **Explicit non-goals:**
-- No `READ_CONTACTS` Android permission. Sender selection uses a local **Recent Senders** picker populated from notifications already observed by Notiflow, plus manual text entry.
-- No cloud/LLM classification or network requests. All importance heuristics and user feedback remain 100% on-device.
+- No `READ_CONTACTS` Android permission. VIP names and aliases are entered manually.
+- No per-app contact, group or VIP rules and no individual sender schedules.
+- No notification importance classification or feedback.
 - Call ringing remains outside Notiflow's notification-rule scope.
 
 ---
 
 ## 2. Decisions and rule priority order
 
-### 2.1 Evaluation priority order (`VIP > Contact/Group Rule > App Rule`)
+### 2.1 Evaluation priority order
 
 `NativeScheduleEvaluator.evaluateNotification(...)` evaluates incoming notifications in strict order:
 
-1. **VIP breakthrough (`isVip == true`):** Checked **before** temporary overrides, Quick Mute (`global_mute`), Strict Mode, and app-level schedules. If an enabled `SenderRule` with `isVip == true` matches the notification's sender/conversation and is currently active (matching schedule window and `daysOfWeek`), the notification is immediately allowed (`shouldBlock = false`, `reason = "Allowed: VIP breakthrough"`, `ruleName = "VIP"`).
-2. **Non-VIP Contact / Group Rule (`isVip == false`):** Evaluated **before** app-level `ScheduleRule`s (unless overridden by a global mute/override). An enabled matching `SenderRule` determines allow/block using its `ScheduleMode`, `startTime`/`endTime`, and `daysOfWeek`.
-3. **App-level Rule (`ScheduleRule`):** Applied when no enabled `SenderRule` matches.
+1. **VIP breakthrough:** Enabled global VIP names and aliases are matched case-insensitively, after trimming, against the entire title, conversation title or subtext, only for enabled Rules-managed app profiles. History-only, unconfigured and paused apps do not receive global VIP decisions. A match is checked **before** temporary overrides, Quick Mute (`global_mute`), Strict Mode and app-level schedules. An allowed VIP is recorded as `reason = "Allowed: VIP breakthrough"`, `ruleName = "VIP"`.
+2. **Other overrides and app-level rules:** Existing override and app schedule precedence applies when no global VIP matches.
 
-### 2.2 Recent Senders picker (zero Contacts permission)
+## 3. Entry points and controls
 
-- Notiflow never requests `READ_CONTACTS`.
-- `NotiflowDatabase.getRecentSenders(packageName, userId)` queries distinct non-empty `sender_name` values from recent `notification_events` for that app profile.
-- Flutter fetches suggestions via `AndroidNotificationPlatform.getRecentSenders(packageName, userId: userId)`. Users can pick from recent senders or type any name/group pattern manually.
-
-### 2.3 Offline importance signals & local feedback
-
-Notifications are classified on-device by `SignalImportance.classify(...)` (Kotlin, during background listener recording) and `SignalImportanceEvaluator.evaluate(...)` (Dart, for local evaluation/previews):
-
-1. **VIP sender** (`"VIP sender"`): Matches an active VIP rule.
-2. **User sender feedback** (`ignoredSenders` suppresses; `importantSenders` marks `"Important sender"`): Per-`appKey` sender lists updated locally via `ScheduleRepository.markSenderImportant(...)` and `AndroidNotificationPlatform.setEventImportance(...)`.
-3. **OTP detection** (`"OTP detected"`): 4–8 digit numeric code combined with OTP context keywords (`otp`, `verify`, `verification`, `passcode`, `security code`, `one-time`, `2fa`, `pin`, etc.).
-4. **User keyword feedback** (`ignoredKeywords` suppresses non-OTP keyword matches; `importantKeywords` marks important): Updated locally via `ScheduleRepository.markKeywordImportant(...)`.
-5. **Built-in offline categories:**
-   - **Security** (`"Security"`): `security alert`, `unauthorized`, `suspicious`, `login attempt`, `new sign-in`, `password reset`, `fraud`, `locked`, etc.
-   - **Payment** (`"Payment"`): `payment`, `debited`, `credited`, `transaction`, `invoice`, `receipt`, `upi`, `refund`, `transfer`, `paid`, etc.
-   - **Delivery** (`"Delivery"`): `out for delivery`, `delivered`, `arriving`, `shipped`, `dispatched`, `parcel`, `tracking`, etc.
-   - **Urgent keyword** (`"Urgent keyword"`): `urgent`, `asap`, `emergency`, `immediately`, `critical`, `action required`, etc.
-6. **Repeat burst** (`"Repeated messages"`): `burstCount >= 3` (`BURST_THRESHOLD = 3` within `BURST_WINDOW_MS = 5 * 60 * 1000L`) tracked in-memory per `(packageName, userId, senderName)` in `NotificationHandlerListenerService`.
-
-*(Note: Kotlin `SignalImportance` checks OTP before `ignoredKeywords` and returns `"Urgent keyword"` for custom `importantKeywords`, while Dart `SignalImportanceEvaluator` checks `ignoredKeywords` and `importantKeywords` before OTP and returns `"Important keyword"` for custom `importantKeywords`. Keep both aligned if behavior is unified later.)*
-
----
-
-## 3. Entry points and controls (UI in progress)
-
-- **App Details (`AppDetailsScreen`):** Entry point for managing VIP People and Per-Contact/Group Rules for a specific `(packageName, userId)` app profile, backed by the Recent Senders picker (`getRecentSenders`) and manual pattern input.
-- **Activity → Digest (`ActivityScreen`):** Displays importance badges/reasons (`isImportant`, `importanceReason`), an "Only important" filter, and local feedback actions to mark an event/sender important or not important (`setEventImportance` + `markSenderImportant`).
-- **Settings → Notifications & Behavior → Catch-up Digest (`SettingsScreen`):** Adds the **Only if important** toggle (`DigestNotificationSettings.onlyIfImportant`) alongside the existing Morning/Evening summary schedule.
+- **Settings → Notifications & Behavior → VIP People:** Add, edit, enable, disable and delete global person or group names and aliases. Names are not verified identities; a different sender with the same name can match, and some apps may not expose a matching name. Enabled original and Dual app profiles participate separately when configured under Rules. Calls remain outside notification-rule scope.
+- The VIP sheet explains the matching limitations in separate sentences.
+- Each VIP has a compact, separated row with labeled aliases, an enable switch
+  and an actions menu for editing or deleting. Names use the sheet's body
+  typography and truncate on one line. The full name remains available by
+  long-pressing it, to screen readers and in the editor. Controls move below
+  the text when space is tight, and deletion still requires confirmation.
+- The VIP list and editor use the category sheet's themed surface and
+  centered top handle, with spacing above the title. The handle is decorative:
+  swiping it does not dismiss the sheet, including while a save is pending.
+  The list's Close and Add VIP actions share a right-aligned footer, with Close
+  first; actions wrap when space is insufficient.
+- **App Details (`AppDetailsScreen`):** App-level schedules remain available; there are no per-app contact, group or VIP controls.
+- **Sender or group name:** Add and edit sheets use the same filled,
+  rounded outlined input component as the category editor. The field is not
+  focused automatically; tapping it opens the keyboard. Validation remains unchanged.
+- **Activity cards and notification details:** A **+ VIP** pill opens the
+  existing Add VIP editor with the recorded sender name prefilled, including
+  emoji. A matching existing name or alias shows **VIP** and opens that entry
+  for editing, even if it is disabled. Editing does not enable a disabled VIP.
+  Saving and cancelling return to Activity or its details sheet. The shortcut is
+  omitted for empty, app-name-only or protected notification content. VIPs
+  remain global and use exact name matching.
+- **Strong Alert:** No new VIP control promises sound or vibration escalation;
+  that escalation is not implemented.
 
 ---
 
@@ -73,29 +70,32 @@ Notifications are classified on-device by `SignalImportance.classify(...)` (Kotl
 
 ### 4.1 Flutter preferences (`ScheduleRepository`)
 
-- `pref_sender_rules`: JSON-encoded list of `SenderRule` objects (`id`, `appKey`, `packageName`, `userId`, `senderPattern`, `isGroup`, `isVip`, `mode`, `startTime`, `endTime`, `daysOfWeek`, `strongAlert`, `enabled`, `createdAt`, `updatedAt`).
-- `pref_signal_importance`: JSON-encoded `SignalImportanceConfig` (`importantKeywords`, `ignoredKeywords`, `importantSenders`, `ignoredSenders`, `gentleAlertForImportant`).
-- Synced to native Android via `syncSchedules` payload keys `senderRules` and `signalImportance`.
+- `pref_vip_state`: JSON-encoded global VIPs (`id`, `name`, `aliases`, `enabled`). On startup, obsolete `senderRules` are removed from this record and the old `pref_sender_rules` key is discarded. Existing global VIPs are retained; malformed VIP data produces an error rather than being overwritten.
+- Legacy `pref_signal_importance` is inactive and retained until Reset All.
+- VIPs sync to native Android through `globalVips`; old per-app sender rules
+  and Signal Importance payloads do not affect decisions.
 
 ### 4.2 Native Android storage (`NotiflowDatabase`, `NativeScheduleStore`, `DigestNotifier`)
 
-- `NotiflowDatabase` (`DB_VERSION = 11`): Adds `is_important` (`INTEGER`), `importance_reason` (`TEXT`), and `sender_name` (`TEXT`) columns on `notification_events` (migrated in `onUpgrade` and `ensureNotificationEventColumns` in `onOpen`). Version 11 also preserves or creates the privacy settings table when upgrading from either version 10 schema. `getEventsJson` and `getDigestJson` expose `isImportant`, `importanceReason`, `senderName`, and `DueWindow.importantCount`.
-- `DigestNotifier`: Persists `KEY_ONLY_IF_IMPORTANT` (`onlyIfImportant`, default `false`) in `notiflow_digest` `SharedPreferences`. When `onlyIfImportant && totalImportant == 0`, scheduled Digest notifications are skipped. When `totalImportant > 0`, the notification formats `"$totalWaited waited · $totalImportant important · Top: ..."` and attaches `EXTRA_ONLY_IMPORTANT = "onlyImportant"` on the tap `PendingIntent`.
+- Existing importance columns remain in the database without rewriting
+  historical events. `sender_name` remains in use for Activity VIP shortcuts.
+  The legacy importance-only Digest preference is inactive; scheduled
+  summaries no longer depend on it.
 
 ### 4.3 Reset All
 
 Following [`docs/reset-all-protocol.md`](reset-all-protocol.md):
-- `ScheduleRepository.resetAllRules()` and `ScheduleRepository.resetAllData()` clear `_senderRules` and reset `_signalImportanceConfig` to `const SignalImportanceConfig()`, removing `pref_sender_rules` and `pref_signal_importance` from `SharedPreferences`.
-- `NativeScheduleStore.resetAllData(...)` clears in-memory/persisted `senderRules`, `signalImportance`, and burst tracking, wipes `notification_events` (including `is_important`, `importance_reason`, `sender_name`), and calls `DigestNotifier.reset(...)`, which clears `KEY_ONLY_IF_IMPORTANT` (`onlyIfImportant` returns to `false`).
+- Reset All clears global VIPs and importance preferences, including obsolete sender-rule preference data, and resets the native payload. See [Reset All protocol](reset-all-protocol.md).
+- VIPs saved from Activity use the same central record and are cleared by Reset All.
 
 ---
 
 ## 5. Verification status
 
-- **Unit tests authored (execution pending):**
-  - `test/domain/sender_rule_test.dart` (Dart models, `matchesSender`, `SignalImportanceEvaluator`, `ScheduleRepository` CRUD, `syncSchedules` payload, and Reset All).
-  - `android/app/src/test/kotlin/com/notificationhandler/notification_handler/SignalImportanceTest.kt` (Kotlin `SignalImportance.classify` across VIP, OTP, keywords, ignored overrides, and burst threshold).
-- **Pending verification:**
-  - Running `flutter test` and `./gradlew :app:testDebugUnitTest` in an environment with network/build cache access.
-  - UI widget tests once `ui-worker` completes the UI screens.
-  - Physical-device verification: VIP breakthrough during active Quick Mute / Strict Mode, Recent Senders population from real notifications without Contacts permission, Digest "Only if important" alarm delivery, and Reset All clearing all new preferences and columns.
+Focused Flutter tests cover global VIP matching, persistence, removed-rule cleanup,
+Reset All, selective backup, Activity details and responsive sheets. Focused
+native JVM tests cover notification priority. A full test suite
+was not run. Live Android listener delivery, Quick Mute / Strict Mode, real
+notification sender formats, Digest alarms and TalkBack still require manual
+device verification. Android v11 migration instrumentation tests were
+compiled previously but have not been executed.

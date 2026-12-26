@@ -4552,7 +4552,8 @@ void main() {
       await flushFontsAndSettle(tester);
       final previous = find.byKey(const ValueKey('whats-new-previous'));
       await tester.ensureVisible(previous);
-      expect(find.text('Previous highlights · 1.6.7'), findsOneWidget);
+      expect(find.text('Previous highlights'), findsOneWidget);
+      expect(find.text('Version 1.6.8'), findsOneWidget);
       await tester.tap(previous);
       await flushFontsAndSettle(tester);
       expect(find.text('Quick Mute home-screen widget'), findsOneWidget);
@@ -4699,6 +4700,12 @@ void main() {
       await flushFontsAndSettle(tester);
       expect(find.text('Version 1.6.6'), findsOneWidget);
       expect(find.text('Sensitive content protection'), findsOneWidget);
+      expect(
+        find.textContaining(
+          'Detection is not guaranteed. Existing records and imported backups stay unchanged.',
+        ),
+        findsOneWidget,
+      );
       expect(find.text('Digest that keeps up'), findsOneWidget);
       expect(find.text('Clear active Digest entries'), findsOneWidget);
       expect(find.text('Follow Notiflow'), findsOneWidget);
@@ -4761,8 +4768,7 @@ void main() {
       expect(find.text('Encrypted local database'), findsOneWidget);
       expect(find.text('Separate Rules and History apps'), findsOneWidget);
       expect(find.text('Clearer weekly comparison'), findsOneWidget);
-      expect(find.text('Previous highlights · 1.6.7'), findsOneWidget);
-      expect(find.text('Previous highlights · 1.6.2'), findsNothing);
+      expect(find.text('Previous highlights'), findsOneWidget);
       expect(prefs.getString(whatsNewSeenVersionKey), '1.6.8');
       expect(
         find.text('Release notes are not available for this version.'),
@@ -4807,7 +4813,7 @@ void main() {
       expect(find.text('Encrypted local database'), findsOneWidget);
       expect(find.text('Separate Rules and History apps'), findsOneWidget);
       expect(find.text('Clearer weekly comparison'), findsOneWidget);
-      expect(find.text('Previous highlights · 1.6.7'), findsOneWidget);
+      expect(find.text('Previous highlights'), findsOneWidget);
       expect(prefs.getString(whatsNewSeenVersionKey), '1.6.9');
       expect(
         find.text('Release notes are not available for this version.'),
@@ -4823,8 +4829,12 @@ void main() {
       expect(find.text('Version 1.6.10'), findsOneWidget);
       expect(find.text('Permanent block mode'), findsOneWidget);
       expect(find.text('Overnight Quick Mute'), findsOneWidget);
+      expect(
+        find.textContaining("window. Hold the button to customize your hours."),
+        findsOneWidget,
+      );
       expect(find.text('Dual Apps & exact-open'), findsOneWidget);
-      expect(find.text('Previous highlights · 1.6.7'), findsOneWidget);
+      expect(find.text('Previous highlights'), findsOneWidget);
       expect(prefs.getString(whatsNewSeenVersionKey), '1.6.10');
       expect(
         find.text('Release notes are not available for this version.'),
@@ -4907,6 +4917,7 @@ void main() {
       ),
     );
     await flushFontsAndSettle(tester);
+    expect(find.text('Previous highlights'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('whats-new-previous')));
     await flushFontsAndSettle(tester);
     final digest = find.byKey(const ValueKey('whats-new-digest'));
@@ -10211,7 +10222,7 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
     expect(
-      find.text('Unsupported backup format. Import an encoded .notiflow backup; plain JSON backups are no longer supported.'),
+      find.text('Unsupported backup format. Import an encoded .notiflow backup. Plain JSON backups are no longer supported.'),
       findsOneWidget,
     );
     expect(find.text('Import complete'), findsNothing);

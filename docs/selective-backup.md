@@ -22,6 +22,14 @@ and unavailable-section rows use the same typography.
   Import merges without deleting local categories: matching names reuse the
   local category and icon, conflicting IDs are remapped, and existing manual
   assignments win. It does not reproduce deletions of built-in categories.
+- Global VIP names, aliases and enabled states are included in exports.
+  Importing them is optional and initially unchecked. When selected, the Rules
+  Merge/Replace choice also applies to the complete global VIP list: Merge
+  updates matching IDs and adds others; Replace replaces the entire list,
+  including with an empty list. This is independent of selected Rules apps.
+  Older non-selective restore paths leave existing global VIPs unchanged.
+  Removed per-app sender rules and signal-importance preferences are not
+  included in this backup format.
 - A single source Dual copy maps to a single detected destination copy of the
   same app, even if their profile numbers differ. Missing or ambiguous copies
   and their rules are disabled. Activity containing an unmatched profile is
@@ -154,6 +162,8 @@ Before opening the system save picker, show a selection bottom sheet with checkb
 - **Rules, managed apps and saved rules:** selected and required; users cannot
   uncheck these. Include the app information needed to restore rules and handle
   apps not installed on the destination.
+- **Global VIPs:** always included in exports, with names and aliases. The
+  confirmation warns that backups can reveal these names.
 - **Settings:** optional and unchecked by default. The current backup includes
   unmanaged-app behavior, VIP bypass, the default schedule mode and 12/24-hour
   preference. Treat these four as one selection; when selected for import,

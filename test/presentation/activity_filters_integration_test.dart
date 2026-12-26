@@ -791,6 +791,12 @@ void main() {
       find.textContaining('changed or were already removed'),
       findsOneWidget,
     );
+    expect(
+      tester
+          .widget<Text>(find.textContaining('changed or were already removed'))
+          .data,
+      isNot(contains(';')),
+    );
   });
 
   testWidgets('Clear Log reports reconciliation failure after deletion', (

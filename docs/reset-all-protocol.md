@@ -28,6 +28,8 @@ success. Verify cleared rows stay cleared after reopening the encrypted database
 
 Digest read flags and event revisions are stored on Activity rows, so Reset All
 removes them with those rows; new events start unread.
+Notification message padding cleanup adds no storage or setting. Cleaned new
+messages and unchanged older messages are removed with their Activity rows.
 
 Quick Mute widgets use the existing native schedule `payload`; they add no
 separate user-data store. Reset All must retain an explicitly empty native
@@ -51,9 +53,9 @@ Reset All also resets native summary notification state via
 notification preferences in `notiflow_digest`
 (`digest_notifications_enabled`, `digest_morning_minutes`,
 `digest_evening_minutes`, `last_posted_digest_slot_id`,
-`only_if_important` / `KEY_ONLY_IF_IMPORTANT` for `onlyIfImportant`,
+the obsolete `digest_only_if_important` preference,
 `weekly_insights_notifications_enabled`, and `last_posted_insights_week_id`) so
-defaults (enabled, `7:00 AM` / `7:00 PM`, `onlyIfImportant = false`, Sunday
+defaults (enabled, `7:00 AM` / `7:00 PM`, Sunday
 `9:00 AM` Insights enabled) are restored, cancels both active notification IDs
 (`7001` for Catch-up Digest and `7002` for Weekly Insights), and cancels both
 scheduled alarms.
@@ -61,14 +63,44 @@ The Catch-up Digest card also has one reset control that restores both times
 to the same `7:00 AM` and `7:00 PM` defaults. It is disabled when both already
 match those defaults.
 
-Per-contact/group rules (`pref_sender_rules`) and offline signal-importance
-configuration (`pref_signal_importance`, including custom important/ignored
-keywords and senders) are cleared in memory and removed from `SharedPreferences`
-by both `ScheduleRepository.resetAllRules()` and `ScheduleRepository.resetAllData()`.
-`NativeScheduleStore.resetAllData(...)` also clears synced `senderRules`,
-`signalImportance`, and in-memory repeat-burst counters, and wipes the
-`notification_events` importance columns (`is_important`, `importance_reason`,
-`sender_name`).
+Global VIPs (the atomic `pref_vip_state` record) are cleared by both
+`ScheduleRepository.resetAllRules()` and `ScheduleRepository.resetAllData()`.
+Reset All also removes the inactive legacy `pref_signal_importance`
+configuration. Startup and reset discard the obsolete `pref_sender_rules`
+key and remove `senderRules` from old VIP state without converting them into
+global VIPs.
+VIPs added through Activity use this same record and follow the same reset path.
+`NativeScheduleStore.resetAllData(...)` also clears synced `globalVips` and
+deletes notification events, including any retained legacy importance values
+and sender names.
+
+Global matching uses trimmed,
+case-insensitive exact title/conversation-title/subtext names on enabled
+Rules-managed profiles only, including individually configured Dual profiles.
+VIP saves sync the candidate native state before committing one atomic local
+record; failures surface and leave the previous global list intact. Native rollback
+failures also surface rather than being reported as success.
+All configuration persistence and native-sync writes share one serialized
+writer. Reset All waits for earlier VIP mutations and configuration
+writes, then syncs empty configuration before removing preference keys; queued
+unrelated writes read the current state rather than restoring a stale VIP list.
+Selective backup restores also serialize with VIP mutations.
+
+Both encoded backup formats now export `globalVips`. Selective restore requires
+an explicit independent `importGlobalVips` selection; absent selection preserves
+current VIPs, and older backups without the section cannot clear them. Selected
+merge replaces matching IDs; selected Replace replaces the central list.
+The existing selective export sheet lists global VIPs among always-included
+contents and warns that VIP names and aliases are portable, not encrypted.
+Settings and onboarding restore use an unchecked **Global VIPs** choice,
+independent of app choices, with review and result sections. It uses the Rules
+Merge/Replace selector; review explicitly states that Replace affects the
+entire central list, including replacing it with an empty list. Back retains
+the explicit selection. Unsupported or malformed sections are unavailable.
+The existing backup architecture does not export removed sender rules or
+signal-importance configuration.
+The older non-selective restore entry point preserves central VIPs rather than
+silently importing them; use selective restore for explicit VIP restore.
 
 App update reminder dismissals and check cooldowns are memory-only and are
 cleared for the current Settings session on Reset All. Google Play owns any

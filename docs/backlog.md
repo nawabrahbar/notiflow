@@ -703,39 +703,39 @@ TalkBack and manual device interaction were not exercised in this pass.
 - **Priority:** Medium
 - **Request:** Expand the home-screen widget into small, medium, and large layouts supporting rule toggles (with undo), Focus Session start/countdown, next Quiet Event, and Digest waiting count.
 
-## Sender rules and Signal Digest
+## VIP breakthrough and Signal Digest
 
 ### NF-026: Signal Digest Only Important
 
-- **Status:** Done
+- **Status:** Removed
 - **Priority:** High
 - **Request:** Classify silenced notifications offline for importance (VIP, OTP, security, payment, delivery, urgent keywords, repeated-message bursts, and local user feedback) and let users filter Digest to important items.
-- **Implementation:** Added `SignalImportance.kt`, `SignalImportanceEvaluator`, `NotiflowDatabase` v11 (`is_important`, `importance_reason`, `sender_name`, `importantCount`), `setEventImportance`, and `pref_signal_importance`. Automated tests authored; execution and device verification pending. See [Sender rules, VIP breakthrough & Signal Digest](sender-rules-and-signal-digest.md).
+- **Decision:** Removed for now. VIP breakthrough and ordinary Catch-up Digest remain separate. Existing importance metadata is retained but inactive. See [VIP breakthrough](sender-rules-and-signal-digest.md).
 
 ### NF-027: VIP People Breakthrough
 
 - **Status:** Done
 - **Priority:** High
-- **Request:** Allow selected senders or group chats per app to break through app schedules, Quick Mute, and Strict Mode.
-- **Implementation:** Added `SenderRule` (`isVip = true`) in `sender_rule.dart`, `ScheduleRepository` (`pref_sender_rules`), and `NativeScheduleEvaluator` priority (`VIP > Contact/Group Rule > App Rule`), using the local Recent Senders picker (`getRecentSenders`, no Contacts permission). Automated tests authored; execution and device verification pending. See [Sender rules, VIP breakthrough & Signal Digest](sender-rules-and-signal-digest.md).
+- **Request:** Allow selected people or groups to break through app schedules, Quick Mute, and Strict Mode across configured Rules apps.
+- **Implementation:** VIP names and aliases are managed globally in Settings and matched against notification names on enabled Rules profiles. Live device verification remains pending. See [VIP breakthrough](sender-rules-and-signal-digest.md).
 
 ### NF-028: Digest Delivery Notifications
 
-- **Status:** Done
+- **Status:** Removed
 - **Priority:** High
 - **Request:** Add an **Only if important** option to Daily Catch-up Summary notifications so Digest summaries stay silent unless important silenced notifications are waiting.
-- **Implementation:** Added `onlyIfImportant` (`KEY_ONLY_IF_IMPORTANT`) in `DigestNotifier.kt`, `DigestNotificationSettings`, `AndroidNotificationBridge.kt`, and `Settings` / `Reset All`. Formats `"$totalWaited waited · $totalImportant important · Top: ..."` and passes `EXTRA_ONLY_IMPORTANT` on tap. Device verification pending. See [Sender rules, VIP breakthrough & Signal Digest](sender-rules-and-signal-digest.md) and [Catch-Up Digest](catch-up-digest.md).
+- **Decision:** The importance-only option is removed. Ordinary scheduled summaries remain available. See [Catch-Up Digest](catch-up-digest.md).
 
 ### NF-031: Per-Contact / Group Rules
 
-- **Status:** Done
+- **Status:** Removed
 - **Priority:** High
 - **Request:** Support per-contact and per-group notification schedules (`ALLOW` / `BLOCK` / `Permanent` / `Always Allow`) evaluated ahead of app-level rules.
-- **Implementation:** Added `SenderRule` (`isGroup`, `mode`, `startTime`, `endTime`, `daysOfWeek`, `enabled`), `matchesSender(...)`, and `NativeScheduleEvaluator` contact/group evaluation ahead of app-level schedules. Automated tests authored; execution and device verification pending. See [Sender rules, VIP breakthrough & Signal Digest](sender-rules-and-signal-digest.md).
+- **Decision:** Per-app contact/group schedules were removed in favor of centrally managed VIP names and groups. There are no individual contact/group schedules.
 
 ### Follow-up: Scheduled rule templates for Sender Rules
 
-- **Status:** To do
+- **Status:** Removed
 - **Priority:** Medium
 - **Request:** Allow applying saved rule templates when creating per-contact or per-group rules.
 
@@ -755,4 +755,4 @@ TalkBack and manual device interaction were not exercised in this pass.
 
 - **Status:** To do
 - **Priority:** Medium
-- **Request:** Support custom ring/vibration escalation for `SenderRule.strongAlert` matches on supported Android channels.
+- **Request:** Explore custom ring/vibration escalation for global VIP matches on supported Android channels.

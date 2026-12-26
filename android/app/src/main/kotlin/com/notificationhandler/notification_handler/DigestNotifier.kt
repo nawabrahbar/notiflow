@@ -37,7 +37,6 @@ object DigestNotifier {
     const val ACTION_WEEKLY_INSIGHTS_ALARM = "com.notificationhandler.action.WEEKLY_INSIGHTS_ALARM"
     const val ACTION_OPEN_INSIGHTS = "com.notificationhandler.action.OPEN_INSIGHTS"
     const val EXTRA_WINDOW_IDS = "window_ids"
-    const val EXTRA_ONLY_IMPORTANT = "onlyImportant"
 
     private const val PREFS = "notiflow_digest"
     private const val KEY_ENABLED = "digest_notifications_enabled"
@@ -65,15 +64,6 @@ object DigestNotifier {
             .apply()
         if (!enabled) NotificationManagerCompat.from(context).cancel(NOTIFICATION_ID)
         rescheduleDailyDigest(context)
-    }
-
-    fun isOnlyIfImportant(context: Context): Boolean =
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_ONLY_IF_IMPORTANT, false)
-
-    fun setOnlyIfImportant(context: Context, onlyIfImportant: Boolean) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-            .putBoolean(KEY_ONLY_IF_IMPORTANT, onlyIfImportant)
-            .apply()
     }
 
     fun getMorningMinutes(context: Context): Int {
@@ -224,10 +214,7 @@ object DigestNotifier {
                 if (windows.isEmpty()) return
 
                 val ids = windows.map { it.id }
-                val totalImportant = windows.sumOf { it.importantCount }
-                if (!isEnabled(context) || !canPostNotifications(context) ||
-                    (isOnlyIfImportant(context) && totalImportant == 0)
-                ) {
+                if (!isEnabled(context) || !canPostNotifications(context)) {
                     db.markDigestPosted(ids, NotiflowDatabase.DIGEST_SKIPPED)
                 } else {
                     db.markDigestPosted(ids, NotiflowDatabase.DIGEST_SHOWN)
@@ -300,28 +287,10 @@ object DigestNotifier {
         val startLabel = timeFormat.format(Date(slot.windowStartMs))
         val endLabel = timeFormat.format(Date(slot.windowEndMs))
         val rangeLabel = "$startLabel – $endLabel"
-        val baseText = DigestPlanner.scheduledDigestText(
+        val text = DigestPlanner.scheduledDigestText(
             windows.map { DigestPlanner.AppCount(it.appName.ifBlank { it.packageName }, it.count) },
             rangeLabel
         ) ?: return
-        val totalImportant = windows.sumOf { it.importantCount }
-        val totalWaited = windows.sumOf { it.count }
-        val text = if (totalImportant > 0) {
-            val topApps = windows
-                .groupBy { it.appName.ifBlank { it.packageName } }
-                .mapValues { (_, ws) -> ws.sumOf { it.count } }
-                .entries
-                .sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key.lowercase() })
-                .take(3)
-                .joinToString(", ") { "${it.key} ${it.value}" }
-            DigestPlanner.DigestText(
-                title = baseText.title,
-                body = "$totalWaited waited · $totalImportant important · Top: $topApps",
-                publicTitle = "Quiet summary · $totalWaited waited ($totalImportant important)"
-            )
-        } else {
-            baseText
-        }
         ensureChannel(
             context,
             CHANNEL_ID,
@@ -339,7 +308,6 @@ object DigestNotifier {
             putExtra(EXTRA_EVENT_IDS, eventIds)
             putExtra(EXTRA_EVENT_REVISIONS, revisions)
             putExtra(EXTRA_EVENT_WINDOWS, eventWindows)
-            putExtra(EXTRA_ONLY_IMPORTANT, isOnlyIfImportant(context))
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         }
         val contentIntent = PendingIntent.getActivity(

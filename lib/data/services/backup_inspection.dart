@@ -1,6 +1,7 @@
 import '../../domain/models/managed_app.dart';
 import '../../domain/models/rule_template.dart';
 import '../../domain/models/schedule_rule.dart';
+import '../../domain/models/global_vip.dart';
 import 'backup_codec.dart';
 import '../../domain/engine/backup_rule_planner.dart';
 import '../../domain/engine/app_category.dart';
@@ -11,6 +12,7 @@ String backupSectionLabel(String key) => switch (key) {
   'managedApps' => 'Rules apps',
   'schedules' => 'Rules',
   'ruleTemplates' => 'Saved rules',
+  'globalVips' => 'Global VIPs',
   'settings' => 'Settings',
   'activity' => 'Activity',
   'insights' => 'Weekly Insights',
@@ -37,6 +39,7 @@ class BackupImportSelection {
     this.rulePackages = const {},
     this.ruleMode = BackupDataMode.merge,
     this.importSettings = false,
+    this.importGlobalVips = false,
     this.importAppCategories = false,
     this.activityPackages = const {},
     this.activityCategories = const {},
@@ -49,6 +52,7 @@ class BackupImportSelection {
   final Set<String> rulePackages;
   final BackupDataMode ruleMode;
   final bool importSettings;
+  final bool importGlobalVips;
   final bool importAppCategories;
   final Set<String> activityPackages;
   final Set<String> activityCategories;
@@ -108,6 +112,7 @@ Future<InspectedBackup> inspectBackup(String content) async {
     'managedApps',
     'schedules',
     'ruleTemplates',
+    'globalVips',
     'settings',
     'activity',
     'insights',
@@ -163,6 +168,7 @@ Future<InspectedBackup> inspectBackup(String content) async {
   });
   for (final key in [
     'ruleTemplates',
+    'globalVips',
     'settings',
     'activity',
     'insights',
@@ -236,6 +242,19 @@ InspectedBackup _inspectPayload(Map<String, dynamic> payload) {
   }
 
   try {
+    if (payload.containsKey('globalVips')) {
+      final ids = <String>{};
+      for (final item in objects('globalVips')) {
+        final vip = GlobalVip.fromJson(item);
+        if (vip.id.trim().isEmpty ||
+            vip.name.trim().isEmpty ||
+            !ids.add(vip.id)) {
+          throw const FormatException(
+            'Backup contains invalid or duplicate global VIPs.',
+          );
+        }
+      }
+    }
     final appObjects = objects('managedApps');
     for (final item in appObjects) {
       if (item.containsKey('userId') &&

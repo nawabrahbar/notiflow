@@ -87,33 +87,6 @@ class NotificationHandlerListenerService : NotificationListenerService(), HeldNo
         }
     }
 
-    private val senderBurstHistory = HashMap<String, ArrayDeque<Long>>()
-
-    private fun recordAndCountBurst(
-        packageName: String,
-        userId: Int,
-        senderName: String,
-        postTimeMs: Long
-    ): Int {
-        val normalized = senderName.trim().lowercase()
-        if (normalized.isEmpty()) return 0
-        val cutoff = postTimeMs - SignalImportance.BURST_WINDOW_MS
-        val key = "$packageName#$userId:$normalized"
-        synchronized(senderBurstHistory) {
-            if (senderBurstHistory.size > 200) {
-                senderBurstHistory.entries.removeIf { (_, times) ->
-                    times.isEmpty() || times.last() < cutoff
-                }
-            }
-            val deque = senderBurstHistory.getOrPut(key) { ArrayDeque() }
-            while (deque.isNotEmpty() && deque.first() < cutoff) {
-                deque.removeFirst()
-            }
-            deque.addLast(postTimeMs)
-            return deque.size
-        }
-    }
-
     private data class SenderFields(
         val title: String,
         val conversationTitle: String,
@@ -263,23 +236,6 @@ class NotificationHandlerListenerService : NotificationListenerService(), HeldNo
                             DualAppDetector.recordDetectedClone(applicationContext, packageName, userId, displayName)
                         }
                         val isSelfMessage = isOwnMessage(extras, title)
-                        val burstCount = if (!isGroupSummary && !isSelfMessage && senderFields.senderName.isNotEmpty()) {
-                            recordAndCountBurst(packageName, userId, senderFields.senderName, postTime)
-                        } else 0
-                        val importance = if (!isGroupSummary && !isSelfMessage) {
-                            scheduleStore.classifyImportance(
-                                packageName = packageName,
-                                userId = userId,
-                                title = title,
-                                message = message,
-                                subText = subText,
-                                conversationTitle = senderFields.conversationTitle,
-                                senderName = senderFields.senderName,
-                                burstCount = burstCount
-                            )
-                        } else {
-                            ImportanceResult(isImportant = false, reason = "")
-                        }
                         scheduleStore.recordFastPathNotification(
                             packageName = packageName,
                             postTimeMs = postTime,
@@ -298,8 +254,6 @@ class NotificationHandlerListenerService : NotificationListenerService(), HeldNo
                             controller = this,
                             userId = userId,
                             conversationTitle = senderFields.conversationTitle,
-                            isImportant = importance.isImportant,
-                            importanceReason = importance.reason,
                             senderName = senderFields.senderName
                         )
                         NativeScheduleStore.pendingHeldKeys.remove(key, fast.resetGeneration)
