@@ -23,6 +23,7 @@ import '../widgets/stitch_switch.dart';
 import '../widgets/app_toast.dart';
 import '../widgets/app_category_editor_sheet.dart';
 import '../widgets/app_dialog.dart';
+import '../widgets/app_time_picker.dart';
 import '../widgets/global_vip_sheet.dart';
 import '../widgets/app_update_notice.dart';
 import '../widgets/bottom_sheet_constraints.dart';
@@ -421,17 +422,13 @@ class _SettingsScreenState extends State<SettingsScreen>
     final currentMinutes = isMorning
         ? current.morningMinutes
         : current.eveningMinutes;
-    final picked = await showTimePicker(
+    final picked = await showAppTimePicker(
       context: ctx,
       initialTime: TimeOfDay(
         hour: currentMinutes ~/ 60,
         minute: currentMinutes % 60,
       ),
-      builder: (pickerContext, child) => MediaQuery(
-        data: MediaQuery.of(pickerContext)
-            .copyWith(alwaysUse24HourFormat: widget.repository.use24HourFormat),
-        child: child!,
-      ),
+      use24HourFormat: widget.repository.use24HourFormat,
     );
     if (picked == null || !mounted) return;
     final pickedMinutes = picked.hour * 60 + picked.minute;
@@ -540,17 +537,13 @@ class _SettingsScreenState extends State<SettingsScreen>
     final currentMinutes = isStart
         ? _overnightStartMinutes
         : _overnightEndMinutes;
-    final picked = await showTimePicker(
+    final picked = await showAppTimePicker(
       context: ctx,
       initialTime: TimeOfDay(
         hour: currentMinutes ~/ 60,
         minute: currentMinutes % 60,
       ),
-      builder: (pickerContext, child) => MediaQuery(
-        data: MediaQuery.of(pickerContext)
-            .copyWith(alwaysUse24HourFormat: widget.repository.use24HourFormat),
-        child: child!,
-      ),
+      use24HourFormat: widget.repository.use24HourFormat,
     );
     if (picked == null || !mounted) return;
     final pickedMinutes = picked.hour * 60 + picked.minute;

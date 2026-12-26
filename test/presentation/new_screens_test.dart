@@ -14575,5 +14575,82 @@ void main() {
         );
       },
     );
+
+    testWidgets(
+      'ScheduleEditorScreen time picker obeys app 12h/24h format regardless of OS clock format',
+      (tester) async {
+        addTearDown(
+          tester.platformDispatcher.clearAlwaysUse24HourTestValue,
+        );
+
+        final now = DateTime.now();
+        final app = ManagedApp(
+          id: 'app_time_picker_format',
+          packageName: 'com.example.clocktest',
+          displayName: 'Clock Test App',
+          createdAt: now,
+          updatedAt: now,
+        );
+        await repository.addApp(app);
+
+        // Case 1: Phone is 24h, app is 12h -> picker must show AM/PM.
+        tester.platformDispatcher.alwaysUse24HourFormatTestValue = true;
+        await repository.setUse24HourFormat(false);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AppTheme.lightTheme,
+            home: ScheduleEditorScreen(
+              key: const ValueKey('picker-12h-editor'),
+              repository: repository,
+              targetApp: app,
+            ),
+          ),
+        );
+        await flushFontsAndSettle(tester);
+
+        expect(find.text('6 PM'), findsOneWidget);
+        expect(find.text('18:00'), findsNothing);
+
+        await tester.ensureVisible(find.text('STARTS AT'));
+        await tester.tap(find.text('STARTS AT'));
+        await tester.pumpAndSettle();
+
+        expect(find.text('AM'), findsOneWidget);
+        expect(find.text('PM'), findsOneWidget);
+
+        await tester.tap(find.text('Cancel'));
+        await tester.pumpAndSettle();
+
+        // Case 2: Phone is 12h, app is 24h -> picker must hide AM/PM.
+        tester.platformDispatcher.alwaysUse24HourFormatTestValue = false;
+        await repository.setUse24HourFormat(true);
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AppTheme.lightTheme,
+            home: ScheduleEditorScreen(
+              key: const ValueKey('picker-24h-editor'),
+              repository: repository,
+              targetApp: app,
+            ),
+          ),
+        );
+        await flushFontsAndSettle(tester);
+
+        expect(find.text('18:00'), findsOneWidget);
+        expect(find.text('6 PM'), findsNothing);
+
+        await tester.ensureVisible(find.text('STARTS AT'));
+        await tester.tap(find.text('STARTS AT'));
+        await tester.pumpAndSettle();
+
+        expect(find.text('AM'), findsNothing);
+        expect(find.text('PM'), findsNothing);
+
+        await tester.tap(find.text('Cancel'));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+      },
+    );
   });
 }

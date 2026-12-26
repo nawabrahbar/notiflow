@@ -12,6 +12,7 @@ import '../widgets/stitch_header.dart';
 import '../widgets/stitch_switch.dart';
 import '../widgets/app_toast.dart';
 import '../widgets/app_dialog.dart';
+import '../widgets/app_time_picker.dart';
 import '../widgets/tactile_press.dart';
 
 /// Schedule Rule Editor matching Botanical Sanctuary & Nocturne specifications:
@@ -240,9 +241,10 @@ class _ScheduleEditorScreenState extends State<ScheduleEditorScreen> {
       minute: isStart ? _startMinute : _endMinute,
     );
 
-    final time = await showTimePicker(
+    final time = await showAppTimePicker(
       context: context,
       initialTime: initialTime,
+      use24HourFormat: widget.repository.use24HourFormat,
     );
 
     if (time != null) {
@@ -1467,6 +1469,7 @@ class _ScheduleEditorScreenState extends State<ScheduleEditorScreen> {
                         startMinute: _startMinute,
                         endHour: _endHour,
                         endMinute: _endMinute,
+                        use24HourFormat: widget.repository.use24HourFormat,
                         reducedMotion: reducedMotion,
                         activeColor: _isAllowMode
                             ? (isDark
@@ -1874,6 +1877,7 @@ class _DayWindowPreviewBar extends StatelessWidget {
     required this.startMinute,
     required this.endHour,
     required this.endMinute,
+    required this.use24HourFormat,
     required this.reducedMotion,
     required this.activeColor,
     required this.trackColor,
@@ -1885,6 +1889,7 @@ class _DayWindowPreviewBar extends StatelessWidget {
   final int startMinute;
   final int endHour;
   final int endMinute;
+  final bool use24HourFormat;
   final bool reducedMotion;
   final Color activeColor;
   final Color trackColor;
@@ -1932,7 +1937,10 @@ class _DayWindowPreviewBar extends StatelessWidget {
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            for (final tick in const ['00:00', '06:00', '12:00', '18:00', '24:00'])
+            for (final tick
+                in use24HourFormat
+                    ? const ['00:00', '06:00', '12:00', '18:00', '24:00']
+                    : const ['12 AM', '6 AM', '12 PM', '6 PM', '12 AM'])
               Text(
                 tick,
                 style: GoogleFonts.plusJakartaSans(

@@ -5,7 +5,13 @@
 This protocol guides app-owned dialogs and future dialog changes. It complements
 the [bottom-sheet protocol](bottom-sheet-protocol.md): use sheets for richer
 multi-section flows and dialogs for focused decisions, compact input, and
-blocking progress. Native time and file pickers retain their platform UI.
+blocking progress. Native file pickers retain their platform UI. Time pickers
+use Flutter's Material `showTimePicker` through the shared `showAppTimePicker`
+helper (`lib/presentation/widgets/app_time_picker.dart`), which enforces
+Notiflow's in-app 12h/24h setting (`ScheduleRepository.use24HourFormat`) via
+`MediaQueryData.alwaysUse24HourFormat` across Schedule Rule Editor (start/end),
+Catch-up Digest (morning/evening), and Overnight Quick Mute (start/end)
+regardless of the phone's OS clock format.
 
 The approved work harmonizes existing dialogs without changing their actions,
 defaults, data scope, or navigation. Converting input dialogs to sheets is a
@@ -63,8 +69,11 @@ including its closing animation.
 - Import: paste backup content and blocking import progress.
 - App details: choose a custom mute duration.
 
-Clear Activity already uses a bottom sheet. Platform-owned time and file
-pickers are outside this protocol. The list describes current entry points;
+Clear Activity already uses a bottom sheet. Platform-owned file pickers and
+Flutter's Material time picker (invoked via `showAppTimePicker` to enforce
+`ScheduleRepository.use24HourFormat` via `MediaQueryData.alwaysUse24HourFormat`
+regardless of the phone's OS clock format) are outside this protocol's custom
+dialog layout rules. The list describes current entry points;
 it is not a claim that every possible screen size or future dialog is covered.
 
 ## Verification
