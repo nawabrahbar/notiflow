@@ -144,25 +144,28 @@ fields. Priorities marked **Unconfirmed** need a user decision.
 
 ### NF-008: Sensitive-content protection toggle
 
-- **Status:** To do
+- **Status:** Done
 - **Priority:** High
 - **Request:** Add a toggle under **Settings → Privacy & Security** for the
   sensitive-content protection introduced in NF-005.
 - **Confirmed behavior:** Protection is on by default: detected sensitive
-  content is redacted before recording. When the user turns it off, newly
-  recorded sensitive content is not redacted by that protection. Show a
-  warning and require confirmation before turning protection off.
-- **Context:** NF-005 retains notification events with detected sensitive
-  content redacted; detection cannot be guaranteed to catch everything.
-  Changing the toggle does not imply recovering previously redacted content.
-- **Dependencies:** NF-005 redaction and a persisted setting; follow the
-  [Reset All protocol](reset-all-protocol.md).
-- **Open questions:** Warning wording and presentation.
-- **Verification considerations:** Check the default, both toggle states,
-  cancellation and confirmation, persistence across restart and Reset All, and new notification capture
-  through rule-based and History-only paths. Check updates, Activity, Digest
-  and exports; make failures visible and avoid exposing real sensitive data
-  in tests. Existing records and notification delivery must not change.
+  content is redacted before recording (safe sender names/context in titles
+  remain readable while matched OTP/code/password/financial tokens are masked;
+  message and sub-text are stored as `Sensitive content hidden`). When the user
+  turns it off after confirming the warning dialog, newly recorded sensitive
+  content is stored unredacted.
+- **Implementation:** Added `SensitiveContent.redactTitle`, persisted
+  `sensitive_content_protection_enabled` (default `true`) in
+  `NotiflowDatabase.privacy_settings` (reset to `true` in `resetAllData()`),
+  added `AndroidNotificationBridge` and `AndroidNotificationPlatform` methods,
+  updated `groupActivityEvents` to keep sensitive events separate by
+  `notifMessage`, and added `settings-sensitive-content-toggle` with
+  `AppConfirmationDialog` warning in `SettingsScreen`.
+- **Verification:** Kotlin `SensitiveContentTest` (`redactTitle`),
+  `activity_grouping_test.dart`, and `sensitive_content_toggle_test.dart`
+  cover masking, grouping, default On, cancel/confirm Off, turn On, Reset All,
+  and error states. Real-device notification capture and TalkBack checks
+  remain pending.
 
 ## Apps navigation
 
@@ -674,3 +677,54 @@ TalkBack and manual device interaction were not exercised in this pass.
   profile IDs; records without one default to the primary profile. Dual-app
   behavior still requires device verification.
 
+## Feature roadmap (from Feature_To-Do_List)
+
+### NF-026: Signal Digest (Only Important)
+
+- **Status:** To do
+- **Priority:** High
+- **Request:** Surface important notifications at the top of Catch-up Digest using on-device rules (OTP patterns, urgent/delivery/payment/security keywords, repeated sender bursts, VIP senders), with user corrections ("This was important" / "Not important") stored locally.
+- **Notes:** Keep sensitive-content protection hiding secret codes in history; optional gentle alert breakthrough for important items.
+
+### NF-027: VIP People Breakthrough
+
+- **Status:** To do
+- **Priority:** High
+- **Request:** Allow user-selected VIP contacts/senders per app to break through BLOCK rules (including Permanent Block), Quick Mute, Quiet Events, and Focus Sessions, with optional stronger alert and clear `Allowed: VIP breakthrough` Activity attribution.
+
+### NF-028: Digest Delivery Notifications
+
+- **Status:** To do
+- **Priority:** Medium
+- **Request:** Deliver Catch-up Digest as a scheduled notification (e.g., morning/evening times) showing waiting count, important count, and top apps, tapping directly into Digest ("Only Important" first), respecting time format and Do Not Disturb.
+- **Notes:** Verify existing `DigestNotifier` summary behavior first so delivery does not duplicate notifications.
+
+### NF-029: Focus Sessions With Goal
+
+- **Status:** To do
+- **Priority:** Medium
+- **Request:** Start timed focus sessions with a goal label and duration presets/custom duration, live countdown on Dashboard and widget, End early option, end-of-session summary report, and daily/weekly streaks in Insights.
+
+### NF-030: Quiet Events
+
+- **Status:** To do
+- **Priority:** Medium
+- **Request:** Save dated events (birthdays, anniversaries, meetings, exams) with Dashboard countdown, automatic quiet mode during the event window (respecting VIP breakthrough), pre-event reminders, and post-event Digest catch-up.
+
+### NF-031: Per-Contact / Group Rules
+
+- **Status:** To do
+- **Priority:** Medium
+- **Request:** Allow BLOCK/ALLOW time schedules per sender or group name within an app (picked from recent senders in Activity log, no Contacts permission required), with priority order: VIP > contact/group rule > app rule.
+
+### NF-032: Smart Auto Rules
+
+- **Status:** To do
+- **Priority:** Low
+- **Request:** Observe local muting/usage habits on-device and surface at most one non-spammy suggestion at a time (e.g., recurring night Quick Mute -> schedule rule, noisy low-open app -> History-only), with accept, edit, dismiss, and opt-out controls.
+
+### NF-033: Home Screen Widget Upgrade
+
+- **Status:** To do
+- **Priority:** Medium
+- **Request:** Expand the home-screen widget into small, medium, and large layouts supporting rule toggles (with undo), Focus Session start/countdown, next Quiet Event, and Digest waiting count.

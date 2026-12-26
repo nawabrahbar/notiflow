@@ -38,6 +38,23 @@ void main() {
     },
   );
 
+  test(
+    'hidden events with preserved or masked titles stay separate',
+    () {
+      Map<String, dynamic> hiddenWithTitle(int minute, String title) => {
+        ...e(minute, title, pkg: 'com.bank'),
+        'notifMessage': 'Sensitive content hidden',
+        'subText': 'Sensitive content hidden',
+      };
+      final cards = groupActivityEvents([
+        hiddenWithTitle(12, 'HDFC Bank'),
+        hiddenWithTitle(11, 'HDFC Bank'),
+        {...e(10, 'HDFC Bank', pkg: 'com.bank'), 'notifMessage': 'Welcome'},
+      ]);
+      expect(cards.map((c) => c['groupCount']), [1, 1, 1]);
+    },
+  );
+
   test('groups consecutive messages from one person and splits on change', () {
     final cards = groupActivityEvents([
       e(100, 'Sunil'),

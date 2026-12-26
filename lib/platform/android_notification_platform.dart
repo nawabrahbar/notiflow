@@ -97,6 +97,22 @@ class AndroidNotificationPlatform
   static Future<void> setInsightsEnabled(bool enabled) =>
       _channel.invokeMethod<void>('setInsightsEnabled', {'enabled': enabled});
 
+  static Future<bool> getSensitiveContentProtectionEnabled() async {
+    final enabled = await _channel.invokeMethod<bool>(
+      'getSensitiveContentProtectionEnabled',
+    );
+    if (enabled == null) {
+      throw StateError('Sensitive-content protection setting is unavailable.');
+    }
+    return enabled;
+  }
+
+  static Future<void> setSensitiveContentProtectionEnabled(bool enabled) =>
+      _channel.invokeMethod<void>(
+        'setSensitiveContentProtectionEnabled',
+        {'enabled': enabled},
+      );
+
   static Future<void> clearInsights() =>
       _channel.invokeMethod<void>('clearInsights');
 

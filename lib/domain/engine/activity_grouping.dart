@@ -37,15 +37,12 @@ List<Map<String, dynamic>> groupActivityEvents(
         previous != null &&
         (_timestampMs(previous) - _timestampMs(event)).abs() <=
             maxGap.inMilliseconds;
-    final hidden =
-        event['notifTitle'] == 'Sensitive content hidden' &&
-        event['notifMessage'] == 'Sensitive content hidden' &&
-        event['subText'] == 'Sensitive content hidden';
+    final hidden = _isHiddenSensitiveEvent(event);
     if (current != null &&
         key == currentKey &&
         withinGap &&
         !hidden &&
-        current.last['notifTitle'] != 'Sensitive content hidden') {
+        !_isHiddenSensitiveEvent(current.last)) {
       current.add(event);
     } else {
       close(current);
@@ -56,6 +53,9 @@ List<Map<String, dynamic>> groupActivityEvents(
   close(current);
   return cards;
 }
+
+bool _isHiddenSensitiveEvent(Map<String, dynamic> event) =>
+    event['notifMessage'] == 'Sensitive content hidden';
 
 String _conversationKey(Map<String, dynamic> event) {
   final conversation = (event['conversationKey'] as String? ?? '').trim();
