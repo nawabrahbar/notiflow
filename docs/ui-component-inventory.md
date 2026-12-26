@@ -100,7 +100,7 @@ component can be shared only when both presentation **and** behavior fit.
 | `import_summary_sheet.dart` | Import summary with expandable sections and the Dormant Vault sheet with removable app rows. App removal requires its existing confirmation. |
 | `bulk_apply_result_sheet.dart` | Rules-applied summary, app rows, removable rule chips, per-app undo, Undo all and Done; each undo is separately confirmed. |
 | `rate_app_dialog.dart` | Themed rating prompt with Rate, Not now and Don't ask again choices. |
-| `whats_new_sheet.dart` | Version-dependent release-note sheet with close, Done and destination actions; capped at 560 dp width. |
+| `whats_new_sheet.dart` | Version-dependent release-note sheet with close, Done and destination actions for current and previous highlights; links can open app tabs or Settings categories. Capped at 560 dp width. |
 | `stitch_animated_icon.dart` | Custom animated icon painter exists, but no current call site was found under `lib/`; do not assume it is visible or replace a live app icon with it. |
 
 The app also has screen-local sheets and dialogs: History app actions and

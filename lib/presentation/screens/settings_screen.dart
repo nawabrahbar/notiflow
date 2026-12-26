@@ -43,6 +43,36 @@ enum SettingsCategory {
   about,
 }
 
+bool openWhatsNewSettingsDestination(
+  BuildContext context,
+  ScheduleRepository repository,
+  WhatsNewDestination destination,
+) {
+  final category = switch (destination) {
+    WhatsNewDestination.notificationsSettings =>
+      SettingsCategory.notifications,
+    WhatsNewDestination.appCategories => SettingsCategory.appCategories,
+    WhatsNewDestination.privacySettings => SettingsCategory.privacy,
+    WhatsNewDestination.backupSettings => SettingsCategory.backupAndData,
+    WhatsNewDestination.savedRules => SettingsCategory.savedRules,
+    _ => null,
+  };
+  if (category == null && destination != WhatsNewDestination.settings) {
+    return false;
+  }
+  Navigator.of(context).push(
+    MaterialPageRoute<void>(
+      builder: (_) => SettingsScreen(
+        repository: repository,
+        showBackButton: true,
+        initialCategory: category ?? SettingsCategory.savedRules,
+        openInitialCategory: category != null,
+      ),
+    ),
+  );
+  return true;
+}
+
 /// Settings screen matching Botanical Sanctuary & Botanical Nocturne specifications.
 /// Responsive across Phone & Portrait Tablet (<900dp, Hub -> Sub-Pages) and
 /// Wide Tablet (>=900dp, Master-Detail Split View).
@@ -265,16 +295,25 @@ class _SettingsScreenState extends State<SettingsScreen>
       navigate(destination);
       return;
     }
-    final tab = switch (destination) {
-      WhatsNewDestination.history ||
-      WhatsNewDestination.digest => MainNavigationShell.activityTab,
-      WhatsNewDestination.rules => MainNavigationShell.rulesTab,
-      WhatsNewDestination.dashboard => MainNavigationShell.dashboardTab,
-    };
     if (popSubPage && Navigator.of(ctx).canPop()) {
       Navigator.of(ctx).pop();
     }
     if (!mounted) return;
+    if (openWhatsNewSettingsDestination(
+      context,
+      widget.repository,
+      destination,
+    )) {
+      return;
+    }
+    final tab = switch (destination) {
+      WhatsNewDestination.history ||
+      WhatsNewDestination.digest => MainNavigationShell.activityTab,
+      WhatsNewDestination.rules => MainNavigationShell.rulesTab,
+      WhatsNewDestination.dashboard ||
+      WhatsNewDestination.insights => MainNavigationShell.dashboardTab,
+      _ => throw StateError('Unhandled What’s New destination: $destination'),
+    };
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => MainNavigationShell(

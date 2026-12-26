@@ -2,7 +2,7 @@
 
 **Status:** Implemented.
 The app version is declared in `pubspec.yaml`; the current release is
-**1.6.10+20** (version name 1.6.10, build 20). App pages read installed Android
+**1.6.11+21** (version name 1.6.11, build 21). App pages read installed Android
 package metadata rather than maintaining their own version values.
 
 ## Goal
@@ -22,7 +22,8 @@ explain changes briefly and, where useful, take users to the relevant feature.
   current release. The expandable **Previous highlights** section shows the
   highlights of that last Play release, not the previous GitHub version.
 - Make suitable items interactive: tapping an action opens the relevant page or
-  feature. Informational changes do not need a navigation action.
+  Settings category. This includes Previous highlights. Informational changes
+  without a useful destination do not need a navigation action.
 - Keep the existing `< 900 dp` hub version-footer tap and tablet **About & Updates**
   update-check action for checking updates; What's New is a separate, clearly labeled entry under **About & Updates**.
 
@@ -51,19 +52,24 @@ safe areas, larger text sizes and reduced motion.
 
 The user confirmed **1.6.7** is the last version published on Google Play.
 Version **1.6.8** and **1.6.9** were prepared and their publication is not confirmed.
-The two sections below are the maintenance reference for the 1.6.10 sheet.
+The sections below are the maintenance reference for the 1.6.11 sheet.
 
-### Current release: 1.6.10 (plus 1.6.9 items since Play 1.6.7)
+### Current release: 1.6.11 (including 1.6.10 items)
 
 | Change | Explanation | Action |
 | --- | --- | --- |
+| VIP People | Choose people or groups whose matching notifications can break through mutes in Rules apps. Manage VIPs in Settings or from Activity. Names are not verified identities. | **Open Notifications & Behavior**. |
+| Custom app categories | Create and manage categories and icons, and browse them from Add Apps and Apply rules. | **Open App Categories**. |
+| Sensitive content controls | Choose whether to hide detected sensitive content in newly recorded notifications. Detection can miss content and existing records are unchanged. | **Open Privacy & Security**. |
+| More flexible backups | Optionally include categories and VIPs and restore supported sections when others are unavailable. | **Open Backup & Data**. |
+| Refreshed navigation | A floating phone navigation bar and coordinated actions simplify page navigation. | Informational. |
+| Dual Apps & exact-open | Manage cloned apps separately, copy existing rules when adding a clone, and open recent Activity/Digest entries in the original notification when available. | **Open Apps**. |
 | Permanent block mode | Mute an app all day, every day without setting time pickers; cancelled immediately and saved in Activity. | **Open Apps** → Apps. |
 | Overnight Quick Mute | One tap on Dashboard mutes overnight (default 9 PM – 6 AM) or schedules tonight's window. Hold the button to customize your hours. | **Open Dashboard** → Dashboard. |
-| Dual Apps & exact-open | Manage cloned apps separately with their own rules, and tap recent Activity/Digest entries to open the original notification directly. | Informational. |
-| Privacy information in Settings | Read about sensitive content, Activity retention and backup privacy, and open the Privacy Policy from About & Updates. | Informational. |
+| Privacy information in Settings | Read about sensitive content, Activity retention and backup privacy, and open the Privacy Policy from About & Updates. | **Open Privacy & Security**. |
 | Encrypted local database | Activity, Digest and Insights database records are encrypted on this device; existing records migrate automatically. | Informational. |
 | Separate Rules and History apps | Manage rule-based and History-only apps in separate tabs with simpler add flows. | **Open Apps** → Apps. |
-| Clearer weekly comparison | Compare recorded notification counts with the previous week using labeled bars and a concise difference. | **Open Dashboard** → Dashboard. |
+| Clearer weekly comparison | Compare recorded notification counts with the previous week using labeled bars and a concise difference. | **Open Weekly Insights** → Weekly Insights. |
 
 ### Previous Play Store release: 1.6.7
 
@@ -72,45 +78,46 @@ The two sections below are the maintenance reference for the 1.6.10 sheet.
 | Quick Mute home-screen widget | Start a 15- or 30-minute notification mute, extend by 15 minutes, or end it with the countdown button. Quick Mute does not change the phone's sound mode. | **Open Dashboard** → Dashboard. |
 | Weekly Insights | See recorded silenced notifications, busiest apps and recent-week comparisons. Insights stay on the device. | **Open Dashboard** → Dashboard, where the Insights report can be opened. |
 | Digest that keeps up | Review notifications during active rules; Catch-up counts unread notifications, including new arrivals. | **Open Digest** → Activity → Digest. |
-| Clear active Digest entries | Clear matching Digest records from Activity while keeping Insights and held notifications. | Informational. |
-| Follow Notiflow | Instagram and Threads links appear at the bottom of Settings. | Informational. |
-| Customizable Daily Catch-up Summary | Choose morning and evening times for quiet digests. | Informational. |
-| Sunday Insights Summary | Enable a weekly Sunday recap when Insights collection is on and activity was recorded. | Informational. |
-| Clearer summary controls | Time cards use time-of-day labels; one reset restores both daily times. | Informational. |
-| Categorized Settings | Settings uses categories on phones and a split view on tablets. | Informational. |
+| Clear active Digest entries | Clear matching Digest records from Activity while keeping Insights and held notifications. | **Open Digest**. |
+| Follow Notiflow | Instagram and Threads links appear at the bottom of Settings. | **Open Settings**. |
+| Customizable Daily Catch-up Summary | Choose morning and evening times for quiet digests. | **Open Notifications & Behavior**. |
+| Sunday Insights Summary | Enable a weekly Sunday recap when Insights collection is on and activity was recorded. | **Open Notifications & Behavior**. |
+| Clearer summary controls | Time cards use time-of-day labels; one reset restores both daily times. | **Open Notifications & Behavior**. |
+| Categorized Settings | Settings uses categories on phones and a split view on tablets. | **Open Settings**. |
 | Tab-scoped Clear Log | Clear matching records from the active view and other Activity views. | **Open Digest** → Activity → Digest. |
 | Refreshed Quick Mute card | Track the Dashboard timer with progress, +15m and End now. | **Open Dashboard** → Dashboard. |
-| Saved Rules & Rate Notiflow | Create reusable rules and access the rating action from About & Updates. | Informational. |
+| Saved Rules & Rate Notiflow | Create reusable rules and access the rating action from About & Updates. | **Open Saved Rules**. |
 
 ## Historical version notes
 
 These are retained for older installed-version handling; they are not the
-previous release section for 1.6.9. Version 1.6.8 retains the three current
-release highlights other than the privacy information card.
+previous release section for 1.6.11. Version 1.6.10 retains its original
+release highlights. Version 1.6.8 retains its existing highlights without the
+privacy information card.
 
 ### Version 1.6.6
 
 | Change | Explanation | Action |
 | --- | --- | --- |
-| Sensitive content protection | Detected codes, passwords, and financial details are hidden in newly recorded notifications. Detection is not guaranteed. Existing records and imported backups stay unchanged. | Informational. |
+| Sensitive content protection | Detected codes, passwords, and financial details are hidden in newly recorded notifications. Detection is not guaranteed. Existing records and imported backups stay unchanged. | **Open Privacy & Security**. |
 | Digest that keeps up | Active and ended rule windows can be reviewed; Catch-up counts unread notifications, including later arrivals or updates. | **Open Digest** → Activity → Digest. |
-| Clear active Digest entries | Clear matching Digest records from Activity while keeping Insights and held notifications. | Informational. |
-| Follow Notiflow | Instagram and Threads links appear at the bottom of Settings. | Informational. |
+| Clear active Digest entries | Clear matching Digest records from Activity while keeping Insights and held notifications. | **Open Digest**. |
+| Follow Notiflow | Instagram and Threads links appear at the bottom of Settings. | **Open Settings**. |
 
 ### Version 1.6.5
 
 Daily Catch-up Summary supports customizable morning/evening times; Sunday
 Insights Summary is optional; summary time cards use time-of-day labels with
-one reset for both daily times. These items are informational.
+one reset for both daily times. Each opens Notifications & Behavior.
 
 ### Version 1.6.4
 
 | Change | Suggested explanation | Action |
 | --- | --- | --- |
-| Categorized Settings | Focus Shield stays at the top, with categories on phones and a split view on tablets. | Informational; no action required. |
+| Categorized Settings | Focus Shield stays at the top, with categories on phones and a split view on tablets. | **Open Settings**. |
 | Tab-scoped Clear Log | Clear matching records from the active view and other Activity views. | **Open Digest** → Activity → Digest. |
 | Refreshed Quick Mute card | Track active focus timers with a live progress bar, +15m extension, and End now controls. | **Open Dashboard** → Dashboard. |
-| Saved Rules & Rate Notiflow | Create reusable schedule rules directly in Saved Rules, and share a rating anytime from About & Updates. | Informational; no action required. |
+| Saved Rules & Rate Notiflow | Create reusable schedule rules directly in Saved Rules, and share a rating anytime from About & Updates. | **Open Saved Rules**. |
 
 ### Version 1.6.3
 
@@ -135,7 +142,7 @@ description. Examples:
 | Catch-up Digest | Review notifications silenced during completed rule windows. | **Open Digest** → Activity → Digest. |
 | Apply rules to multiple apps | Reuse saved rules across several apps. | **Apply rules** → existing Apply rules flow, or Rules if it cannot be opened safely. |
 | Quick Mute | Temporarily mute notifications without changing recurring rules. | **Open Dashboard** → Dashboard. |
-| Backup and restore | Export or import a `.notiflow` configuration backup. Notification content is not included. | Informational or navigate to **Settings → Backup & Data**. |
+| Backup and restore | Export or import a `.notiflow` configuration backup. Notification content is not included. | **Open Backup & Data**. |
 
 If History or Digest is empty, the normal empty state should appear; navigation
 must work without existing data. The sheet should not open a picker or trigger
@@ -194,8 +201,11 @@ fallback text rather than incorrectly presenting 1.6.4 notes as current.
 - `pubspec.yaml`: current version declaration; Android build overrides can
   change the installed version name and build number.
 
-After an action, the sheet closes and the existing shell selects the
-destination. Standalone Settings opens a shell at the selected destination.
+After an action, the sheet closes. Dashboard, Apps, Activity and Weekly Insights
+actions use the existing shell; Settings actions open the hub or the named
+category. Standalone Settings opens the same category, or a shell for
+Dashboard, Apps, Activity and Weekly Insights.
+These links do not change settings or start backup, deletion or other actions.
 
 ## Content maintenance
 
