@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
@@ -142,6 +144,7 @@ class MainNavigationShellState extends State<MainNavigationShell>
     if (!mounted) return;
     await AndroidNotificationPlatform.requestNotificationPermissionOnStartup();
     if (!mounted) return;
+    unawaited(widget.repository.refreshDigestSettings(force: true));
     _startupReady = true;
     await _maybeShowWhatsNew();
     if (!mounted) return;

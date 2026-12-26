@@ -78,6 +78,45 @@ class ScheduleRepository extends ChangeNotifier {
 
   final NotificationPlatformInterface _platformService;
   final ScheduleEvaluator _evaluator;
+  bool? _notificationAccessGranted;
+  DigestNotificationSettings? _digestSettings;
+
+  bool? get cachedNotificationAccessGranted => _notificationAccessGranted;
+  DigestNotificationSettings? get cachedDigestSettings => _digestSettings;
+
+  Future<bool> refreshNotificationAccess({bool force = false}) async {
+    if (!force && _notificationAccessGranted != null) {
+      return _notificationAccessGranted!;
+    }
+    final granted = await _platformService.isNotificationAccessGranted();
+    if (_disposed) return granted;
+    if (_notificationAccessGranted != granted) {
+      _notificationAccessGranted = granted;
+      notifyListeners();
+    }
+    return granted;
+  }
+
+  Future<DigestNotificationSettings?> refreshDigestSettings({
+    bool force = false,
+  }) async {
+    if (!force && _digestSettings != null) {
+      return _digestSettings;
+    }
+    final settings = await AndroidNotificationPlatform.fetchDigestSettings();
+    if (_disposed) return settings;
+    if (_digestSettings != settings) {
+      _digestSettings = settings;
+      notifyListeners();
+    }
+    return settings;
+  }
+
+  void updateCachedDigestSettings(DigestNotificationSettings? settings) {
+    if (_disposed || _digestSettings == settings) return;
+    _digestSettings = settings;
+    notifyListeners();
+  }
   final bool Function()? _system24HourFormatProvider;
 
   List<ManagedApp> _managedApps = [];

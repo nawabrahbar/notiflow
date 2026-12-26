@@ -14,7 +14,6 @@ import '../../domain/models/managed_app.dart';
 import '../../domain/models/insights.dart';
 import '../../domain/models/schedule_rule.dart';
 import '../../platform/android_notification_platform.dart';
-import '../../platform/notification_platform_interface.dart';
 import '../../platform/platform_factory.dart';
 import '../theme/app_theme.dart';
 import '../theme/presentation_motion.dart';
@@ -235,12 +234,20 @@ class _InsightsEntranceIconState extends State<_InsightsEntranceIcon>
     duration: const Duration(milliseconds: 520),
   );
   bool? _reduced;
+  bool _hasAnimated = false;
 
-  void _start() {
-    if (widget.active && _reduced == false) {
-      _animation.forward(from: 0);
-    } else {
+  void _syncAnimation() {
+    if (_reduced != false) {
       _animation.value = 1;
+      return;
+    }
+    if (!widget.active) {
+      _animation.value = 1;
+      return;
+    }
+    if (!_hasAnimated) {
+      _hasAnimated = true;
+      _animation.forward(from: 0);
     }
   }
 
@@ -250,14 +257,14 @@ class _InsightsEntranceIconState extends State<_InsightsEntranceIcon>
     final reduced = PresentationMotion.reduce(context);
     if (_reduced != reduced) {
       _reduced = reduced;
-      _start();
+      _syncAnimation();
     }
   }
 
   @override
   void didUpdateWidget(covariant _InsightsEntranceIcon oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.active != widget.active) _start();
+    if (oldWidget.active != widget.active) _syncAnimation();
   }
 
   @override
@@ -269,60 +276,23 @@ class _InsightsEntranceIconState extends State<_InsightsEntranceIcon>
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
     animation: _animation,
-    builder: (context, _) {
-      final t = _animation.value;
+    builder: (context, child) {
+      final eased = Curves.easeOutBack.transform(_animation.value).clamp(0.0, 1.08);
+      final progress = Curves.easeOut.transform(_animation.value);
       return Transform.translate(
         key: const ValueKey('dashboard-insights-icon-motion'),
-        offset: Offset(0, 4 * (1 - Curves.easeOut.transform(t))),
-        child: CustomPaint(
-          size: const Size(20, 20),
-          painter: _MiniBarChartPainter(progress: t, color: widget.color),
+        offset: Offset(0, 4 * (1 - progress)),
+        child: Transform.scale(
+          scale: 0.86 + 0.14 * eased,
+          child: Opacity(
+            opacity: 0.4 + 0.6 * progress,
+            child: child,
+          ),
         ),
       );
     },
+    child: Icon(Icons.insights_rounded, size: 20, color: widget.color),
   );
-}
-
-class _MiniBarChartPainter extends CustomPainter {
-  const _MiniBarChartPainter({required this.progress, required this.color});
-
-  final double progress;
-  final Color color;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()
-      ..color = color
-      ..style = PaintingStyle.fill;
-    const targets = [0.46, 0.78, 0.60];
-    const starts = [0.0, 0.16, 0.32];
-    const barWidth = 3.6;
-    const gap = 2.6;
-    final totalWidth = barWidth * 3 + gap * 2;
-    final leftStart = (size.width - totalWidth) / 2;
-    final bottom = size.height - 2.5;
-    final maxBarHeight = size.height - 5.0;
-
-    for (var i = 0; i < 3; i++) {
-      final localT = ((progress - starts[i]) / (1.0 - starts[i])).clamp(0.0, 1.0);
-      final eased = Curves.easeOutBack.transform(localT).clamp(0.0, 1.15);
-      final height = (maxBarHeight * targets[i] * eased).clamp(2.5, maxBarHeight);
-      final rect = RRect.fromRectAndRadius(
-        Rect.fromLTWH(
-          leftStart + i * (barWidth + gap),
-          bottom - height,
-          barWidth,
-          height,
-        ),
-        const Radius.circular(2),
-      );
-      canvas.drawRRect(rect, paint);
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant _MiniBarChartPainter oldDelegate) =>
-      oldDelegate.progress != progress || oldDelegate.color != color;
 }
 
 class _DigestHighlight extends StatefulWidget {
@@ -423,12 +393,16 @@ class _DashboardCascadeItemState extends State<_DashboardCascadeItem>
     duration: Duration(milliseconds: 280 + widget.index * 45),
   );
   bool? _reduced;
+  bool _hasAnimated = false;
 
-  void _start() {
-    if (widget.active && _reduced == false) {
-      _animation.forward(from: 0);
-    } else {
+  void _syncAnimation() {
+    if (_reduced != false || !widget.active) {
       _animation.value = 1;
+      return;
+    }
+    if (!_hasAnimated) {
+      _hasAnimated = true;
+      _animation.forward(from: 0);
     }
   }
 
@@ -438,14 +412,14 @@ class _DashboardCascadeItemState extends State<_DashboardCascadeItem>
     final reduced = PresentationMotion.reduce(context);
     if (_reduced != reduced) {
       _reduced = reduced;
-      _start();
+      _syncAnimation();
     }
   }
 
   @override
   void didUpdateWidget(covariant _DashboardCascadeItem oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.active != widget.active) _start();
+    if (oldWidget.active != widget.active) _syncAnimation();
   }
 
   @override
@@ -462,9 +436,11 @@ class _DashboardCascadeItemState extends State<_DashboardCascadeItem>
       animation: _animation,
       child: widget.child,
       builder: (context, child) {
-        if (_reduced != false || _animation.value >= 1) return child!;
-        final local = ((_animation.value - begin) / (1 - begin)).clamp(0.0, 1.0);
-        final curved = Curves.easeOutCubic.transform(local);
+        final settled = _reduced != false || _animation.value >= 1;
+        final local = settled
+            ? 1.0
+            : ((_animation.value - begin) / (1 - begin)).clamp(0.0, 1.0);
+        final curved = settled ? 1.0 : Curves.easeOutCubic.transform(local);
         return Opacity(
           opacity: 0.4 + 0.6 * curved,
           child: Transform.translate(
@@ -479,8 +455,8 @@ class _DashboardCascadeItemState extends State<_DashboardCascadeItem>
 
 class DashboardScreenState extends State<DashboardScreen>
     with WidgetsBindingObserver {
-  late final NotificationPlatformInterface _platform;
-  bool _isPermissionGranted = true;
+  late bool _isPermissionGranted =
+      widget.repository.cachedNotificationAccessGranted ?? true;
   late bool _showRestorationBanner;
   final Set<String> _selectedAppIds = <String>{};
   int _unreviewedDigestCount = 0;
@@ -516,7 +492,6 @@ class DashboardScreenState extends State<DashboardScreen>
     super.initState();
     _showRestorationBanner = widget.initialShowRestorationBanner;
     WidgetsBinding.instance.addObserver(this);
-    _platform = PlatformFactory.createPlatformService();
     _checkPermission();
     InstalledAppsCache.instance.addListener(_onInstalledAppsChanged);
     widget.repository.addListener(_scheduleRulesRefresh);
@@ -1416,7 +1391,9 @@ class DashboardScreenState extends State<DashboardScreen>
   }
 
   Future<void> _checkPermission() async {
-    final granted = await _platform.isNotificationAccessGranted();
+    final granted = await widget.repository.refreshNotificationAccess(
+      force: true,
+    );
     if (mounted) {
       setState(() => _isPermissionGranted = granted);
     }

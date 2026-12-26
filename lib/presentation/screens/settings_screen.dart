@@ -117,7 +117,8 @@ class _SettingsStateNotifier extends ChangeNotifier {
 class _SettingsScreenState extends State<SettingsScreen>
     with WidgetsBindingObserver {
   late final NotificationPlatformInterface _platform;
-  bool _isAccessGranted = false;
+  late bool _isAccessGranted =
+      widget.repository.cachedNotificationAccessGranted ?? false;
   late final AppUpdateController _updates;
   late final AppRatingController _rating;
   late SettingsCategory _selectedCategory;
@@ -139,7 +140,8 @@ class _SettingsScreenState extends State<SettingsScreen>
   String? _animationsError;
   bool? _failedAnimationsValue;
   late final Future<void> _versionLoading;
-  DigestNotificationSettings? _digestSettings;
+  late DigestNotificationSettings? _digestSettings =
+      widget.repository.cachedDigestSettings;
   int _overnightStartMinutes = defaultOvernightStartMinutes;
   int _overnightEndMinutes = defaultOvernightEndMinutes;
   final GlobalKey _overnightCardSplitKey = GlobalKey();
@@ -211,16 +213,20 @@ class _SettingsScreenState extends State<SettingsScreen>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
-      _checkStatus();
+      _checkStatus(forceRefresh: true);
       _loadOvernightTimes();
       _loadInsightsSettings();
       _loadSensitiveContentProtection();
     }
   }
 
-  Future<void> _checkStatus() async {
-    final granted = await _platform.isNotificationAccessGranted();
-    final digest = await AndroidNotificationPlatform.fetchDigestSettings();
+  Future<void> _checkStatus({bool forceRefresh = false}) async {
+    final granted = await widget.repository.refreshNotificationAccess(
+      force: forceRefresh,
+    );
+    final digest = await widget.repository.refreshDigestSettings(
+      force: forceRefresh,
+    );
     if (mounted) {
       _mutateState(() {
         _isAccessGranted = granted;
@@ -347,27 +353,31 @@ class _SettingsScreenState extends State<SettingsScreen>
   Future<void> _setDigestEnabled(bool enabled) async {
     final current = _digestSettings;
     if (current == null) return;
+    final next = current.copyWith(enabled: enabled);
     _mutateState(() {
-      _digestSettings = current.copyWith(enabled: enabled);
+      _digestSettings = next;
     });
+    widget.repository.updateCachedDigestSettings(next);
     await AndroidNotificationPlatform.setDigestEnabled(enabled);
     if (enabled && !current.permissionGranted) {
       await AndroidNotificationPlatform.requestNotificationPermission();
     }
-    await _checkStatus();
+    await _checkStatus(forceRefresh: true);
   }
 
   Future<void> _setWeeklyInsightsEnabled(bool enabled) async {
     final current = _digestSettings;
     if (current == null) return;
+    final next = current.copyWith(weeklyInsightsEnabled: enabled);
     _mutateState(() {
-      _digestSettings = current.copyWith(weeklyInsightsEnabled: enabled);
+      _digestSettings = next;
     });
+    widget.repository.updateCachedDigestSettings(next);
     await AndroidNotificationPlatform.setWeeklyInsightsEnabled(enabled);
     if (enabled && !current.permissionGranted) {
       await AndroidNotificationPlatform.requestNotificationPermission();
     }
-    await _checkStatus();
+    await _checkStatus(forceRefresh: true);
   }
 
   bool _areDigestTimesValid(int morningMinutes, int eveningMinutes) {
@@ -385,17 +395,19 @@ class _SettingsScreenState extends State<SettingsScreen>
         current.eveningMinutes == nextEvening) {
       return;
     }
+    final next = current.copyWith(
+      morningMinutes: nextMorning,
+      eveningMinutes: nextEvening,
+    );
     _mutateState(() {
-      _digestSettings = current.copyWith(
-        morningMinutes: nextMorning,
-        eveningMinutes: nextEvening,
-      );
+      _digestSettings = next;
     });
+    widget.repository.updateCachedDigestSettings(next);
     await AndroidNotificationPlatform.setDigestTimes(
       morningMinutes: nextMorning,
       eveningMinutes: nextEvening,
     );
-    await _checkStatus();
+    await _checkStatus(forceRefresh: true);
   }
 
   Future<void> _pickDigestTime(
@@ -433,17 +445,19 @@ class _SettingsScreenState extends State<SettingsScreen>
       }
       return;
     }
+    final next = current.copyWith(
+      morningMinutes: nextMorning,
+      eveningMinutes: nextEvening,
+    );
     _mutateState(() {
-      _digestSettings = current.copyWith(
-        morningMinutes: nextMorning,
-        eveningMinutes: nextEvening,
-      );
+      _digestSettings = next;
     });
+    widget.repository.updateCachedDigestSettings(next);
     await AndroidNotificationPlatform.setDigestTimes(
       morningMinutes: nextMorning,
       eveningMinutes: nextEvening,
     );
-    await _checkStatus();
+    await _checkStatus(forceRefresh: true);
   }
 
   String _formatMinutes(int minutes) {
@@ -470,7 +484,7 @@ class _SettingsScreenState extends State<SettingsScreen>
 
   Future<void> _allowDigestNotifications() async {
     await AndroidNotificationPlatform.requestNotificationPermission();
-    await _checkStatus();
+    await _checkStatus(forceRefresh: true);
   }
 
   Future<void> _loadOvernightTimes() async {
@@ -863,7 +877,7 @@ class _SettingsScreenState extends State<SettingsScreen>
             }
           } finally {
             if (mounted) {
-              await _checkStatus();
+              await _checkStatus(forceRefresh: true);
               await _loadOvernightTimes();
               await _loadInsightsSettings();
               await _loadSensitiveContentProtection();
@@ -2049,7 +2063,8 @@ class _SettingsScreenState extends State<SettingsScreen>
   // Section: Engine & Background Services
   // ---------------------------------------------------------------------------
   Widget _buildEngineSection(_SettingsPalette p, {bool compact = false}) {
-    final granted = _isAccessGranted;
+    final granted =
+        widget.repository.cachedNotificationAccessGranted ?? _isAccessGranted;
     final title = granted ? 'Focus Shield Active' : 'Focus Shield Paused';
     final body = granted
         ? 'Filtering your notifications. You can turn this off anytime from Manage Access.'

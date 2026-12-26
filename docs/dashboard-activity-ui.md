@@ -65,8 +65,8 @@ The Digest title crossfades over 220 ms when its count or state changes. A
 520 ms, one-time icon highlight and gentle tilt mark an increase after a
 successful initial load. Errors and recovery do not imply new notifications.
 The accessibility label always exposes the current title, not an outgoing
-value. The Weekly Insights card uses an animated 3-bar mini chart whose bars
-spring up staggered over 520 ms when the Dashboard becomes active.
+value. The Weekly Insights card keeps its `Icons.insights_rounded` icon with a
+subtle 520 ms entrance rise when the Dashboard becomes active.
 These effects settle immediately when Dashboard is inactive, the platform
 requests reduced motion, or Appearance → Animations is Off. They do not
 change card navigation or the underlying data.

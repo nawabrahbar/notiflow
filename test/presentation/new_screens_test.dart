@@ -22,6 +22,7 @@ import 'package:notification_handler/domain/models/managed_app.dart';
 import 'package:notification_handler/domain/models/rule_template.dart';
 import 'package:notification_handler/domain/models/schedule_rule.dart';
 import 'package:notification_handler/domain/models/temporary_override.dart';
+import 'package:notification_handler/platform/android_notification_platform.dart';
 import 'package:notification_handler/platform/notification_platform_interface.dart';
 import 'package:notification_handler/platform/platform_factory.dart';
 import 'package:notification_handler/presentation/screens/dashboard_screen.dart';
@@ -3695,6 +3696,42 @@ void main() {
       expect(find.text('Focus Shield Online'), findsOneWidget);
       expect(find.text('ACCESS RESTORED'), findsOneWidget);
       expect(find.text('Audit Health'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'SettingsScreen renders Focus Shield Active and summary subtitle on first frame when cached',
+    (WidgetTester tester) async {
+      mockPlatform.permissionGranted = true;
+      await repository.refreshNotificationAccess(force: true);
+      repository.updateCachedDigestSettings(
+        const DigestNotificationSettings(
+          enabled: true,
+          permissionGranted: true,
+          morningMinutes: 420,
+          eveningMinutes: 1140,
+          weeklyInsightsEnabled: true,
+        ),
+      );
+
+      await tester.pumpWidget(
+        wrapWithTheme(SettingsScreen(repository: repository)),
+      );
+
+      // Assert before any async pumpAndSettle so neither banner nor subtitle flashes.
+      expect(find.text('Focus Shield Active'), findsOneWidget);
+      expect(find.text('ACTIVE'), findsOneWidget);
+      expect(find.text('Focus Shield Paused'), findsNothing);
+      expect(find.text('NEEDS ACCESS'), findsNothing);
+      expect(
+        find.text('Summaries at 7:00 AM & 7:00 PM · Weekly Insights · Triage'),
+        findsOneWidget,
+      );
+      expect(
+        find.text('Unmanaged apps, Catch-up Digest, Weekly Insights, time format'),
+        findsNothing,
+      );
+      await flushFontsAndSettle(tester);
     },
   );
 
@@ -7571,6 +7608,13 @@ void main() {
     final icon = find.byKey(const ValueKey('dashboard-insights-icon-motion'));
     double offset() => tester.widget<Transform>(icon).transform.getTranslation().y;
     await tester.pumpWidget(dashboard(active: false, reduced: false));
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('dashboard-insights')),
+        matching: find.byIcon(Icons.insights_rounded),
+      ),
+      findsOneWidget,
+    );
     expect(offset(), 0);
     await tester.pumpWidget(dashboard(active: true, reduced: false));
     expect(offset(), greaterThan(0));
