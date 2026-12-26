@@ -7,20 +7,18 @@ import '../theme/app_theme.dart';
 import 'bottom_sheet_constraints.dart';
 import 'sheet_elements.dart';
 
-/// Shows a protocol-compliant modal bottom sheet prompting the user to copy
-/// rules from [originalApp] onto a newly detected cloned copy [dualApp].
-///
-/// Returns `true` if the user taps **Apply same rules**, `false` if they tap
-/// **Not now**, or `null` if the sheet is dismissed.
-Future<bool?> showDualAppRulesSheet(
+enum DualAppRulesChoice { copy, create }
+
+/// Offers to copy the original app's rules when adding its cloned copy.
+Future<DualAppRulesChoice?> showDualAppRulesSheet(
   BuildContext context, {
   required DetectedDualApp dualApp,
-  required ManagedApp? originalApp,
+  required ManagedApp originalApp,
   required List<ScheduleRule> originalRules,
   required bool use24HourFormat,
 }) {
   final isDark = Theme.of(context).brightness == Brightness.dark;
-  return showModalBottomSheet<bool>(
+  return showModalBottomSheet<DualAppRulesChoice>(
     context: context,
     useRootNavigator: true,
     isScrollControlled: true,
@@ -81,7 +79,7 @@ class _DualAppRulesSheetContent extends StatelessWidget {
   });
 
   final DetectedDualApp dualApp;
-  final ManagedApp? originalApp;
+  final ManagedApp originalApp;
   final List<ScheduleRule> originalRules;
   final bool use24HourFormat;
 
@@ -89,95 +87,53 @@ class _DualAppRulesSheetContent extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final originalName = originalApp == null
-        ? null
-        : _safeDisplayName(originalApp!.displayName);
-    final dualName = _safeDisplayName(dualApp.displayName);
-    final showHistoryOnly =
-        originalApp?.isHistoryOnly == true && originalRules.isEmpty;
-    final canCopy = originalApp != null &&
-        (showHistoryOnly || originalRules.isNotEmpty);
+    final originalName = _safeDisplayName(
+      originalApp.displayName,
+      originalApp.packageName,
+    );
+    final dualName = _safeDisplayName(dualApp.displayName, dualApp.packageName);
 
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        sheetHeading(context, 'Cloned app detected', Icons.copy_all_rounded),
+        sheetHeading(context, 'Copy existing rules?', Icons.copy_all_rounded),
         const SizedBox(height: 16),
         Text(
-          canCopy
-              ? 'You have a cloned copy of $originalName ($dualName). '
-                  'Would you like to apply the same rules from $originalName?'
-              : 'A cloned app was detected: $dualName. '
-                  'You can configure it separately in Add Apps.',
+          'Would you like to copy the rules from $originalName to $dualName?',
           style: theme.textTheme.bodyMedium?.copyWith(
             color: colors.onSurfaceVariant,
             height: 1.45,
           ),
         ),
         const SizedBox(height: 16),
-        if (showHistoryOnly)
-          sheetPanel(context, [
-            sheetSectionHeading(
-              context,
-              'HISTORY-ONLY RECORDING',
-              Icons.history_rounded,
-            ),
-            const SizedBox(height: 10),
-            Text(
-              'History-only recording will be enabled',
-              style: theme.textTheme.bodyMedium?.copyWith(
-                fontWeight: FontWeight.w600,
-                color: colors.onSurface,
-              ),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              'Notifications from $dualName will be recorded in Activity '
-              'without silencing or blocking them.',
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: colors.onSurfaceVariant,
-                height: 1.4,
-              ),
-            ),
-          ])
-        else if (canCopy)
-          sheetPanel(context, [
-            sheetSectionHeading(
-              context,
-              'RULES TO APPLY (${originalRules.length})',
-              Icons.rule_rounded,
-            ),
-            const SizedBox(height: 12),
-            if (originalRules.isEmpty)
-              Text(
-                'No schedule rules are currently set for $originalName.',
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: colors.onSurfaceVariant,
-                ),
-              )
-            else
-              for (var i = 0; i < originalRules.length; i++) ...[
-                _DualAppRuleRow(
-                  rule: originalRules[i],
-                  use24HourFormat: use24HourFormat,
-                ),
-                if (i < originalRules.length - 1)
-                  Divider(
-                    height: 16,
-                    color: colors.outlineVariant.withValues(alpha: 0.35),
-                  ),
-              ],
-          ]),
-        const SizedBox(height: 12),
-        if (canCopy)
-          Text(
-            'You can edit or separate rules for $dualName anytime in Apps.',
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: colors.onSurfaceVariant,
-              height: 1.4,
-            ),
+        sheetPanel(context, [
+          sheetSectionHeading(
+            context,
+            'RULES TO APPLY (${originalRules.length})',
+            Icons.rule_rounded,
           ),
+          const SizedBox(height: 12),
+          for (var i = 0; i < originalRules.length; i++) ...[
+            _DualAppRuleRow(
+              rule: originalRules[i],
+              use24HourFormat: use24HourFormat,
+            ),
+            if (i < originalRules.length - 1)
+              Divider(
+                height: 16,
+                color: colors.outlineVariant.withValues(alpha: 0.35),
+              ),
+          ],
+        ]),
+        const SizedBox(height: 12),
+        Text(
+          'Rules can be edited independently. Existing Activity history is kept.',
+          style: theme.textTheme.bodySmall?.copyWith(
+            color: colors.onSurfaceVariant,
+            height: 1.4,
+          ),
+        ),
         const SizedBox(height: 24),
         Align(
           alignment: Alignment.centerRight,
@@ -187,18 +143,25 @@ class _DualAppRulesSheetContent extends StatelessWidget {
             runSpacing: 8,
             children: [
               OutlinedButton(
-                key: const ValueKey('dual-app-not-now'),
+                key: const ValueKey('dual-app-cancel'),
                 style: sheetSecondaryStyle(context),
-                onPressed: () => Navigator.pop(context, false),
-                child: const Text('Not now'),
+                onPressed: () => Navigator.pop(context),
+                child: const Text('Cancel'),
               ),
-              if (canCopy)
-                FilledButton(
-                  key: const ValueKey('dual-app-apply'),
-                  style: sheetPrimaryStyle(context),
-                  onPressed: () => Navigator.pop(context, true),
-                  child: const Text('Apply same rules'),
-                ),
+              OutlinedButton(
+                key: const ValueKey('dual-app-create'),
+                style: sheetSecondaryStyle(context),
+                onPressed: () =>
+                    Navigator.pop(context, DualAppRulesChoice.create),
+                child: const Text('Create different rules'),
+              ),
+              FilledButton(
+                key: const ValueKey('dual-app-apply'),
+                style: sheetPrimaryStyle(context),
+                onPressed: () =>
+                    Navigator.pop(context, DualAppRulesChoice.copy),
+                child: const Text('Copy rules'),
+              ),
             ],
           ),
         ),
@@ -208,10 +171,7 @@ class _DualAppRulesSheetContent extends StatelessWidget {
 }
 
 class _DualAppRuleRow extends StatelessWidget {
-  const _DualAppRuleRow({
-    required this.rule,
-    required this.use24HourFormat,
-  });
+  const _DualAppRuleRow({required this.rule, required this.use24HourFormat});
 
   final ScheduleRule rule;
   final bool use24HourFormat;
@@ -306,18 +266,18 @@ class _RuleModeBadge extends StatelessWidget {
       ),
       child: Text(
         label,
-        style: Theme.of(context).textTheme.labelSmall?.copyWith(
-          color: foregroundColor,
-          fontWeight: FontWeight.w700,
-        ),
+        style: Theme.of(context).textTheme.labelSmall
+            ?.copyWith(color: foregroundColor, fontWeight: FontWeight.w700),
       ),
     );
   }
 }
 
-String _safeDisplayName(String raw) {
+String _safeDisplayName(String raw, String packageName) {
   final trimmed = raw.trim();
-  return trimmed.isEmpty ? 'App name unavailable' : trimmed;
+  return trimmed.isEmpty || trimmed == packageName
+      ? 'App name unavailable'
+      : trimmed;
 }
 
 String _ruleTitle(ScheduleRule rule, {required bool isPermanent}) {
@@ -337,10 +297,7 @@ String _ruleTitle(ScheduleRule rule, {required bool isPermanent}) {
 String _formatTime(TimeOfDayValue time, bool use24HourFormat) =>
     use24HourFormat ? time.format24Hour() : time.format12Hour();
 
-String _formatRuleSchedule(
-  ScheduleRule rule, {
-  required bool use24HourFormat,
-}) {
+String _formatRuleSchedule(ScheduleRule rule, {required bool use24HourFormat}) {
   final daysText = _formatRecurrenceDays(rule.daysOfWeek);
   final isAllDay =
       rule.mode == ScheduleMode.allDayBlock ||

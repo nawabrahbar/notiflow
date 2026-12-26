@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
@@ -7,6 +8,7 @@ import 'package:google_fonts/google_fonts.dart';
 
 import '../../data/repositories/schedule_repository.dart';
 import '../../data/services/installed_apps_cache.dart';
+import '../../domain/models/dual_app_detection.dart';
 import '../../domain/models/managed_app.dart';
 import '../../platform/android_notification_platform.dart';
 import '../../platform/notification_platform_interface.dart';
@@ -17,6 +19,7 @@ import '../widgets/app_category_chips.dart';
 import '../widgets/move_apps_sheet.dart';
 import '../widgets/frosted_search_bar.dart';
 import '../widgets/app_icon_fallback.dart';
+import '../widgets/dual_app_sheet.dart';
 import '../widgets/frosted_search_list_fade.dart';
 import 'app_details_screen.dart';
 import 'schedule_editor_screen.dart';
@@ -278,6 +281,67 @@ class _AddAppsScreenState extends State<AddAppsScreen>
   Future<void> _addApp(DiscoveredAppInfo app) async {
     await _cache.loadIcons([app.packageName]);
     if (!mounted) return;
+    if (app.userId != 0) {
+      final original = widget.repository.managedApps
+          .where((a) => a.packageName == app.packageName && a.userId == 0)
+          .firstOrNull;
+      final rules = original == null
+          ? null
+          : widget.repository.getRulesForApp(original.id);
+      if (original != null && rules != null && rules.isNotEmpty) {
+        final resetGeneration = widget.repository.resetGeneration;
+        final snapshot = jsonEncode(
+          rules.map((rule) => rule.toJson()).toList(),
+        );
+        final dual = DetectedDualApp(
+          packageName: app.packageName,
+          userId: app.userId,
+          displayName: app.displayName,
+          detectedAt: DateTime.now(),
+        );
+        final choice = await showDualAppRulesSheet(
+          context,
+          dualApp: dual,
+          originalApp: original,
+          originalRules: rules,
+          use24HourFormat: widget.repository.use24HourFormat,
+        );
+        if (!mounted || choice == null) return;
+        if (widget.repository.resetGeneration != resetGeneration) {
+          throw StateError('App data changed while choosing rules.');
+        }
+        if (choice == DualAppRulesChoice.copy) {
+          final currentOriginal = widget.repository.managedApps
+              .where((a) => a.id == original.id && a.appKey == original.appKey)
+              .firstOrNull;
+          final target = widget.repository.allManagedApps
+              .where((a) => a.appKey == app.appKey)
+              .firstOrNull;
+          if (currentOriginal == null ||
+              (target != null && !target.isHistoryOnly) ||
+              jsonEncode(
+                    widget.repository
+                        .getRulesForApp(original.id)
+                        .map((rule) => rule.toJson())
+                        .toList(),
+                  ) !=
+                  snapshot) {
+            throw StateError('App rules changed while choosing rules.');
+          }
+          await widget.repository.applyRulesToDualApp(
+            dualApp: dual,
+            originalApp: currentOriginal,
+          );
+          if (mounted) {
+            AppToast.show(
+              context,
+              message: 'Copied rules to ${app.displayName}.',
+            );
+          }
+          return;
+        }
+      }
+    }
     final existing = widget.repository.historyApps
         .where((a) => a.appKey == app.appKey)
         .firstOrNull;
@@ -307,10 +371,8 @@ class _AddAppsScreenState extends State<AddAppsScreen>
       if (savedApp != null) {
         await Navigator.of(context).push(
           MaterialPageRoute(
-            builder: (_) => AppDetailsScreen(
-              app: savedApp,
-              repository: widget.repository,
-            ),
+            builder: (_) =>
+                AppDetailsScreen(app: savedApp, repository: widget.repository),
           ),
         );
       }
@@ -469,7 +531,9 @@ class _AddAppsScreenState extends State<AddAppsScreen>
                             TextButton(
                               key: const ValueKey('clone-load-retry'),
                               onPressed: _cloneLoading ? null : _refreshClones,
-                              child: Text(_cloneLoading ? 'Retrying…' : 'Retry'),
+                              child: Text(
+                                _cloneLoading ? 'Retrying…' : 'Retry',
+                              ),
                             ),
                           ],
                         ),
@@ -634,8 +698,11 @@ class _AddAppsScreenState extends State<AddAppsScreen>
                                                                     context,
                                                                     app:
                                                                         filteredApps[index],
-                                                                    showProfile: filteredApps[index].userId != 0 &&
-                                                                        displayNameCounts[filteredApps[index].displayName.toLowerCase()]! > 1,
+                                                                    showProfile:
+                                                                        filteredApps[index].userId !=
+                                                                            0 &&
+                                                                        displayNameCounts[filteredApps[index].displayName.toLowerCase()]! >
+                                                                            1,
                                                                     isManaged: managedAppKeys.contains(
                                                                       filteredApps[index]
                                                                           .appKey,
@@ -686,8 +753,11 @@ class _AddAppsScreenState extends State<AddAppsScreen>
                                                                       context,
                                                                       app:
                                                                           filteredApps[index],
-                                                                      showProfile: filteredApps[index].userId != 0 &&
-                                                                          displayNameCounts[filteredApps[index].displayName.toLowerCase()]! > 1,
+                                                                      showProfile:
+                                                                          filteredApps[index].userId !=
+                                                                              0 &&
+                                                                          displayNameCounts[filteredApps[index].displayName.toLowerCase()]! >
+                                                                              1,
                                                                       isManaged: managedAppKeys.contains(
                                                                         filteredApps[index]
                                                                             .appKey,

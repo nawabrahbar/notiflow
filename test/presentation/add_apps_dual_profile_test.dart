@@ -138,6 +138,9 @@ void main() {
     expect(find.text('Manage'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('add-app-com.chat#999')));
     await settle(tester);
+    expect(find.byKey(const ValueKey('dual-app-sheet')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('dual-app-create')));
+    await settle(tester);
     expect(find.byType(ScheduleEditorScreen), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('schedule-save-fab')));
     await settle(tester);
@@ -173,11 +176,122 @@ void main() {
     await settle(tester);
     await tester.tap(find.byKey(const ValueKey('add-app-com.chat#999')));
     await settle(tester);
-    await tester.tap(find.byKey(const ValueKey('schedule-save-fab')));
+    expect(find.byKey(const ValueKey('dual-app-sheet')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('dual-app-apply')));
     await settle(tester);
     expect(repository.historyApps, isEmpty);
     expect(repository.getRulesForApp(history.id), hasLength(1));
+    expect(
+      repository.getRulesForApp(history.id).single.id,
+      isNot('original-rule'),
+    );
     expect(repository.getRulesForApp('original').single.id, 'original-rule');
+  });
+
+  testWidgets(
+    'copy creates independent rules and cancel leaves clone unchanged',
+    (tester) async {
+      await seedOriginalRule();
+      await tester.pumpWidget(
+        MaterialApp(home: AddAppsScreen(repository: repository)),
+      );
+      await settle(tester);
+      await tester.tap(find.byKey(const ValueKey('add-app-com.chat#999')));
+      await settle(tester);
+      await tester.tap(find.byKey(const ValueKey('dual-app-cancel')));
+      await settle(tester);
+      expect(repository.allManagedApps.where((a) => a.userId == 999), isEmpty);
+      await tester.tap(find.byKey(const ValueKey('add-app-com.chat#999')));
+      await settle(tester);
+      await tester.tap(find.byKey(const ValueKey('dual-app-apply')));
+      await settle(tester);
+      final cloneApp = repository.managedApps.singleWhere(
+        (a) => a.userId == 999,
+      );
+      final copied = repository.getRulesForApp(cloneApp.id).single;
+      expect(copied.id, isNot('original-rule'));
+      expect(copied.mode, ScheduleMode.allDayBlock);
+      expect(repository.getRulesForApp('original').single.id, 'original-rule');
+    },
+  );
+
+  testWidgets('without original rules Add opens the editor directly', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(home: AddAppsScreen(repository: repository)),
+    );
+    await settle(tester);
+    await tester.tap(find.byKey(const ValueKey('add-app-com.chat#999')));
+    await settle(tester);
+    expect(find.byKey(const ValueKey('dual-app-sheet')), findsNothing);
+    expect(find.byType(ScheduleEditorScreen), findsOneWidget);
+  });
+
+  testWidgets('a History-only original opens the editor directly', (
+    tester,
+  ) async {
+    await repository.startHistoryOnly(
+      packageName: 'com.chat',
+      displayName: 'Chat',
+    );
+    await tester.pumpWidget(
+      MaterialApp(home: AddAppsScreen(repository: repository)),
+    );
+    await settle(tester);
+    await tester.tap(find.byKey(const ValueKey('add-app-com.chat#999')));
+    await settle(tester);
+    expect(find.byKey(const ValueKey('dual-app-sheet')), findsNothing);
+    expect(find.byType(ScheduleEditorScreen), findsOneWidget);
+  });
+
+  testWidgets('changed original rules are not copied from a stale preview', (
+    tester,
+  ) async {
+    await seedOriginalRule();
+    await tester.pumpWidget(
+      MaterialApp(home: AddAppsScreen(repository: repository)),
+    );
+    await settle(tester);
+    await tester.tap(find.byKey(const ValueKey('add-app-com.chat#999')));
+    await settle(tester);
+    await repository.saveRule(
+      repository.schedules.single.copyWith(name: 'Changed'),
+    );
+    await tester.tap(find.byKey(const ValueKey('dual-app-apply')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(repository.allManagedApps.where((a) => a.userId == 999), isEmpty);
+    expect(
+      find.text('Could not update this app. Please try again.'),
+      findsOneWidget,
+    );
+    await settle(tester);
+    await tester.tap(find.byKey(const ValueKey('add-app-com.chat#999')));
+    await settle(tester);
+    expect(find.text('Changed'), findsOneWidget);
+  });
+
+  testWidgets('a preview opened before Reset All cannot copy rules', (
+    tester,
+  ) async {
+    await seedOriginalRule();
+    await tester.pumpWidget(
+      MaterialApp(home: AddAppsScreen(repository: repository)),
+    );
+    await settle(tester);
+    await tester.tap(find.byKey(const ValueKey('add-app-com.chat#999')));
+    await settle(tester);
+    await repository.resetAllData();
+    await seedOriginalRule();
+    await tester.tap(find.byKey(const ValueKey('dual-app-apply')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(repository.allManagedApps.where((a) => a.userId == 999), isEmpty);
+    expect(
+      find.text('Could not update this app. Please try again.'),
+      findsOneWidget,
+    );
   });
 
   testWidgets('clone discovery refreshes while the picker remains open', (
