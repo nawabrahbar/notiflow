@@ -11923,6 +11923,20 @@ void main() {
         final insightsRow = find.byKey(const ValueKey('insights-collection'));
         final digestRow = find.byKey(const ValueKey('toggle-digest'));
 
+        Future<void> tapSwitch(Finder row) async {
+          final toggle = find.descendant(
+            of: row,
+            matching: find.byType(StitchSwitch),
+          );
+          await Scrollable.ensureVisible(
+            tester.element(toggle),
+            alignment: 0.5,
+          );
+          await tester.pumpAndSettle();
+          expect(toggle.hitTestable(), findsOneWidget);
+          await tester.tap(toggle);
+        }
+
         await tester.scrollUntilVisible(
           weeklyRow,
           200,
@@ -11939,9 +11953,7 @@ void main() {
         );
 
         // Turn Sunday Insights Summary ON while permission is missing.
-        await tester.tap(
-          find.descendant(of: weeklyRow, matching: find.byType(StitchSwitch)),
-        );
+        await tapSwitch(weeklyRow);
         await flushFontsAndSettle(tester);
 
         expect(weeklyCalls, [true]);
@@ -11978,9 +11990,7 @@ void main() {
           scrollable: find.byType(Scrollable).last,
         );
         await tester.ensureVisible(digestRow);
-        await tester.tap(
-          find.descendant(of: digestRow, matching: find.byType(StitchSwitch)),
-        );
+        await tapSwitch(digestRow);
         await flushFontsAndSettle(tester);
 
         expect(find.text('NEEDS PERMISSION'), findsOneWidget);
@@ -11997,9 +12007,7 @@ void main() {
         );
 
         // Turn Daily Catch-up Summary back OFF.
-        await tester.tap(
-          find.descendant(of: digestRow, matching: find.byType(StitchSwitch)),
-        );
+        await tapSwitch(digestRow);
         await flushFontsAndSettle(tester);
 
         // Turn Collect Insights OFF -> dims/disables Sunday Insights Summary and clears Hub dot.
@@ -12009,9 +12017,7 @@ void main() {
           scrollable: find.byType(Scrollable).last,
         );
         await tester.ensureVisible(insightsRow);
-        await tester.tap(
-          find.descendant(of: insightsRow, matching: find.byType(StitchSwitch)),
-        );
+        await tapSwitch(insightsRow);
         await flushFontsAndSettle(tester);
 
         expect(insightsEnabled, isFalse);
@@ -12051,9 +12057,7 @@ void main() {
 
         // Turn Collect Insights back ON, then grant permission via Allow row under Weekly Insights.
         await tester.ensureVisible(insightsRow);
-        await tester.tap(
-          find.descendant(of: insightsRow, matching: find.byType(StitchSwitch)),
-        );
+        await tapSwitch(insightsRow);
         await flushFontsAndSettle(tester);
 
         final allowBtn = find.byKey(const ValueKey('settings-digest-allow'));
