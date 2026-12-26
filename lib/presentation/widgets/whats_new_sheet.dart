@@ -5,7 +5,19 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../theme/app_theme.dart';
 import 'bottom_sheet_constraints.dart';
 
-enum WhatsNewDestination { history, digest, rules, dashboard }
+enum WhatsNewDestination {
+  history,
+  digest,
+  rules,
+  dashboard,
+  insights,
+  settings,
+  notificationsSettings,
+  appCategories,
+  privacySettings,
+  backupSettings,
+  savedRules,
+}
 
 const whatsNewSeenVersionKey = 'pref_whats_new_seen_version';
 
@@ -86,6 +98,7 @@ class _WhatsNewSheetState extends State<_WhatsNewSheet> {
         : AppTheme.lightOnSurfaceVariant;
     final accent = dark ? AppTheme.darkPrimary : AppTheme.lightPrimary;
     final version = widget.version;
+    final current1611 = version == '1.6.11';
     final current1610 = version == '1.6.10';
     final current169 = version == '1.6.9';
     final current168 = version == '1.6.8';
@@ -144,8 +157,56 @@ class _WhatsNewSheetState extends State<_WhatsNewSheet> {
                   ),
                 ),
                 const SizedBox(height: 16),
-                if (current1610 || current169 || current168) ...[
-                  if (current1610) ...[
+                if (current1611 || current1610 || current169 || current168) ...[
+                  if (current1611) ...[
+                    _item(
+                      context,
+                      Icons.people_outline_rounded,
+                      'VIP People',
+                      'Choose people or groups whose matching notifications can break through mutes in your Rules apps. Add VIPs in Settings or from Activity.',
+                      action: 'Open Notifications & Behavior',
+                      destination: WhatsNewDestination.notificationsSettings,
+                    ),
+                    _item(
+                      context,
+                      Icons.category_outlined,
+                      'Custom app categories',
+                      'Create and manage app categories with your choice of icon. Browse them from Add Apps and Apply rules.',
+                      action: 'Open App Categories',
+                      destination: WhatsNewDestination.appCategories,
+                    ),
+                    _item(
+                      context,
+                      Icons.privacy_tip_outlined,
+                      'Sensitive content controls',
+                      'Choose whether to hide detected sensitive content in newly recorded notifications. Detection may miss content and does not change existing records.',
+                      action: 'Open Privacy & Security',
+                      destination: WhatsNewDestination.privacySettings,
+                    ),
+                    _item(
+                      context,
+                      Icons.backup_outlined,
+                      'More flexible backups',
+                      'Optionally include app categories and VIPs. Restore supported sections even when others are unavailable.',
+                      action: 'Open Backup & Data',
+                      destination: WhatsNewDestination.backupSettings,
+                    ),
+                    _item(
+                      context,
+                      Icons.navigation_outlined,
+                      'Refreshed navigation',
+                      'A floating navigation bar and coordinated actions make moving between pages easier on phones.',
+                    ),
+                    _item(
+                      context,
+                      Icons.copy_all_rounded,
+                      'Dual Apps & exact-open',
+                      'Manage cloned apps separately and copy existing rules when adding a clone. Open recent Activity or Digest entries in the original notification when available.',
+                      action: 'Open Apps',
+                      destination: WhatsNewDestination.rules,
+                    ),
+                  ],
+                  if (current1611 || current1610) ...[
                     _item(
                       context,
                       Icons.all_inclusive_rounded,
@@ -162,19 +223,24 @@ class _WhatsNewSheetState extends State<_WhatsNewSheet> {
                       action: 'Open Dashboard',
                       destination: WhatsNewDestination.dashboard,
                     ),
-                    _item(
-                      context,
-                      Icons.copy_all_rounded,
-                      'Dual Apps & exact-open',
-                      'Manage cloned apps separately with their own rules, and tap recent Activity or Digest entries to open the original notification directly.',
-                    ),
+                    if (current1610)
+                      _item(
+                        context,
+                        Icons.copy_all_rounded,
+                        'Dual Apps & exact-open',
+                        'Manage cloned apps separately with their own rules, and tap recent Activity or Digest entries to open the original notification directly.',
+                        action: 'Open Apps',
+                        destination: WhatsNewDestination.rules,
+                      ),
                   ],
-                  if (current1610 || current169)
+                  if (current1611 || current1610 || current169)
                     _item(
                       context,
                       Icons.privacy_tip_outlined,
                       'Privacy information in Settings',
                       'Read about sensitive content, Activity retention and backup privacy, and open the Privacy Policy from About & Updates.',
+                      action: 'Open Privacy & Security',
+                      destination: WhatsNewDestination.privacySettings,
                     ),
                   _item(
                     context,
@@ -195,8 +261,8 @@ class _WhatsNewSheetState extends State<_WhatsNewSheet> {
                     Icons.bar_chart_rounded,
                     'Clearer weekly comparison',
                     'Compare recorded notifications with the previous week using labeled bars and a concise difference.',
-                    action: 'Open Dashboard',
-                    destination: WhatsNewDestination.dashboard,
+                    action: 'Open Weekly Insights',
+                    destination: WhatsNewDestination.insights,
                   ),
                 ] else if (current167) ...[
                   ..._release167Highlights(context),
@@ -206,6 +272,8 @@ class _WhatsNewSheetState extends State<_WhatsNewSheet> {
                     Icons.privacy_tip_outlined,
                     'Sensitive content protection',
                     'Detected codes, passwords, and financial details are hidden in newly recorded notifications. Detection is not guaranteed. Existing records and imported backups stay unchanged.',
+                    action: 'Open Privacy & Security',
+                    destination: WhatsNewDestination.privacySettings,
                   ),
                   ..._digestAndSocialHighlights(context),
                 ] else if (current165) ...[
@@ -306,18 +374,24 @@ class _WhatsNewSheetState extends State<_WhatsNewSheet> {
       Icons.notifications_active_outlined,
       'Customizable Daily Catch-up Summary',
       'Choose morning and evening times for quiet digests when notifications were silenced during completed rule windows.',
+      action: 'Open Notifications & Behavior',
+      destination: WhatsNewDestination.notificationsSettings,
     ),
     _item(
       context,
       Icons.insights_outlined,
       'Sunday Insights Summary',
       'Enable a weekly Sunday recap when Insights collection is on and activity was recorded.',
+      action: 'Open Notifications & Behavior',
+      destination: WhatsNewDestination.notificationsSettings,
     ),
     _item(
       context,
       Icons.schedule_rounded,
       'Clearer summary controls',
       'Time cards use Morning, Afternoon, Evening, or Night labels based on the selected time. One reset restores both daily times.',
+      action: 'Open Notifications & Behavior',
+      destination: WhatsNewDestination.notificationsSettings,
     ),
   ];
 
@@ -327,6 +401,8 @@ class _WhatsNewSheetState extends State<_WhatsNewSheet> {
       Icons.tune_rounded,
       'Categorized Settings',
       'Focus Shield stays at the top, with categories on phones and a split view on tablets.',
+      action: 'Open Settings',
+      destination: WhatsNewDestination.settings,
     ),
     _item(
       context,
@@ -349,6 +425,8 @@ class _WhatsNewSheetState extends State<_WhatsNewSheet> {
       Icons.bookmark_add_outlined,
       'Saved Rules & Rate Notiflow',
       'Create reusable schedule rules directly in Saved Rules, and share a rating anytime from About & Updates.',
+      action: 'Open Saved Rules',
+      destination: WhatsNewDestination.savedRules,
     ),
   ];
 
@@ -366,12 +444,16 @@ class _WhatsNewSheetState extends State<_WhatsNewSheet> {
       Icons.delete_sweep_outlined,
       'Clear active Digest entries',
       'Clear matching Digest records from Activity while keeping Insights and held notifications.',
+      action: 'Open Digest',
+      destination: WhatsNewDestination.digest,
     ),
     _item(
       context,
       Icons.favorite_border_rounded,
       'Follow Notiflow',
       'Find Instagram and Threads links at the bottom of Settings.',
+      action: 'Open Settings',
+      destination: WhatsNewDestination.settings,
     ),
   ];
 
@@ -413,6 +495,8 @@ class _WhatsNewSheetState extends State<_WhatsNewSheet> {
       Icons.backup_outlined,
       'Backup and restore',
       'Export your configuration. Notification content is not included.',
+      action: 'Open Backup & Data',
+      destination: WhatsNewDestination.backupSettings,
     ),
   ];
 

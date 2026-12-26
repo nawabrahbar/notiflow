@@ -386,6 +386,15 @@ class MainNavigationShellState extends State<MainNavigationShell>
         switchTab(MainNavigationShell.rulesTab);
       case WhatsNewDestination.dashboard:
         switchTab(MainNavigationShell.dashboardTab);
+      case WhatsNewDestination.insights:
+        openInsights();
+      case WhatsNewDestination.settings:
+      case WhatsNewDestination.notificationsSettings:
+      case WhatsNewDestination.appCategories:
+      case WhatsNewDestination.privacySettings:
+      case WhatsNewDestination.backupSettings:
+      case WhatsNewDestination.savedRules:
+        openWhatsNewSettingsDestination(context, widget.repository, destination);
     }
   }
 

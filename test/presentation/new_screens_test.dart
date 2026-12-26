@@ -440,6 +440,255 @@ void main() {
     });
   }
 
+  testWidgets("What's New links relevant current and previous highlights", (
+    tester,
+  ) async {
+    WhatsNewDestination? destination;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.lightTheme,
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => TextButton(
+              onPressed: () async {
+                destination = await showWhatsNewSheet(
+                  context,
+                  version: '1.6.11',
+                );
+              },
+              child: const Text('Open release notes'),
+            ),
+          ),
+        ),
+      ),
+    );
+    for (final scenario in [
+      (
+        title: 'VIP People',
+        destination: WhatsNewDestination.notificationsSettings,
+        previous: false,
+      ),
+      (
+        title: 'Custom app categories',
+        destination: WhatsNewDestination.appCategories,
+        previous: false,
+      ),
+      (
+        title: 'Sensitive content controls',
+        destination: WhatsNewDestination.privacySettings,
+        previous: false,
+      ),
+      (
+        title: 'More flexible backups',
+        destination: WhatsNewDestination.backupSettings,
+        previous: false,
+      ),
+      (
+        title: 'Dual Apps & exact-open',
+        destination: WhatsNewDestination.rules,
+        previous: false,
+      ),
+      (
+        title: 'Privacy information in Settings',
+        destination: WhatsNewDestination.privacySettings,
+        previous: false,
+      ),
+      (
+        title: 'Clearer weekly comparison',
+        destination: WhatsNewDestination.insights,
+        previous: false,
+      ),
+      (
+        title: 'Customizable Daily Catch-up Summary',
+        destination: WhatsNewDestination.notificationsSettings,
+        previous: true,
+      ),
+      (
+        title: 'Sunday Insights Summary',
+        destination: WhatsNewDestination.notificationsSettings,
+        previous: true,
+      ),
+      (
+        title: 'Clearer summary controls',
+        destination: WhatsNewDestination.notificationsSettings,
+        previous: true,
+      ),
+      (
+        title: 'Categorized Settings',
+        destination: WhatsNewDestination.settings,
+        previous: true,
+      ),
+      (
+        title: 'Saved Rules & Rate Notiflow',
+        destination: WhatsNewDestination.savedRules,
+        previous: true,
+      ),
+      (
+        title: 'Clear active Digest entries',
+        destination: WhatsNewDestination.digest,
+        previous: true,
+      ),
+      (
+        title: 'Follow Notiflow',
+        destination: WhatsNewDestination.settings,
+        previous: true,
+      ),
+    ]) {
+      destination = null;
+      await tester.tap(find.text('Open release notes'));
+      await flushFontsAndSettle(tester);
+      if (scenario.previous) {
+        final previous = find.byKey(const ValueKey('whats-new-previous'));
+        await tester.ensureVisible(previous);
+        await tester.tap(previous);
+        await flushFontsAndSettle(tester);
+      }
+      final item = find.ancestor(
+        of: find.text(scenario.title),
+        matching: find.byType(Row),
+      ).first;
+      final action = find.descendant(
+        of: item,
+        matching: find.byType(TextButton),
+      );
+      expect(action, findsOneWidget, reason: scenario.title);
+      await tester.ensureVisible(action);
+      await tester.tap(action);
+      await flushFontsAndSettle(tester);
+      expect(destination, scenario.destination, reason: scenario.title);
+    }
+    expect(tester.takeException(), isNull);
+  });
+
+  for (final scenario in [
+    (size: const Size(390, 844), standalone: false, viaSettings: false),
+    (size: const Size(390, 844), standalone: false, viaSettings: true),
+    (size: const Size(390, 844), standalone: true, viaSettings: true),
+    (size: const Size(1024, 1100), standalone: true, viaSettings: true),
+  ]) {
+    testWidgets("What's New opens a Settings category: $scenario", (
+      tester,
+    ) async {
+      tester.view.physicalSize = scenario.size;
+      tester.view.devicePixelRatio = 1;
+      const channel = MethodChannel('com.notificationhandler/bridge');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'getAppVersion') {
+          return {'version': '1.6.11', 'buildNumber': '21'};
+        }
+        if (call.method == 'consumePendingDigestOpen') return false;
+        if (call.method == 'getActivityLog' || call.method == 'getDigest') {
+          return '[]';
+        }
+        return null;
+      });
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+        messenger.setMockMethodCallHandler(channel, null);
+      });
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme,
+          home: scenario.standalone
+              ? SettingsScreen(repository: repository)
+              : MainNavigationShell(
+                  repository: repository,
+                  initialIndex: scenario.viaSettings
+                      ? MainNavigationShell.settingsTab
+                      : MainNavigationShell.dashboardTab,
+                ),
+        ),
+      );
+      await flushFontsAndSettle(tester);
+      if (scenario.viaSettings) {
+        await openSettingsCategory(tester, 'settings-category-about');
+        await tester.tap(find.byKey(const ValueKey('settings-whats-new')));
+        await flushFontsAndSettle(tester);
+      }
+      final item = find.ancestor(
+        of: find.text('Custom app categories'),
+        matching: find.byType(Row),
+      ).first;
+      final action = find.descendant(
+        of: item,
+        matching: find.byType(TextButton),
+      );
+      await tester.ensureVisible(action);
+      await tester.tap(action);
+      await flushFontsAndSettle(tester);
+      final settings = tester.widget<SettingsScreen>(
+        find.byType(SettingsScreen).last,
+      );
+      expect(settings.initialCategory, SettingsCategory.appCategories);
+      expect(settings.openInitialCategory, isTrue);
+      expect(find.text('App Categories'), findsWidgets);
+      expect(find.byKey(const ValueKey('whats-new-sheet')), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  for (final scenario in [
+    (standalone: false, version: '1.6.11'),
+    (standalone: true, version: '1.6.10'),
+  ]) {
+    testWidgets("What's New opens Weekly Insights: $scenario", (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      const channel = MethodChannel('com.notificationhandler/bridge');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'getAppVersion') {
+          return {'version': scenario.version, 'buildNumber': '21'};
+        }
+        if (call.method == 'consumePendingDigestOpen' ||
+            call.method == 'consumePendingInsightsOpen') {
+          return false;
+        }
+        if (call.method == 'getActivityLog' || call.method == 'getDigest') {
+          return '[]';
+        }
+        return null;
+      });
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+        messenger.setMockMethodCallHandler(channel, null);
+      });
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme,
+          home: scenario.standalone
+              ? SettingsScreen(repository: repository)
+              : MainNavigationShell(repository: repository),
+        ),
+      );
+      await flushFontsAndSettle(tester);
+      if (scenario.standalone) {
+        await openSettingsCategory(tester, 'settings-category-about');
+        await tester.tap(find.byKey(const ValueKey('settings-whats-new')));
+        await flushFontsAndSettle(tester);
+      }
+      final item = find.ancestor(
+        of: find.text('Clearer weekly comparison'),
+        matching: find.byType(Row),
+      ).first;
+      final action = find.descendant(
+        of: item,
+        matching: find.text('Open Weekly Insights'),
+      );
+      await tester.ensureVisible(action);
+      await tester.tap(action);
+      await flushFontsAndSettle(tester);
+      expect(find.byType(InsightsScreen), findsOneWidget);
+      expect(find.byKey(const ValueKey('whats-new-sheet')), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   for (final scenario in [
     (size: const Size(390, 844), scale: 1.0),
     (size: const Size(1024, 1100), scale: 1.0),
@@ -2460,6 +2709,82 @@ void main() {
           findsOneWidget,
         );
       }
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  for (final scenario in [
+    (size: const Size(360, 800), mode: ThemeMode.light, scale: 1.0),
+    (size: const Size(390, 844), mode: ThemeMode.dark, scale: 2.0),
+    (size: const Size(1024, 1100), mode: ThemeMode.light, scale: 1.0),
+  ]) {
+    testWidgets("What's New 1.6.11 retains earlier highlights: $scenario", (
+      tester,
+    ) async {
+      tester.view.physicalSize = scenario.size;
+      tester.view.devicePixelRatio = 1;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme,
+          darkTheme: AppTheme.darkTheme,
+          themeMode: scenario.mode,
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context).copyWith(
+              textScaler: TextScaler.linear(scenario.scale),
+            ),
+            child: child!,
+          ),
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => TextButton(
+                onPressed: () => showWhatsNewSheet(context, version: '1.6.11'),
+                child: const Text('Open release notes'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Open release notes'));
+      await flushFontsAndSettle(tester);
+      expect(find.text('Version 1.6.11'), findsOneWidget);
+      for (final title in [
+        'VIP People',
+        'Custom app categories',
+        'Sensitive content controls',
+        'More flexible backups',
+        'Refreshed navigation',
+        'Dual Apps & exact-open',
+        'Permanent block mode',
+        'Overnight Quick Mute',
+        'Privacy information in Settings',
+        'Encrypted local database',
+        'Separate Rules and History apps',
+        'Clearer weekly comparison',
+      ]) {
+        expect(find.text(title), findsOneWidget, reason: title);
+      }
+      expect(
+        tester.getTopLeft(find.text('Dual Apps & exact-open')).dy,
+        lessThan(tester.getTopLeft(find.text('Permanent block mode')).dy),
+      );
+      expect(find.text('Dual Apps rule copying'), findsNothing);
+      expect(
+        find.textContaining('copy existing rules when adding a clone'),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining('original notification when available'),
+        findsOneWidget,
+      );
+      final done = find.byKey(const ValueKey('whats-new-done'));
+      await tester.ensureVisible(done);
+      await tester.tap(done);
+      await flushFontsAndSettle(tester);
+      expect(find.byKey(const ValueKey('whats-new-sheet')), findsNothing);
       expect(tester.takeException(), isNull);
     });
   }
@@ -4842,6 +5167,21 @@ void main() {
       );
       await tester.tap(find.byKey(const ValueKey('whats-new-close')));
       await flushFontsAndSettle(tester);
+      version = '1.6.11';
+      buildNumber = '21';
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpWidget(shell());
+      await flushFontsAndSettle(tester);
+      expect(find.text('Version 1.6.11'), findsOneWidget);
+      expect(find.text('VIP People'), findsOneWidget);
+      expect(find.text('Permanent block mode'), findsOneWidget);
+      expect(prefs.getString(whatsNewSeenVersionKey), '1.6.11');
+      await tester.tap(find.byKey(const ValueKey('whats-new-close')));
+      await flushFontsAndSettle(tester);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpWidget(shell());
+      await flushFontsAndSettle(tester);
+      expect(find.byKey(const ValueKey('whats-new-sheet')), findsNothing);
       version = '1.7.0';
       await tester.pumpWidget(const SizedBox());
       await tester.pumpWidget(shell());
