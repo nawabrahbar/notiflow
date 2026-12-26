@@ -12,7 +12,10 @@ import '../../domain/models/dual_app_detection.dart';
 import '../../domain/models/managed_app.dart';
 import '../../platform/android_notification_platform.dart';
 import '../../platform/notification_platform_interface.dart';
+import '../theme/app_page_route.dart';
 import '../theme/app_theme.dart';
+import '../theme/presentation_motion.dart';
+import '../widgets/app_icon_avatar.dart';
 import '../widgets/stitch_header.dart';
 import '../widgets/app_toast.dart';
 import '../widgets/app_category_chips.dart';
@@ -21,6 +24,7 @@ import '../widgets/frosted_search_bar.dart';
 import '../widgets/app_icon_fallback.dart';
 import '../widgets/dual_app_sheet.dart';
 import '../widgets/frosted_search_list_fade.dart';
+import '../widgets/tactile_press.dart';
 import 'app_details_screen.dart';
 import 'schedule_editor_screen.dart';
 import 'settings_screen.dart';
@@ -356,7 +360,7 @@ class _AddAppsScreenState extends State<AddAppsScreen>
       updatedAt: now,
     );
     final saved = await Navigator.of(context).push<bool>(
-      MaterialPageRoute(
+      AppPageRoute(
         builder: (_) => ScheduleEditorScreen(
           repository: widget.repository,
           targetApp: existing,
@@ -370,9 +374,12 @@ class _AddAppsScreenState extends State<AddAppsScreen>
           .firstOrNull;
       if (savedApp != null) {
         await Navigator.of(context).push(
-          MaterialPageRoute(
-            builder: (_) =>
-                AppDetailsScreen(app: savedApp, repository: widget.repository),
+          AppPageRoute(
+            builder: (_) => AppDetailsScreen(
+              app: savedApp,
+              repository: widget.repository,
+              heroTag: 'add-apps-app-icon-${savedApp.appKey}',
+            ),
           ),
         );
       }
@@ -528,11 +535,15 @@ class _AddAppsScreenState extends State<AddAppsScreen>
                                 'Could not refresh cloned apps. Some may be missing.',
                               ),
                             ),
-                            TextButton(
-                              key: const ValueKey('clone-load-retry'),
-                              onPressed: _cloneLoading ? null : _refreshClones,
-                              child: Text(
-                                _cloneLoading ? 'Retrying…' : 'Retry',
+                            TactilePress(
+                              pressedScale: 0.96,
+                              enabled: !_cloneLoading,
+                              child: TextButton(
+                                key: const ValueKey('clone-load-retry'),
+                                onPressed: _cloneLoading ? null : _refreshClones,
+                                child: Text(
+                                  _cloneLoading ? 'Retrying…' : 'Retry',
+                                ),
                               ),
                             ),
                           ],
@@ -573,7 +584,7 @@ class _AddAppsScreenState extends State<AddAppsScreen>
                                 ),
                                 onManageCategories: () =>
                                     Navigator.of(context).push(
-                                      MaterialPageRoute<void>(
+                                      AppPageRoute<void>(
                                         builder: (_) => SettingsScreen(
                                           repository: widget.repository,
                                           showBackButton: true,
@@ -814,30 +825,34 @@ class _AddAppsScreenState extends State<AddAppsScreen>
                               Positioned(
                                 top: 0,
                                 right: 0,
-                                child: TextButton(
-                                  key: const ValueKey('move-apps-open'),
-                                  style: TextButton.styleFrom(
-                                    minimumSize: Size(moveWidth, 48),
-                                    alignment: const Alignment(0, -0.125),
-                                  ),
-                                  onPressed: !_cache.isLoaded
-                                      ? null
-                                      : () async {
-                                          final moved = await showMoveAppsSheet(
-                                            context,
-                                            repository: widget.repository,
-                                            category: _selectedCategory,
-                                            apps: moveApps.values.toList(),
-                                          );
-                                          if (moved == true &&
-                                              context.mounted) {
-                                            AppToast.show(
+                                child: TactilePress(
+                                  pressedScale: 0.96,
+                                  enabled: _cache.isLoaded,
+                                  child: TextButton(
+                                    key: const ValueKey('move-apps-open'),
+                                    style: TextButton.styleFrom(
+                                      minimumSize: Size(moveWidth, 48),
+                                      alignment: const Alignment(0, -0.125),
+                                    ),
+                                    onPressed: !_cache.isLoaded
+                                        ? null
+                                        : () async {
+                                            final moved = await showMoveAppsSheet(
                                               context,
-                                              message: 'Apps moved.',
+                                              repository: widget.repository,
+                                              category: _selectedCategory,
+                                              apps: moveApps.values.toList(),
                                             );
-                                          }
-                                        },
-                                  child: Text('Move In', style: moveStyle),
+                                            if (moved == true &&
+                                                context.mounted) {
+                                              AppToast.show(
+                                                context,
+                                                message: 'Apps moved.',
+                                              );
+                                            }
+                                          },
+                                    child: Text('Move In', style: moveStyle),
+                                  ),
                                 ),
                               ),
                           ],
@@ -898,21 +913,24 @@ class _AddAppsScreenState extends State<AddAppsScreen>
       child: Row(
         children: [
           // Native App Icon
-          Container(
-            width: 44,
-            height: 44,
-            decoration: BoxDecoration(
-              color: containerHigh,
-              borderRadius: BorderRadius.circular(10),
-            ),
-            clipBehavior: Clip.antiAlias,
-            child: _AppIcon(
-              key: ValueKey('app-icon-${app.appKey}'),
-              app: app,
-              placeholder: Icon(
-                appIconFallback(app.displayName),
-                color: textMain,
-                size: 22,
+          AppHeroIcon(
+            tag: 'add-apps-app-icon-${app.appKey}',
+            child: Container(
+              width: 44,
+              height: 44,
+              decoration: BoxDecoration(
+                color: containerHigh,
+                borderRadius: BorderRadius.circular(10),
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: _AppIcon(
+                key: ValueKey('app-icon-${app.appKey}'),
+                app: app,
+                placeholder: Icon(
+                  appIconFallback(app.displayName),
+                  color: textMain,
+                  size: 22,
+                ),
               ),
             ),
           ),
@@ -953,131 +971,153 @@ class _AddAppsScreenState extends State<AddAppsScreen>
 
           // Add / Configured Action
           if (!isManaged && widget.historyManagement) ...[
-            Checkbox(
-              key: ValueKey('history-toggle-${app.appKey}'),
-              value: historyApp != null,
-              onChanged: busy
-                  ? null
-                  : (selected) => _runAppAction(app.appKey, () async {
-                      if (selected == true) {
-                        await _recordHistory(app);
-                      } else if (historyApp != null) {
-                        await widget.repository.stopHistoryOnly(historyApp.id);
-                        if (!context.mounted) return;
-                        AppToast.show(
-                          context,
-                          message:
-                              'Recording stopped. Existing history is kept.',
-                        );
-                      }
-                    }),
+            AnimatedScale(
+              scale: historyApp != null ? 1.0 : 0.85,
+              duration: PresentationMotion.reduce(context)
+                  ? Duration.zero
+                  : const Duration(milliseconds: 180),
+              curve: Curves.easeOutBack,
+              child: Checkbox(
+                key: ValueKey('history-toggle-${app.appKey}'),
+                value: historyApp != null,
+                onChanged: busy
+                    ? null
+                    : (selected) => _runAppAction(app.appKey, () async {
+                        if (selected == true) {
+                          await _recordHistory(app);
+                        } else if (historyApp != null) {
+                          await widget.repository.stopHistoryOnly(
+                            historyApp.id,
+                          );
+                          if (!context.mounted) return;
+                          AppToast.show(
+                            context,
+                            message:
+                                'Recording stopped. Existing history is kept.',
+                          );
+                        }
+                      }),
+              ),
             ),
           ] else if (widget.historyManagement && isManaged) ...[
             const SizedBox.shrink(),
           ] else if (historyApp != null) ...[
-            TextButton(
-              key: ValueKey('add-app-${app.appKey}'),
-              onPressed: busy
-                  ? null
-                  : () => _runAppAction(app.appKey, () => _addApp(app)),
-              child: const Text('Add rules'),
+            TactilePress(
+              pressedScale: 0.96,
+              enabled: !busy,
+              child: TextButton(
+                key: ValueKey('add-app-${app.appKey}'),
+                onPressed: busy
+                    ? null
+                    : () => _runAppAction(app.appKey, () => _addApp(app)),
+                child: const Text('Add rules'),
+              ),
             ),
           ] else if (isManaged) ...[
-            TextButton(
-              style: TextButton.styleFrom(
-                backgroundColor: isDark ? const Color(0xFF181F1B) : container,
-                foregroundColor: isDark ? const Color(0xFFD5C3B4) : textMuted,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 14,
-                  vertical: 8,
-                ),
-                minimumSize: Size.zero,
-                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(8),
-                  side: BorderSide(
-                    color: isDark
-                        ? const Color(0xFF2E3932)
-                        : Colors.transparent,
+            TactilePress(
+              pressedScale: 0.96,
+              enabled: true,
+              child: TextButton(
+                style: TextButton.styleFrom(
+                  backgroundColor: isDark ? const Color(0xFF181F1B) : container,
+                  foregroundColor: isDark ? const Color(0xFFD5C3B4) : textMuted,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 8,
                   ),
-                ),
-              ),
-              onPressed: () {
-                final managedApp = widget.repository.managedApps
-                    .where((a) => a.appKey == app.appKey)
-                    .firstOrNull;
-                if (managedApp == null) return;
-                Navigator.of(context).push(
-                  MaterialPageRoute(
-                    builder: (_) => AppDetailsScreen(
-                      repository: widget.repository,
-                      app: managedApp,
+                  minimumSize: Size.zero,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(8),
+                    side: BorderSide(
+                      color: isDark
+                          ? const Color(0xFF2E3932)
+                          : Colors.transparent,
                     ),
                   ),
-                );
-              },
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    Icons.tune_rounded,
-                    size: 15,
-                    color: isDark
-                        ? const Color(0xFFA7D4A3)
-                        : const Color(0xFF5C6145),
-                  ),
-                  const SizedBox(width: 6),
-                  Text(
-                    'Manage',
-                    style: GoogleFonts.plusJakartaSans(
-                      fontSize: 13,
-                      fontWeight: isDark ? FontWeight.w500 : FontWeight.w600,
+                ),
+                onPressed: () {
+                  final managedApp = widget.repository.managedApps
+                      .where((a) => a.appKey == app.appKey)
+                      .firstOrNull;
+                  if (managedApp == null) return;
+                  Navigator.of(context).push(
+                    AppPageRoute(
+                      builder: (_) => AppDetailsScreen(
+                        repository: widget.repository,
+                        app: managedApp,
+                        heroTag: 'add-apps-app-icon-${managedApp.appKey}',
+                      ),
                     ),
-                  ),
-                ],
+                  );
+                },
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.tune_rounded,
+                      size: 15,
+                      color: isDark
+                          ? const Color(0xFFA7D4A3)
+                          : const Color(0xFF5C6145),
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      'Manage',
+                      style: GoogleFonts.plusJakartaSans(
+                        fontSize: 13,
+                        fontWeight: isDark ? FontWeight.w500 : FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
           ] else ...[
-            ElevatedButton(
-              key: ValueKey('add-app-${app.appKey}'),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: isDark
-                    ? AppTheme.darkPrimaryContainer
-                    : AppTheme.lightPrimaryContainer,
-                foregroundColor: isDark
-                    ? const Color(0xFF2B1700)
-                    : AppTheme.lightOnPrimaryContainer,
-                elevation: 1,
-                shadowColor: Colors.black.withValues(alpha: 0.2),
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 8,
-                ),
-                minimumSize: Size.zero,
-                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(8),
-                ),
-              ),
-              onPressed: busy
-                  ? null
-                  : () => _runAppAction(app.appKey, () => _addApp(app)),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    Icons.add_rounded,
-                    size: MediaQuery.sizeOf(context).width >= 600 ? 18 : 16,
+            TactilePress(
+              pressedScale: 0.96,
+              enabled: !busy,
+              child: ElevatedButton(
+                key: ValueKey('add-app-${app.appKey}'),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: isDark
+                      ? AppTheme.darkPrimaryContainer
+                      : AppTheme.lightPrimaryContainer,
+                  foregroundColor: isDark
+                      ? const Color(0xFF2B1700)
+                      : AppTheme.lightOnPrimaryContainer,
+                  elevation: 1,
+                  shadowColor: Colors.black.withValues(alpha: 0.2),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 8,
                   ),
-                  const SizedBox(width: 4),
-                  Text(
-                    'Add',
-                    style: GoogleFonts.plusJakartaSans(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
+                  minimumSize: Size.zero,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                ),
+                onPressed: busy
+                    ? null
+                    : () => _runAppAction(app.appKey, () => _addApp(app)),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.add_rounded,
+                      size: MediaQuery.sizeOf(context).width >= 600 ? 18 : 16,
                     ),
-                  ),
-                ],
+                    const SizedBox(width: 4),
+                    Text(
+                      'Add',
+                      style: GoogleFonts.plusJakartaSans(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
           ],

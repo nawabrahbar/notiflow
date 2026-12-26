@@ -9,6 +9,7 @@ import '../theme/app_theme.dart';
 import 'bottom_sheet_constraints.dart';
 import 'import_app_row.dart';
 import 'sheet_elements.dart';
+import 'tactile_press.dart';
 
 const _categoryLabels = {
   'history': 'History',
@@ -22,10 +23,14 @@ Widget _backupCancelButton(
   VoidCallback onPressed, {
   String label = 'Cancel',
 }) {
-  return OutlinedButton(
-    onPressed: onPressed,
-    style: sheetSecondaryStyle(context),
-    child: Text(label),
+  return TactilePress(
+    pressedScale: 0.96,
+    enabled: true,
+    child: OutlinedButton(
+      onPressed: onPressed,
+      style: sheetSecondaryStyle(context),
+      child: Text(label),
+    ),
   );
 }
 
@@ -237,16 +242,24 @@ Future<bool?> showBackupConfirmationSheet(
                 label: isImportReview ? 'Back' : 'Cancel',
               )
             else
-              TextButton(
-                onPressed: () => Navigator.pop(context, false),
-                child: const Text('Cancel'),
+              TactilePress(
+                pressedScale: 0.96,
+                enabled: true,
+                child: TextButton(
+                  onPressed: () => Navigator.pop(context, false),
+                  child: const Text('Cancel'),
+                ),
               ),
-            FilledButton(
-              style: isImportReview || isExportPrivacy
-                  ? sheetPrimaryStyle(context)
-                  : null,
-              onPressed: () => Navigator.pop(context, true),
-              child: Text(confirmLabel),
+            TactilePress(
+              pressedScale: 0.96,
+              enabled: true,
+              child: FilledButton(
+                style: isImportReview || isExportPrivacy
+                    ? sheetPrimaryStyle(context)
+                    : null,
+                onPressed: () => Navigator.pop(context, true),
+                child: Text(confirmLabel),
+              ),
             ),
           ],
         ),
@@ -391,18 +404,22 @@ class _ExportSelectionSheetState extends State<_ExportSelectionSheet> {
         runSpacing: 8,
         children: [
           _backupCancelButton(context, () => Navigator.pop(context)),
-          FilledButton(
-            style: sheetPrimaryStyle(context),
-            onPressed: () => Navigator.pop(
-              context,
-              BackupExportSelection(
-                includeSettings: _settings,
-                includeAppCategories: _appCategories,
-                includeInsights: _insights,
-                activityCategories: Set.unmodifiable(_selectedCategories),
+          TactilePress(
+            pressedScale: 0.96,
+            enabled: true,
+            child: FilledButton(
+              style: sheetPrimaryStyle(context),
+              onPressed: () => Navigator.pop(
+                context,
+                BackupExportSelection(
+                  includeSettings: _settings,
+                  includeAppCategories: _appCategories,
+                  includeInsights: _insights,
+                  activityCategories: Set.unmodifiable(_selectedCategories),
+                ),
               ),
+              child: const Text('Choose file'),
             ),
-            child: const Text('Choose file'),
           ),
         ],
       ),
@@ -569,18 +586,22 @@ class _ImportSelectionSheetState extends State<_ImportSelectionSheet> {
           Expanded(
             child: sheetSectionHeading(context, title.toUpperCase(), icon),
           ),
-          TextButton(
-            onPressed: () => setState(() {
-              if (selected.length == apps.length) {
-                selected.clear();
-              } else {
-                selected
-                  ..clear()
-                  ..addAll(apps.keys);
-              }
-            }),
-            child: Text(
-              selected.length == apps.length ? 'Clear all' : 'Select all',
+          TactilePress(
+            pressedScale: 0.96,
+            enabled: true,
+            child: TextButton(
+              onPressed: () => setState(() {
+                if (selected.length == apps.length) {
+                  selected.clear();
+                } else {
+                  selected
+                    ..clear()
+                    ..addAll(apps.keys);
+                }
+              }),
+              child: Text(
+                selected.length == apps.length ? 'Clear all' : 'Select all',
+              ),
             ),
           ),
         ],
@@ -925,13 +946,21 @@ class _ImportSelectionSheetState extends State<_ImportSelectionSheet> {
             spacing: 8,
             runSpacing: 8,
             children: [
-              TextButton(
-                onPressed: () => Navigator.pop(context),
-                child: const Text('Cancel'),
+              TactilePress(
+                pressedScale: 0.96,
+                enabled: true,
+                child: TextButton(
+                  onPressed: () => Navigator.pop(context),
+                  child: const Text('Cancel'),
+                ),
               ),
-              FilledButton(
-                onPressed: _review,
-                child: const Text('Review import'),
+              TactilePress(
+                pressedScale: 0.96,
+                enabled: true,
+                child: FilledButton(
+                  onPressed: _review,
+                  child: const Text('Review import'),
+                ),
               ),
             ],
           ),

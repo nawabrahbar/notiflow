@@ -33,14 +33,25 @@ The **Animations** switch defaults to On, applies immediately, persists across
 restarts, and returns to On with Reset All. When Off, it skips the covered
 presentation animations: Dashboard staggered card cascade, rolling odometer
 Dashboard and Weekly Insights counts, chart and bar entrances, tactile
-press-down scale feedback (`TactilePress`), the Dashboard greeting,
+press-down scale feedback (`TactilePress` across buttons, cards, sheets, and
+dialogs), the Dashboard greeting,
 Insights and Digest summary icons, Digest title transitions, Quick Mute's
 fluid morph, sanctuary breathing icon aura and progress easing, `StitchSwitch`
 thumb spring, `MainNavigationShell` tab crossfade and phone navigation
-selection highlight and icon/label colors, the Rules/History selector, Apps
-floating-action repositioning and navigation entry/exit, Activity History's
-Manage apps entry/exit, and the Activity filter/clear-icon transition. Final
-values and states must remain visible.
+selection highlight and icon/label colors, `AppPageRoute` shared-axis
+transitions, `AppHeroIcon` app-icon Hero flights, Schedule Editor's conditional
+form sizing and 24-hour active-window preview bar, App Details' shield status
+badge morph and rule card press/toggle/removal transitions, Settings' tablet
+split-view detail crossfade and Hub tile press feedback, Activity's filtered list
+crossfade, capped first-load row cascade, record/Digest card press feedback, and
+grouped-event/Digest expand-collapse transitions, Add Apps/Bulk Apply's selection
+checkmark scale and Bulk Apply's selected-count transitions, `FrostedSearchBar`'s
+focus border and clear-button transitions, `AppConfirmationDialog` and
+`RateAppDialog`'s scale/fade entrance and action press feedback,
+`PermissionScreen`'s OEM accordion sizing and action press feedback, the Rules/History
+selector, Apps floating-action repositioning and navigation entry/exit, Activity
+History's Manage apps entry/exit, and the Activity filter/clear-icon transition.
+Final values and states must remain visible.
 
 **Exception for current and future features:** The switch must not disable
 loading indicators or functional progress and countdown updates. For example,

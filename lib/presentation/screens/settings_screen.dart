@@ -15,6 +15,7 @@ import '../../main.dart' show themeModeNotifier, updateAppThemeMode;
 import '../../platform/android_notification_platform.dart';
 import '../../platform/notification_platform_interface.dart';
 import '../../platform/platform_factory.dart';
+import '../theme/app_page_route.dart';
 import '../theme/app_theme.dart';
 import '../theme/presentation_motion.dart';
 import '../widgets/stitch_header.dart';
@@ -27,6 +28,7 @@ import '../widgets/app_update_notice.dart';
 import '../widgets/bottom_sheet_constraints.dart';
 import '../widgets/import_summary_sheet.dart';
 import '../widgets/selective_backup_dialogs.dart';
+import '../widgets/tactile_press.dart';
 import '../widgets/whats_new_sheet.dart';
 import 'import_rules_screen.dart';
 import 'main_navigation_shell.dart';
@@ -61,7 +63,7 @@ bool openWhatsNewSettingsDestination(
     return false;
   }
   Navigator.of(context).push(
-    MaterialPageRoute<void>(
+    AppPageRoute<void>(
       builder: (_) => SettingsScreen(
         repository: repository,
         showBackButton: true,
@@ -265,7 +267,7 @@ class _SettingsScreenState extends State<SettingsScreen>
       shell.openAllActivity();
     } else {
       Navigator.of(context).push(
-        MaterialPageRoute<void>(
+        AppPageRoute<void>(
           builder: (_) => MainNavigationShell(
             repository: widget.repository,
             initialIndex: MainNavigationShell.activityTab,
@@ -321,7 +323,7 @@ class _SettingsScreenState extends State<SettingsScreen>
       _ => throw StateError('Unhandled What’s New destination: $destination'),
     };
     Navigator.of(context).push(
-      MaterialPageRoute<void>(
+      AppPageRoute<void>(
         builder: (_) => MainNavigationShell(
           repository: widget.repository,
           initialIndex: tab,
@@ -959,20 +961,24 @@ class _SettingsScreenState extends State<SettingsScreen>
               const SizedBox(height: 20),
               SizedBox(
                 width: double.infinity,
-                child: ElevatedButton(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: primary,
-                    foregroundColor: onPrimary,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
+                child: TactilePress(
+                  pressedScale: 0.96,
+                  enabled: true,
+                  child: ElevatedButton(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: primary,
+                      foregroundColor: onPrimary,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      padding: const EdgeInsets.symmetric(vertical: 14),
                     ),
-                    padding: const EdgeInsets.symmetric(vertical: 14),
-                  ),
-                  onPressed: () => Navigator.of(sheetCtx).pop(),
-                  child: Text(
-                    'Close Audit',
-                    style: GoogleFonts.plusJakartaSans(
-                      fontWeight: FontWeight.w700,
+                    onPressed: () => Navigator.of(sheetCtx).pop(),
+                    child: Text(
+                      'Close Audit',
+                      style: GoogleFonts.plusJakartaSans(
+                        fontWeight: FontWeight.w700,
+                      ),
                     ),
                   ),
                 ),
@@ -1164,7 +1170,7 @@ class _SettingsScreenState extends State<SettingsScreen>
 
     Navigator.of(ctx)
         .push(
-          MaterialPageRoute<void>(
+          AppPageRoute<void>(
             builder: (_) => _SettingsCategoryPage(
               title: title,
               listenable: Listenable.merge([
@@ -1238,64 +1244,66 @@ class _SettingsScreenState extends State<SettingsScreen>
         ? (p.isDark ? p.onSecContainer : p.textMain)
         : p.textMain;
 
-    return Material(
-      color: rowBg,
-      child: InkWell(
-        key: meta.key,
-        onTap: isSplit
-            ? () => _mutateState(() => _selectedCategory = category)
-            : () => _openCategoryPage(ctx, category),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-          child: Row(
-            children: [
-              _iconBox(
-                meta.icon,
-                bg: iconBg,
-                fg: iconFg,
-                size: 40,
-                iconSize: 20,
-                circle: p.isTablet,
-                border: iconBorder,
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      meta.title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: _titleStyle(p, size: 15, color: titleColor),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      meta.subtitle,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: _bodyStyle(p),
-                    ),
-                  ],
+    return TactilePress(
+      child: Material(
+        color: rowBg,
+        child: InkWell(
+          key: meta.key,
+          onTap: isSplit
+              ? () => _mutateState(() => _selectedCategory = category)
+              : () => _openCategoryPage(ctx, category),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+            child: Row(
+              children: [
+                _iconBox(
+                  meta.icon,
+                  bg: iconBg,
+                  fg: iconFg,
+                  size: 40,
+                  iconSize: 20,
+                  circle: p.isTablet,
+                  border: iconBorder,
                 ),
-              ),
-              if (meta.showAttentionDot) ...[
-                const SizedBox(width: 8),
-                Container(
-                  width: 8,
-                  height: 8,
-                  decoration: BoxDecoration(
-                    color: p.error,
-                    shape: BoxShape.circle,
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        meta.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: _titleStyle(p, size: 15, color: titleColor),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        meta.subtitle,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: _bodyStyle(p),
+                      ),
+                    ],
                   ),
                 ),
+                if (meta.showAttentionDot) ...[
+                  const SizedBox(width: 8),
+                  Container(
+                    width: 8,
+                    height: 8,
+                    decoration: BoxDecoration(
+                      color: p.error,
+                      shape: BoxShape.circle,
+                    ),
+                  ),
+                ],
+                const SizedBox(width: 6),
+                Icon(
+                  Icons.chevron_right_rounded,
+                  color: selected ? p.onSecContainer : p.textMuted,
+                ),
               ],
-              const SizedBox(width: 6),
-              Icon(
-                Icons.chevron_right_rounded,
-                color: selected ? p.onSecContainer : p.textMuted,
-              ),
-            ],
+            ),
           ),
         ),
       ),
@@ -1389,40 +1397,73 @@ class _SettingsScreenState extends State<SettingsScreen>
                           ),
                           Container(width: 1, color: p.divider),
                           Expanded(
-                            child: HeaderScrollTransition(
-                              child: ListView(
-                                key: ValueKey(
-                                  'settings-detail-${_selectedCategory.name}',
-                                ),
-                                padding: const EdgeInsets.fromLTRB(
-                                  28,
-                                  16,
-                                  32,
-                                  40,
-                                ),
-                                children: [
-                                  Text(
-                                    selectedMeta.title,
-                                    style: GoogleFonts.newsreader(
-                                      fontSize: 26,
-                                      fontWeight: FontWeight.w600,
-                                      color: p.textMain,
+                            child: Builder(
+                              builder: (context) {
+                                final reduced = PresentationMotion.reduce(
+                                  context,
+                                );
+                                return AnimatedSwitcher(
+                                  duration: reduced
+                                      ? Duration.zero
+                                      : const Duration(milliseconds: 180),
+                                  switchInCurve: Curves.easeOutCubic,
+                                  switchOutCurve: Curves.easeInCubic,
+                                  transitionBuilder: (child, animation) {
+                                    if (reduced) return child;
+                                    return AnimatedBuilder(
+                                      animation: animation,
+                                      builder: (context, child) =>
+                                          Transform.translate(
+                                            offset: Offset(
+                                              0,
+                                              8 * (1 - animation.value),
+                                            ),
+                                            child: child,
+                                          ),
+                                      child: FadeTransition(
+                                        opacity: animation,
+                                        child: child,
+                                      ),
+                                    );
+                                  },
+                                  child: HeaderScrollTransition(
+                                    key: ValueKey(_selectedCategory),
+                                    child: ListView(
+                                      key: ValueKey(
+                                        'settings-detail-${_selectedCategory.name}',
+                                      ),
+                                      padding: const EdgeInsets.fromLTRB(
+                                        28,
+                                        16,
+                                        32,
+                                        40,
+                                      ),
+                                      children: [
+                                        Text(
+                                          selectedMeta.title,
+                                          style: GoogleFonts.newsreader(
+                                            fontSize: 26,
+                                            fontWeight: FontWeight.w600,
+                                            color: p.textMain,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 4),
+                                        Text(
+                                          selectedMeta.subtitle,
+                                          style: _bodyStyle(p),
+                                        ),
+                                        const SizedBox(height: 20),
+                                        ..._buildCategoryDetailWidgets(
+                                          context,
+                                          p,
+                                          _selectedCategory,
+                                          popSubPage: false,
+                                        ),
+                                      ],
                                     ),
                                   ),
-                                  const SizedBox(height: 4),
-                                  Text(
-                                    selectedMeta.subtitle,
-                                    style: _bodyStyle(p),
-                                  ),
-                                  const SizedBox(height: 20),
-                                  ..._buildCategoryDetailWidgets(
-                                    context,
-                                    p,
-                                    _selectedCategory,
-                                    popSubPage: false,
-                                  ),
-                                ],
-                              ),
+                                );
+                              },
                             ),
                           ),
                         ],
@@ -2006,12 +2047,16 @@ class _SettingsScreenState extends State<SettingsScreen>
           if (_themeError != null) ...[
             const SizedBox(height: 12),
             Text(_themeError!, style: _bodyStyle(p, color: p.error)),
-            TextButton(
-              key: const ValueKey('appearance-theme-retry'),
-              onPressed: _isSavingTheme || _isResetting
-                  ? null
-                  : () => _selectTheme(_failedTheme!),
-              child: const Text('Retry'),
+            TactilePress(
+              pressedScale: 0.96,
+              enabled: !(_isSavingTheme || _isResetting),
+              child: TextButton(
+                key: const ValueKey('appearance-theme-retry'),
+                onPressed: _isSavingTheme || _isResetting
+                    ? null
+                    : () => _selectTheme(_failedTheme!),
+                child: const Text('Retry'),
+              ),
             ),
           ],
           const SizedBox(height: 24),
@@ -2046,12 +2091,16 @@ class _SettingsScreenState extends State<SettingsScreen>
           if (_animationsError != null) ...[
             const SizedBox(height: 12),
             Text(_animationsError!, style: _bodyStyle(p, color: p.error)),
-            TextButton(
-              key: const ValueKey('animations-retry'),
-              onPressed: _isSavingAnimations || _isResetting
-                  ? null
-                  : () => _selectAnimations(_failedAnimationsValue!),
-              child: const Text('Retry'),
+            TactilePress(
+              pressedScale: 0.96,
+              enabled: !(_isSavingAnimations || _isResetting),
+              child: TextButton(
+                key: const ValueKey('animations-retry'),
+                onPressed: _isSavingAnimations || _isResetting
+                    ? null
+                    : () => _selectAnimations(_failedAnimationsValue!),
+                child: const Text('Retry'),
+              ),
             ),
           ],
         ],
@@ -2418,7 +2467,7 @@ class _SettingsScreenState extends State<SettingsScreen>
       child: InkWell(
         key: const ValueKey('settings-add-saved-rule'),
         onTap: () => Navigator.of(ctx).push(
-          MaterialPageRoute<RuleTemplate?>(
+          AppPageRoute<RuleTemplate?>(
             builder: (_) => ScheduleEditorScreen(
               repository: widget.repository,
               createTemplate: true,
@@ -2529,28 +2578,36 @@ class _SettingsScreenState extends State<SettingsScreen>
             ),
           ),
           if (!isDefault) ...[
-            IconButton(
-              tooltip: 'Edit',
-              style: iconButtonStyle,
-              icon: Icon(Icons.edit_outlined, size: 20, color: p.textMuted),
-              onPressed: () => Navigator.of(ctx).push(
-                MaterialPageRoute<void>(
-                  builder: (_) => ScheduleEditorScreen(
-                    repository: repo,
-                    editingTemplate: template,
+            TactilePress(
+              pressedScale: 0.96,
+              enabled: true,
+              child: IconButton(
+                tooltip: 'Edit',
+                style: iconButtonStyle,
+                icon: Icon(Icons.edit_outlined, size: 20, color: p.textMuted),
+                onPressed: () => Navigator.of(ctx).push(
+                  AppPageRoute<void>(
+                    builder: (_) => ScheduleEditorScreen(
+                      repository: repo,
+                      editingTemplate: template,
+                    ),
                   ),
                 ),
               ),
             ),
-            IconButton(
-              tooltip: 'Delete',
-              style: iconButtonStyle,
-              icon: Icon(
-                Icons.delete_outline_rounded,
-                size: 20,
-                color: p.error,
+            TactilePress(
+              pressedScale: 0.96,
+              enabled: true,
+              child: IconButton(
+                tooltip: 'Delete',
+                style: iconButtonStyle,
+                icon: Icon(
+                  Icons.delete_outline_rounded,
+                  size: 20,
+                  color: p.error,
+                ),
+                onPressed: () => _showDeleteTemplateDialog(ctx, template),
               ),
-              onPressed: () => _showDeleteTemplateDialog(ctx, template),
             ),
           ],
         ],
@@ -2628,11 +2685,15 @@ class _SettingsScreenState extends State<SettingsScreen>
           const SizedBox(height: 12),
           Align(
             alignment: Alignment.centerLeft,
-            child: OutlinedButton.icon(
-              key: const ValueKey('settings-restore-categories-btn'),
-              onPressed: () => _confirmRestoreDefaultCategories(ctx),
-              icon: const Icon(Icons.restart_alt_rounded, size: 18),
-              label: const Text('Restore default categories'),
+            child: TactilePress(
+              pressedScale: 0.96,
+              enabled: true,
+              child: OutlinedButton.icon(
+                key: const ValueKey('settings-restore-categories-btn'),
+                onPressed: () => _confirmRestoreDefaultCategories(ctx),
+                icon: const Icon(Icons.restart_alt_rounded, size: 18),
+                label: const Text('Restore default categories'),
+              ),
             ),
           ),
         ],
@@ -2730,23 +2791,31 @@ class _SettingsScreenState extends State<SettingsScreen>
               ],
             ),
           ),
-          IconButton(
-            key: ValueKey('edit-app-category-${category.id}'),
-            tooltip: 'Edit',
-            style: iconButtonStyle,
-            icon: Icon(Icons.edit_outlined, size: 20, color: p.textMuted),
-            onPressed: () => showAppCategoryEditorSheet(
-              ctx,
-              repository: widget.repository,
-              existing: category,
+          TactilePress(
+            pressedScale: 0.96,
+            enabled: true,
+            child: IconButton(
+              key: ValueKey('edit-app-category-${category.id}'),
+              tooltip: 'Edit',
+              style: iconButtonStyle,
+              icon: Icon(Icons.edit_outlined, size: 20, color: p.textMuted),
+              onPressed: () => showAppCategoryEditorSheet(
+                ctx,
+                repository: widget.repository,
+                existing: category,
+              ),
             ),
           ),
-          IconButton(
-            key: ValueKey('delete-app-category-${category.id}'),
-            tooltip: 'Delete',
-            style: iconButtonStyle,
-            icon: Icon(Icons.delete_outline_rounded, size: 20, color: p.error),
-            onPressed: () => _showDeleteCategoryDialog(ctx, category),
+          TactilePress(
+            pressedScale: 0.96,
+            enabled: true,
+            child: IconButton(
+              key: ValueKey('delete-app-category-${category.id}'),
+              tooltip: 'Delete',
+              style: iconButtonStyle,
+              icon: Icon(Icons.delete_outline_rounded, size: 20, color: p.error),
+              onPressed: () => _showDeleteCategoryDialog(ctx, category),
+            ),
           ),
         ],
       ),
@@ -3276,17 +3345,21 @@ class _SettingsScreenState extends State<SettingsScreen>
             DigestNotificationSettings.defaultMorningMinutes ||
         digest.eveningMinutes !=
             DigestNotificationSettings.defaultEveningMinutes;
-    final resetButton = IconButton(
-      key: const ValueKey('settings-digest-reset'),
-      tooltip: 'Reset both summary times',
-      onPressed: canResetTimes ? _resetDigestTimes : null,
-      visualDensity: VisualDensity.compact,
-      constraints: const BoxConstraints.tightFor(width: 32, height: 32),
-      padding: EdgeInsets.zero,
-      icon: Icon(
-        Icons.restart_alt_rounded,
-        size: 18,
-        color: canResetTimes ? p.primary : p.textMuted,
+    final resetButton = TactilePress(
+      pressedScale: 0.96,
+      enabled: canResetTimes,
+      child: IconButton(
+        key: const ValueKey('settings-digest-reset'),
+        tooltip: 'Reset both summary times',
+        onPressed: canResetTimes ? _resetDigestTimes : null,
+        visualDensity: VisualDensity.compact,
+        constraints: const BoxConstraints.tightFor(width: 32, height: 32),
+        padding: EdgeInsets.zero,
+        icon: Icon(
+          Icons.restart_alt_rounded,
+          size: 18,
+          color: canResetTimes ? p.primary : p.textMuted,
+        ),
       ),
     );
 
@@ -3444,17 +3517,21 @@ class _SettingsScreenState extends State<SettingsScreen>
     final canResetTimes =
         _overnightStartMinutes != defaultOvernightStartMinutes ||
         _overnightEndMinutes != defaultOvernightEndMinutes;
-    final resetButton = IconButton(
-      key: const ValueKey('settings-overnight-reset'),
-      tooltip: 'Reset overnight times',
-      onPressed: canResetTimes ? _resetOvernightTimes : null,
-      visualDensity: VisualDensity.compact,
-      constraints: const BoxConstraints.tightFor(width: 32, height: 32),
-      padding: EdgeInsets.zero,
-      icon: Icon(
-        Icons.restart_alt_rounded,
-        size: 18,
-        color: canResetTimes ? p.primary : p.textMuted,
+    final resetButton = TactilePress(
+      pressedScale: 0.96,
+      enabled: canResetTimes,
+      child: IconButton(
+        key: const ValueKey('settings-overnight-reset'),
+        tooltip: 'Reset overnight times',
+        onPressed: canResetTimes ? _resetOvernightTimes : null,
+        visualDensity: VisualDensity.compact,
+        constraints: const BoxConstraints.tightFor(width: 32, height: 32),
+        padding: EdgeInsets.zero,
+        icon: Icon(
+          Icons.restart_alt_rounded,
+          size: 18,
+          color: canResetTimes ? p.primary : p.textMuted,
+        ),
       ),
     );
 
@@ -3576,10 +3653,14 @@ class _SettingsScreenState extends State<SettingsScreen>
                   ),
                 )
               else if (_insightsLoadFailed)
-                TextButton(
-                  onPressed: _loadInsightsSettings,
-                  child: const Text(
-                    'Unable to load Insights settings. Try again',
+                TactilePress(
+                  pressedScale: 0.96,
+                  enabled: true,
+                  child: TextButton(
+                    onPressed: _loadInsightsSettings,
+                    child: const Text(
+                      'Unable to load Insights settings. Try again',
+                    ),
                   ),
                 )
               else
@@ -3669,12 +3750,16 @@ class _SettingsScreenState extends State<SettingsScreen>
               const SizedBox(height: 8),
               Align(
                 alignment: Alignment.centerLeft,
-                child: TextButton.icon(
-                  key: const ValueKey('clear-insights'),
-                  onPressed: _insightsBusy ? null : () => _clearInsights(ctx),
-                  style: TextButton.styleFrom(foregroundColor: p.error),
-                  icon: const Icon(Icons.delete_outline),
-                  label: const Text('Clear Insights data'),
+                child: TactilePress(
+                  pressedScale: 0.96,
+                  enabled: !_insightsBusy,
+                  child: TextButton.icon(
+                    key: const ValueKey('clear-insights'),
+                    onPressed: _insightsBusy ? null : () => _clearInsights(ctx),
+                    style: TextButton.styleFrom(foregroundColor: p.error),
+                    icon: const Icon(Icons.delete_outline),
+                    label: const Text('Clear Insights data'),
+                  ),
                 ),
               ),
             ],
@@ -3989,10 +4074,14 @@ class _SettingsScreenState extends State<SettingsScreen>
     final sensitiveAction = sensitiveEnabled != null
         ? null
         : (_sensitiveContentProtectionLoadFailed
-              ? TextButton(
-                  key: const ValueKey('settings-sensitive-content-retry'),
-                  onPressed: _loadSensitiveContentProtection,
-                  child: const Text('Unable to load setting. Try again'),
+              ? TactilePress(
+                  pressedScale: 0.96,
+                  enabled: true,
+                  child: TextButton(
+                    key: const ValueKey('settings-sensitive-content-retry'),
+                    onPressed: _loadSensitiveContentProtection,
+                    child: const Text('Unable to load setting. Try again'),
+                  ),
                 )
               : Text('Loading setting…', style: _bodyStyle(p)));
     final sensitiveBody = sensitiveEnabled == false
@@ -4016,11 +4105,15 @@ class _SettingsScreenState extends State<SettingsScreen>
           icon: Icons.history_rounded,
           title: 'Activity retention',
           body: 'Activity older than 30 days is removed during cleanup. Clear Log removes selected details. Insights and backups are separate.',
-          action: TextButton.icon(
-            key: const ValueKey('settings-open-activity'),
-            onPressed: () => _openActivity(ctx, popSubPage: popSubPage),
-            icon: const Icon(Icons.open_in_new_rounded),
-            label: const Text('Open Activity'),
+          action: TactilePress(
+            pressedScale: 0.96,
+            enabled: true,
+            child: TextButton.icon(
+              key: const ValueKey('settings-open-activity'),
+              onPressed: () => _openActivity(ctx, popSubPage: popSubPage),
+              icon: const Icon(Icons.open_in_new_rounded),
+              label: const Text('Open Activity'),
+            ),
           ),
         ),
         const SizedBox(height: 12),
@@ -4292,9 +4385,13 @@ class _SettingsScreenState extends State<SettingsScreen>
                 ),
               if (_updates.needsStore &&
                   _updates.status == AppUpdateStatus.unavailable)
-                TextButton(
-                  onPressed: _isCheckingUpdate ? null : _updates.act,
-                  child: const Text('Open Google Play'),
+                TactilePress(
+                  pressedScale: 0.96,
+                  enabled: !_isCheckingUpdate,
+                  child: TextButton(
+                    onPressed: _isCheckingUpdate ? null : _updates.act,
+                    child: const Text('Open Google Play'),
+                  ),
                 ),
               const SizedBox(height: 4),
               Text(
@@ -4612,11 +4709,15 @@ class _SettingsCategoryPage extends StatelessWidget {
                   color: bg,
                   child: Row(
                     children: [
-                      IconButton(
-                        key: const ValueKey('settings-subpage-back'),
-                        icon: Icon(Icons.arrow_back_rounded, color: p.textMain),
-                        tooltip: 'Back',
-                        onPressed: () => Navigator.of(layoutContext).pop(),
+                      TactilePress(
+                        pressedScale: 0.96,
+                        enabled: true,
+                        child: IconButton(
+                          key: const ValueKey('settings-subpage-back'),
+                          icon: Icon(Icons.arrow_back_rounded, color: p.textMain),
+                          tooltip: 'Back',
+                          onPressed: () => Navigator.of(layoutContext).pop(),
+                        ),
                       ),
                       Expanded(
                         child: Text(

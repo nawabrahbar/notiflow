@@ -6,6 +6,7 @@ import '../theme/app_theme.dart';
 import '../theme/presentation_motion.dart';
 import 'app_category_editor_sheet.dart';
 import 'bottom_sheet_constraints.dart';
+import 'tactile_press.dart';
 
 IconData appCategoryIcon(
   String id, {
@@ -151,43 +152,46 @@ class _CategoryPill extends StatelessWidget {
     return Semantics(
       selected: selected,
       button: true,
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          borderRadius: BorderRadius.circular(20),
-          onTap: onTap,
-          child: AnimatedContainer(
-            duration: PresentationMotion.reduce(context)
-                ? Duration.zero
-                : const Duration(milliseconds: 150),
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-            decoration: BoxDecoration(
-              color: selected ? primary : surface,
-              borderRadius: BorderRadius.circular(20),
-              border: Border.all(color: selected ? primary : border),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(icon, size: 16, color: selected ? onPrimary : muted),
-                const SizedBox(width: 6),
-                Text(
-                  label,
-                  style: GoogleFonts.plusJakartaSans(
-                    fontSize: 12,
-                    fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
-                    color: selected ? onPrimary : muted,
+      child: TactilePress(
+        pressedScale: 0.96,
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(20),
+            onTap: onTap,
+            child: AnimatedContainer(
+              duration: PresentationMotion.reduce(context)
+                  ? Duration.zero
+                  : const Duration(milliseconds: 150),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              decoration: BoxDecoration(
+                color: selected ? primary : surface,
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(color: selected ? primary : border),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(icon, size: 16, color: selected ? onPrimary : muted),
+                  const SizedBox(width: 6),
+                  Text(
+                    label,
+                    style: GoogleFonts.plusJakartaSans(
+                      fontSize: 12,
+                      fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+                      color: selected ? onPrimary : muted,
+                    ),
                   ),
-                ),
-                if (trailingIcon != null) ...[
-                  const SizedBox(width: 2),
-                  Icon(
-                    trailingIcon,
-                    size: 16,
-                    color: selected ? onPrimary : muted,
-                  ),
+                  if (trailingIcon != null) ...[
+                    const SizedBox(width: 2),
+                    Icon(
+                      trailingIcon,
+                      size: 16,
+                      color: selected ? onPrimary : muted,
+                    ),
+                  ],
                 ],
-              ],
+              ),
             ),
           ),
         ),
@@ -272,18 +276,21 @@ Future<void> showAllCategoriesSheet(
                     ),
                     if (onManageCategories != null) ...[
                       const SizedBox(width: 4),
-                      TextButton(
-                        key: const ValueKey('categories-sheet-manage-btn'),
-                        onPressed: () {
-                          Navigator.of(sheetContext).pop();
-                          onManageCategories();
-                        },
-                        child: Text(
-                          'Manage',
-                          style: GoogleFonts.plusJakartaSans(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w700,
-                            color: primary,
+                      TactilePress(
+                        pressedScale: 0.96,
+                        child: TextButton(
+                          key: const ValueKey('categories-sheet-manage-btn'),
+                          onPressed: () {
+                            Navigator.of(sheetContext).pop();
+                            onManageCategories();
+                          },
+                          child: Text(
+                            'Manage',
+                            style: GoogleFonts.plusJakartaSans(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                              color: primary,
+                            ),
                           ),
                         ),
                       ),
@@ -368,59 +375,62 @@ class _SheetCategoryCard extends StatelessWidget {
     return Semantics(
       selected: selected,
       button: true,
-      child: Material(
-        color: selected ? primary.withValues(alpha: 0.12) : cardBg,
-        borderRadius: BorderRadius.circular(16),
-        child: InkWell(
-          key: ValueKey('sheet-app-category-${category.id}'),
+      child: TactilePress(
+        pressedScale: 0.96,
+        child: Material(
+          color: selected ? primary.withValues(alpha: 0.12) : cardBg,
           borderRadius: BorderRadius.circular(16),
-          onTap: onTap,
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(
-                color: selected ? primary : border.withValues(alpha: 0.45),
-                width: selected ? 1.5 : 1.0,
-              ),
-            ),
-            child: Row(
-              children: [
-                Icon(
-                  appCategoryIconForId(category.iconId),
-                  size: 20,
-                  color: primary,
+          child: InkWell(
+            key: ValueKey('sheet-app-category-${category.id}'),
+            borderRadius: BorderRadius.circular(16),
+            onTap: onTap,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(
+                  color: selected ? primary : border.withValues(alpha: 0.45),
+                  width: selected ? 1.5 : 1.0,
                 ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        category.label,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: GoogleFonts.plusJakartaSans(
-                          fontSize: 13.5,
-                          fontWeight: FontWeight.w600,
-                          color: textMain,
-                        ),
-                      ),
-                      if (count != null) ...[
-                        const SizedBox(height: 2),
+              ),
+              child: Row(
+                children: [
+                  Icon(
+                    appCategoryIconForId(category.iconId),
+                    size: 20,
+                    color: primary,
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
                         Text(
-                          '$count ${count == 1 ? 'app' : 'apps'}',
+                          category.label,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
                           style: GoogleFonts.plusJakartaSans(
-                            fontSize: 11.5,
-                            color: textMuted,
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w600,
+                            color: textMain,
                           ),
                         ),
+                        if (count != null) ...[
+                          const SizedBox(height: 2),
+                          Text(
+                            '$count ${count == 1 ? 'app' : 'apps'}',
+                            style: GoogleFonts.plusJakartaSans(
+                              fontSize: 11.5,
+                              color: textMuted,
+                            ),
+                          ),
+                        ],
                       ],
-                    ],
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),

@@ -38,6 +38,8 @@ import 'package:notification_handler/presentation/screens/settings_screen.dart';
 import 'package:notification_handler/presentation/screens/app_details_screen.dart';
 import 'package:notification_handler/presentation/screens/schedule_editor_screen.dart';
 import 'package:notification_handler/domain/models/import_report.dart';
+import 'package:notification_handler/presentation/theme/app_page_route.dart';
+import 'package:notification_handler/presentation/widgets/app_icon_avatar.dart';
 import 'package:notification_handler/presentation/widgets/app_toast.dart';
 import 'package:notification_handler/presentation/widgets/import_summary_sheet.dart';
 import 'package:notification_handler/presentation/widgets/import_app_row.dart';
@@ -14509,5 +14511,69 @@ void main() {
         },
       );
     }
+
+    testWidgets(
+      'AppPageRoute and AppHeroIcon animate when enabled and skip when reduced',
+      (tester) async {
+        final animationsEnabled = ValueNotifier<bool>(true);
+        addTearDown(animationsEnabled.dispose);
+
+        await tester.pumpWidget(
+          PresentationMotion(
+            notifier: animationsEnabled,
+            child: MaterialApp(
+              home: Builder(
+                builder: (context) => Scaffold(
+                  body: Column(
+                    children: [
+                      const AppHeroIcon(
+                        tag: 'test-app-hero',
+                        child: SizedBox(width: 40, height: 40),
+                      ),
+                      TextButton(
+                        onPressed: () {
+                          Navigator.of(context).push(
+                            AppPageRoute<void>(
+                              builder: (_) => const Scaffold(
+                                body: Center(
+                                  child: AppHeroIcon(
+                                    tag: 'test-app-hero',
+                                    child: SizedBox(width: 52, height: 52),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          );
+                        },
+                        child: const Text('Push Route'),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+
+        expect(
+          tester.widget<HeroMode>(find.byType(HeroMode)).enabled,
+          isTrue,
+        );
+
+        await tester.tap(find.text('Push Route'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 120));
+        expect(find.byType(SlideTransition), findsWidgets);
+        await tester.pumpAndSettle();
+        expect(find.byType(Hero), findsOneWidget);
+
+        animationsEnabled.value = false;
+        await tester.pump();
+        expect(
+          tester.widget<HeroMode>(find.byType(HeroMode)).enabled,
+          isFalse,
+        );
+      },
+    );
   });
 }

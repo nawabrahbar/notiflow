@@ -13,6 +13,7 @@ import 'bottom_sheet_constraints.dart';
 import 'frosted_search_bar.dart';
 import 'import_app_row.dart';
 import 'sheet_elements.dart';
+import 'tactile_press.dart';
 
 Future<bool?> showMoveAppsSheet(
   BuildContext context, {
@@ -282,35 +283,43 @@ class _MoveAppsSheetState extends State<_MoveAppsSheet> {
     final textStyle = theme.textTheme.labelLarge?.copyWith(
       fontWeight: FontWeight.w700,
     );
-    final cancel = OutlinedButton(
-      key: const ValueKey('move-apps-cancel'),
-      onPressed: _saving ? null : () => Navigator.pop(context),
-      style: sheetSecondaryStyle(context, minimumSize: const Size(0, 48)),
-      child: const Text('Cancel'),
+    final cancel = TactilePress(
+      pressedScale: 0.96,
+      enabled: !_saving,
+      child: OutlinedButton(
+        key: const ValueKey('move-apps-cancel'),
+        onPressed: _saving ? null : () => Navigator.pop(context),
+        style: sheetSecondaryStyle(context, minimumSize: const Size(0, 48)),
+        child: const Text('Cancel'),
+      ),
     );
-    final confirm = FilledButton(
-      key: const ValueKey('move-apps-confirm'),
-      onPressed: _saving || _selected.isEmpty
-          ? null
-          : () async {
-              setState(() {
-                _saving = true;
-                _failed = false;
-              });
-              try {
-                await widget.repository.moveAppsToCategory(
-                  _selected,
-                  widget.category,
-                );
-                if (context.mounted) Navigator.pop(context, true);
-              } on StateError catch (error) {
-                _handleSaveFailure(error);
-              } on Exception catch (error) {
-                _handleSaveFailure(error);
-              }
-            },
-      style: sheetPrimaryStyle(context, minimumSize: const Size(0, 48)),
-      child: Text(_saving ? 'Moving...' : 'Move In'),
+    final confirm = TactilePress(
+      pressedScale: 0.96,
+      enabled: !_saving && _selected.isNotEmpty,
+      child: FilledButton(
+        key: const ValueKey('move-apps-confirm'),
+        onPressed: _saving || _selected.isEmpty
+            ? null
+            : () async {
+                setState(() {
+                  _saving = true;
+                  _failed = false;
+                });
+                try {
+                  await widget.repository.moveAppsToCategory(
+                    _selected,
+                    widget.category,
+                  );
+                  if (context.mounted) Navigator.pop(context, true);
+                } on StateError catch (error) {
+                  _handleSaveFailure(error);
+                } on Exception catch (error) {
+                  _handleSaveFailure(error);
+                }
+              },
+        style: sheetPrimaryStyle(context, minimumSize: const Size(0, 48)),
+        child: Text(_saving ? 'Moving...' : 'Move In'),
+      ),
     );
     final painter = TextPainter(
       text: TextSpan(text: 'Moving...', style: textStyle),

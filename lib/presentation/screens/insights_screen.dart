@@ -11,6 +11,7 @@ import '../theme/presentation_motion.dart';
 import '../widgets/stitch_header.dart';
 import '../widgets/metric_card_style.dart';
 import '../widgets/animated_metric_count.dart';
+import '../widgets/tactile_press.dart';
 
 class InsightsScreen extends StatefulWidget {
   const InsightsScreen({super.key});
@@ -77,7 +78,13 @@ class _InsightsScreenState extends State<InsightsScreen>
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Text(_error!),
-                  TextButton(onPressed: _load, child: const Text('Try again')),
+                  TactilePress(
+                    pressedScale: 0.96,
+                    child: TextButton(
+                      onPressed: _load,
+                      child: const Text('Try again'),
+                    ),
+                  ),
                 ],
               ),
             )

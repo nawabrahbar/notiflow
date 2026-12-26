@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import '../theme/presentation_motion.dart';
@@ -9,6 +11,7 @@ class SlidingFloatingAction extends StatefulWidget {
     required this.isVisible,
     this.isActive = true,
     this.exitOnMount = false,
+    this.exitWithRoute = false,
     this.initialVisibility,
     this.onExited,
   });
@@ -19,6 +22,7 @@ class SlidingFloatingAction extends StatefulWidget {
   final bool isVisible;
   final bool isActive;
   final bool exitOnMount;
+  final bool exitWithRoute;
   final double? initialVisibility;
   final VoidCallback? onExited;
 
@@ -92,24 +96,43 @@ class SlidingFloatingActionState extends State<SlidingFloatingAction>
   }
 
   @override
-  Widget build(BuildContext context) => IgnorePointer(
-    ignoring: !_show,
-    child: ExcludeSemantics(
-      excluding: !_show,
-      child: AnimatedBuilder(
-        animation: _presence,
-        builder: (context, child) => Offstage(
-          offstage: !_show && _presence.value == 0,
-          child: FractionalTranslation(
-            translation: Offset(
-              1.5 * (1 - Curves.easeInOutCubic.transform(_presence.value)),
-              0,
-            ),
-            child: child,
-          ),
+  Widget build(BuildContext context) {
+    final reduced = PresentationMotion.reduce(context);
+    final routeAnim = widget.exitWithRoute
+        ? ModalRoute.of(context)?.animation
+        : null;
+    final listenable = routeAnim != null
+        ? Listenable.merge([_presence, routeAnim])
+        : _presence;
+
+    return IgnorePointer(
+      ignoring: !_show,
+      child: ExcludeSemantics(
+        excluding: !_show,
+        child: AnimatedBuilder(
+          animation: listenable,
+          builder: (context, child) {
+            final routePopping =
+                !reduced &&
+                routeAnim != null &&
+                routeAnim.status == AnimationStatus.reverse;
+            final t = routePopping
+                ? math.min(_presence.value, routeAnim.value)
+                : _presence.value;
+            return Offstage(
+              offstage: !_show && t == 0,
+              child: FractionalTranslation(
+                translation: Offset(
+                  1.5 * (1 - Curves.easeInOutCubic.transform(t)),
+                  0,
+                ),
+                child: child,
+              ),
+            );
+          },
+          child: widget.child,
         ),
-        child: widget.child,
       ),
-    ),
-  );
+    );
+  }
 }

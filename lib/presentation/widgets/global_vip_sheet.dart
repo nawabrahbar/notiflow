@@ -6,6 +6,7 @@ import '../theme/app_theme.dart';
 import 'app_dialog.dart';
 import 'bottom_sheet_constraints.dart';
 import 'sheet_elements.dart';
+import 'tactile_press.dart';
 
 enum _VipAction { edit, delete }
 
@@ -308,29 +309,41 @@ class _GlobalVipSheetState extends State<_GlobalVipSheet> {
                         spacing: 8,
                         runSpacing: 8,
                         children: [
-                          OutlinedButton(
-                            onPressed: _busy
-                                ? null
-                                : _editorOpen
-                                ? _closeEditor
-                                : () => Navigator.of(context).pop(),
-                            style: sheetSecondaryStyle(context),
-                            child: Text(_editorOpen ? 'Cancel' : 'Close'),
+                          TactilePress(
+                            pressedScale: 0.96,
+                            enabled: !_busy,
+                            child: OutlinedButton(
+                              onPressed: _busy
+                                  ? null
+                                  : _editorOpen
+                                  ? _closeEditor
+                                  : () => Navigator.of(context).pop(),
+                              style: sheetSecondaryStyle(context),
+                              child: Text(_editorOpen ? 'Cancel' : 'Close'),
+                            ),
                           ),
                           if (_editorOpen)
-                            FilledButton(
-                              key: const ValueKey('global-vip-save'),
-                              onPressed: _busy ? null : _save,
-                              style: _primaryStyle(context),
-                              child: const Text('Save'),
+                            TactilePress(
+                              pressedScale: 0.96,
+                              enabled: !_busy,
+                              child: FilledButton(
+                                key: const ValueKey('global-vip-save'),
+                                onPressed: _busy ? null : _save,
+                                style: _primaryStyle(context),
+                                child: const Text('Save'),
+                              ),
                             )
                           else
-                            FilledButton.icon(
-                              key: const ValueKey('global-vip-add'),
-                              onPressed: _busy ? null : () => _openEditor(),
-                              style: _primaryStyle(context),
-                              icon: const Icon(Icons.add),
-                              label: const Text('Add VIP'),
+                            TactilePress(
+                              pressedScale: 0.96,
+                              enabled: !_busy,
+                              child: FilledButton.icon(
+                                key: const ValueKey('global-vip-add'),
+                                onPressed: _busy ? null : () => _openEditor(),
+                                style: _primaryStyle(context),
+                                icon: const Icon(Icons.add),
+                                label: const Text('Add VIP'),
+                              ),
                             ),
                         ],
                       ),
@@ -439,30 +452,34 @@ class _GlobalVipSheetState extends State<_GlobalVipSheet> {
                     'Could not change this VIP. Please try again.',
                   ),
           ),
-          PopupMenuButton<_VipAction>(
-            key: ValueKey('global-vip-actions-${vip.id}'),
-            tooltip: 'Actions for ${vip.name}',
+          TactilePress(
+            pressedScale: 0.96,
             enabled: !_busy,
-            onSelected: (action) {
-              switch (action) {
-                case _VipAction.edit:
-                  _openEditor(vip);
-                case _VipAction.delete:
-                  _delete(vip);
-              }
-            },
-            itemBuilder: (context) => [
-              PopupMenuItem(
-                key: ValueKey('global-vip-edit-${vip.id}'),
-                value: _VipAction.edit,
-                child: const Text('Edit'),
-              ),
-              PopupMenuItem(
-                key: ValueKey('global-vip-delete-${vip.id}'),
-                value: _VipAction.delete,
-                child: const Text('Delete'),
-              ),
-            ],
+            child: PopupMenuButton<_VipAction>(
+              key: ValueKey('global-vip-actions-${vip.id}'),
+              tooltip: 'Actions for ${vip.name}',
+              enabled: !_busy,
+              onSelected: (action) {
+                switch (action) {
+                  case _VipAction.edit:
+                    _openEditor(vip);
+                  case _VipAction.delete:
+                    _delete(vip);
+                }
+              },
+              itemBuilder: (context) => [
+                PopupMenuItem(
+                  key: ValueKey('global-vip-edit-${vip.id}'),
+                  value: _VipAction.edit,
+                  child: const Text('Edit'),
+                ),
+                PopupMenuItem(
+                  key: ValueKey('global-vip-delete-${vip.id}'),
+                  value: _VipAction.delete,
+                  child: const Text('Delete'),
+                ),
+              ],
+            ),
           ),
         ];
         return stacked

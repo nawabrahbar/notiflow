@@ -7,6 +7,7 @@ import 'app_icon_fallback.dart';
 import 'bottom_sheet_constraints.dart';
 import 'frosted_search_bar.dart';
 import 'sheet_elements.dart';
+import 'tactile_press.dart';
 
 Future<ActivityFilters?> showActivityFilterSheet(
   BuildContext context, {
@@ -254,33 +255,36 @@ class _ActivityFilterSheetState extends State<_ActivityFilterSheet> {
                           : _draft.apps.isEmpty
                           ? 'All apps'
                           : '${_draft.apps.length} selected',
-                      child: InkWell(
-                        key: const ValueKey('activity-filter-apps-toggle'),
-                        onTap: () => setState(() {
-                          _appsExpanded = !_appsExpanded;
-                        }),
-                        borderRadius: BorderRadius.circular(14),
-                        child: ConstrainedBox(
-                          constraints: const BoxConstraints(minHeight: 48),
-                          child: Row(
-                            children: [
-                              Expanded(
-                                child: sheetSectionHeading(
-                                  context,
-                                  'APPS',
-                                  Icons.apps,
-                                  compact: true,
+                      child: TactilePress(
+                        pressedScale: 0.96,
+                        child: InkWell(
+                          key: const ValueKey('activity-filter-apps-toggle'),
+                          onTap: () => setState(() {
+                            _appsExpanded = !_appsExpanded;
+                          }),
+                          borderRadius: BorderRadius.circular(14),
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(minHeight: 48),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: sheetSectionHeading(
+                                    context,
+                                    'APPS',
+                                    Icons.apps,
+                                    compact: true,
+                                  ),
                                 ),
-                              ),
-                              Icon(
-                                _appsExpanded
-                                    ? Icons.keyboard_arrow_up_rounded
-                                    : Icons.keyboard_arrow_down_rounded,
-                                color: Theme.of(context)
-                                    .colorScheme
-                                    .onSurfaceVariant,
-                              ),
-                            ],
+                                Icon(
+                                  _appsExpanded
+                                      ? Icons.keyboard_arrow_up_rounded
+                                      : Icons.keyboard_arrow_down_rounded,
+                                  color: Theme.of(context)
+                                      .colorScheme
+                                      .onSurfaceVariant,
+                                ),
+                              ],
+                            ),
                           ),
                         ),
                       ),
@@ -313,14 +317,17 @@ class _ActivityFilterSheetState extends State<_ActivityFilterSheet> {
                             ))
                               _appTile(context, app),
                             if (matchingApps.length > _visibleAppCount)
-                              TextButton(
-                                key: const ValueKey(
-                                  'activity-filter-apps-more',
+                              TactilePress(
+                                pressedScale: 0.96,
+                                child: TextButton(
+                                  key: const ValueKey(
+                                    'activity-filter-apps-more',
+                                  ),
+                                  onPressed: () => setState(() {
+                                    _visibleAppCount += 10;
+                                  }),
+                                  child: const Text('+ more'),
                                 ),
-                                onPressed: () => setState(() {
-                                  _visibleAppCount += 10;
-                                }),
-                                child: const Text('+ more'),
                               ),
                           ],
                         ]),
@@ -372,17 +379,23 @@ class _ActivityFilterSheetState extends State<_ActivityFilterSheet> {
                       children: [
                         SizeChangedLayoutNotifier(
                           key: _clearKey,
-                          child: OutlinedButton(
-                            style: activitySheetSecondaryStyle(),
-                            onPressed: () =>
-                                setState(() => _draft = _draft.reset()),
-                            child: const Text('Clear'),
+                          child: TactilePress(
+                            pressedScale: 0.96,
+                            child: OutlinedButton(
+                              style: activitySheetSecondaryStyle(),
+                              onPressed: () =>
+                                  setState(() => _draft = _draft.reset()),
+                              child: const Text('Clear'),
+                            ),
                           ),
                         ),
-                        OutlinedButton(
-                          style: activitySheetSecondaryStyle(),
-                          onPressed: () => Navigator.pop(context),
-                          child: const Text('Cancel'),
+                        TactilePress(
+                          pressedScale: 0.96,
+                          child: OutlinedButton(
+                            style: activitySheetSecondaryStyle(),
+                            onPressed: () => Navigator.pop(context),
+                            child: const Text('Cancel'),
+                          ),
                         ),
                         SizedBox(
                           key: const ValueKey('activity-filter-apply-space'),
@@ -402,25 +415,30 @@ class _ActivityFilterSheetState extends State<_ActivityFilterSheet> {
                 key: _applyKey,
                 child: SizedBox(
                   height: _actionHeight,
-                  child: FloatingActionButton.extended(
-                    key: const ValueKey('activity-filter-apply-fab'),
-                    heroTag: 'activity-filter-apply-fab',
-                    onPressed: () => Navigator.pop(context, _draft),
-                    tooltip: 'Apply filters',
-                    backgroundColor:
-                        Theme.of(context).brightness == Brightness.dark
-                        ? AppTheme.darkPrimary
-                        : AppTheme.lightPrimary,
-                    foregroundColor:
-                        Theme.of(context).brightness == Brightness.dark
-                        ? AppTheme.darkOnPrimary
-                        : AppTheme.lightOnPrimary,
-                    extendedPadding: const EdgeInsets.symmetric(horizontal: 16),
-                    extendedTextStyle: textTheme.labelLarge,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(14),
+                  child: TactilePress(
+                    pressedScale: 0.96,
+                    child: FloatingActionButton.extended(
+                      key: const ValueKey('activity-filter-apply-fab'),
+                      heroTag: 'activity-filter-apply-fab',
+                      onPressed: () => Navigator.pop(context, _draft),
+                      tooltip: 'Apply filters',
+                      backgroundColor:
+                          Theme.of(context).brightness == Brightness.dark
+                          ? AppTheme.darkPrimary
+                          : AppTheme.lightPrimary,
+                      foregroundColor:
+                          Theme.of(context).brightness == Brightness.dark
+                          ? AppTheme.darkOnPrimary
+                          : AppTheme.lightOnPrimary,
+                      extendedPadding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                      ),
+                      extendedTextStyle: textTheme.labelLarge,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                      label: const Text('Apply'),
                     ),
-                    label: const Text('Apply'),
                   ),
                 ),
               ),

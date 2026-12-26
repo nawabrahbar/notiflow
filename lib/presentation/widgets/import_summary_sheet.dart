@@ -11,6 +11,7 @@ import 'bottom_sheet_constraints.dart';
 import 'sheet_elements.dart';
 import 'import_app_row.dart';
 import 'compact_app_identity.dart';
+import 'tactile_press.dart';
 
 /// Shows the results of a backup import. Resolves to true on View Rules.
 /// Apps waiting for install can be removed from the vault via [repository].
@@ -400,21 +401,25 @@ class _ImportSummarySheetState extends State<ImportSummarySheet> {
                   children: [
                     if (report.imported.isNotEmpty) ...[
                       Expanded(
-                        child: OutlinedButton(
-                          key: const ValueKey('import-summary-view-rules'),
-                          onPressed: () => Navigator.pop(context, true),
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: textMain,
-                            side: BorderSide(color: borderCol),
-                            padding: const EdgeInsets.symmetric(vertical: 14),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(14),
+                        child: TactilePress(
+                          pressedScale: 0.96,
+                          enabled: true,
+                          child: OutlinedButton(
+                            key: const ValueKey('import-summary-view-rules'),
+                            onPressed: () => Navigator.pop(context, true),
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: textMain,
+                              side: BorderSide(color: borderCol),
+                              padding: const EdgeInsets.symmetric(vertical: 14),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(14),
+                              ),
                             ),
-                          ),
-                          child: Text(
-                            'View Apps',
-                            style: GoogleFonts.plusJakartaSans(
-                              fontWeight: FontWeight.w700,
+                            child: Text(
+                              'View Apps',
+                              style: GoogleFonts.plusJakartaSans(
+                                fontWeight: FontWeight.w700,
+                              ),
                             ),
                           ),
                         ),
@@ -422,23 +427,27 @@ class _ImportSummarySheetState extends State<ImportSummarySheet> {
                       const SizedBox(width: 12),
                     ],
                     Expanded(
-                      child: FilledButton(
-                        key: const ValueKey('import-summary-done'),
-                        onPressed: () => Navigator.pop(context, false),
-                        style: FilledButton.styleFrom(
-                          backgroundColor: primary,
-                          foregroundColor: isDark
-                              ? AppTheme.darkOnPrimary
-                              : AppTheme.lightOnPrimary,
-                          padding: const EdgeInsets.symmetric(vertical: 14),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(14),
+                      child: TactilePress(
+                        pressedScale: 0.96,
+                        enabled: true,
+                        child: FilledButton(
+                          key: const ValueKey('import-summary-done'),
+                          onPressed: () => Navigator.pop(context, false),
+                          style: FilledButton.styleFrom(
+                            backgroundColor: primary,
+                            foregroundColor: isDark
+                                ? AppTheme.darkOnPrimary
+                                : AppTheme.lightOnPrimary,
+                            padding: const EdgeInsets.symmetric(vertical: 14),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(14),
+                            ),
                           ),
-                        ),
-                        child: Text(
-                          'Done',
-                          style: GoogleFonts.plusJakartaSans(
-                            fontWeight: FontWeight.w700,
+                          child: Text(
+                            'Done',
+                            style: GoogleFonts.plusJakartaSans(
+                              fontWeight: FontWeight.w700,
+                            ),
                           ),
                         ),
                       ),
@@ -681,23 +690,27 @@ class DormantVaultSheet extends StatelessWidget {
                   ),
                   Padding(
                     padding: const EdgeInsets.fromLTRB(22, 12, 22, 16),
-                    child: FilledButton(
-                      key: const ValueKey('dormant-vault-done'),
-                      onPressed: () => Navigator.pop(context),
-                      style: FilledButton.styleFrom(
-                        backgroundColor: primary,
-                        foregroundColor: isDark
-                            ? AppTheme.darkOnPrimary
-                            : AppTheme.lightOnPrimary,
-                        padding: const EdgeInsets.symmetric(vertical: 14),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(14),
+                    child: TactilePress(
+                      pressedScale: 0.96,
+                      enabled: true,
+                      child: FilledButton(
+                        key: const ValueKey('dormant-vault-done'),
+                        onPressed: () => Navigator.pop(context),
+                        style: FilledButton.styleFrom(
+                          backgroundColor: primary,
+                          foregroundColor: isDark
+                              ? AppTheme.darkOnPrimary
+                              : AppTheme.lightOnPrimary,
+                          padding: const EdgeInsets.symmetric(vertical: 14),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14),
+                          ),
                         ),
-                      ),
-                      child: Text(
-                        'Done',
-                        style: GoogleFonts.plusJakartaSans(
-                          fontWeight: FontWeight.w700,
+                        child: Text(
+                          'Done',
+                          style: GoogleFonts.plusJakartaSans(
+                            fontWeight: FontWeight.w700,
+                          ),
                         ),
                       ),
                     ),
@@ -899,12 +912,16 @@ class _AppRow extends StatelessWidget {
             ),
           ),
           if (onRemove != null)
-            IconButton(
-              key: ValueKey('import-summary-remove-${app.id}'),
-              tooltip: 'Remove ${app.displayName}',
-              onPressed: onRemove,
-              visualDensity: VisualDensity.compact,
-              icon: Icon(Icons.close_rounded, size: 20, color: p.textMuted),
+            TactilePress(
+              pressedScale: 0.96,
+              enabled: true,
+              child: IconButton(
+                key: ValueKey('import-summary-remove-${app.id}'),
+                tooltip: 'Remove ${app.displayName}',
+                onPressed: onRemove,
+                visualDensity: VisualDensity.compact,
+                icon: Icon(Icons.close_rounded, size: 20, color: p.textMuted),
+              ),
             ),
         ],
       ),

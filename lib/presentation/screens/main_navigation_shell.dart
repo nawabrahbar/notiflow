@@ -9,6 +9,7 @@ import '../../data/repositories/schedule_repository.dart';
 import '../../data/services/app_rating_controller.dart';
 import '../../data/services/installed_apps_cache.dart';
 import '../../data/services/app_update_controller.dart';
+import '../theme/app_page_route.dart';
 import '../theme/app_theme.dart';
 import '../theme/presentation_motion.dart';
 import '../widgets/app_toast.dart';
@@ -301,7 +302,7 @@ class MainNavigationShellState extends State<MainNavigationShell>
         return;
       }
       Navigator.of(context)
-          .push(MaterialPageRoute<void>(builder: (_) => const InsightsScreen()))
+          .push(AppPageRoute<void>(builder: (_) => const InsightsScreen()))
           .whenComplete(() => _insightsOpen = false);
     });
   }

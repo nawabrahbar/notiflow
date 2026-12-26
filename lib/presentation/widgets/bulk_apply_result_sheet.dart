@@ -12,6 +12,7 @@ import 'bottom_sheet_constraints.dart';
 import 'app_icon_avatar.dart';
 import 'sheet_elements.dart';
 import 'compact_app_identity.dart';
+import 'tactile_press.dart';
 
 /// Shows what an Apply Rules batch added, with per-rule ×, per-app × and
 /// Undo all. Every removal touches only schedules this batch created.
@@ -331,16 +332,19 @@ class _BulkApplyResultSheetState extends State<BulkApplyResultSheet> {
                                           ),
                                         ),
                                         if (row.live.isNotEmpty)
-                                          IconButton(
-                                            key: ValueKey(
-                                                'bulk-result-remove-app-${a.app.id}'),
-                                            tooltip:
-                                                'Undo for ${a.app.displayName}',
-                                            visualDensity:
-                                                VisualDensity.compact,
-                                            onPressed: () => _undoApp(a),
-                                            icon: Icon(Icons.close_rounded,
-                                                size: 20, color: textMuted),
+                                          TactilePress(
+                                            pressedScale: 0.96,
+                                            child: IconButton(
+                                              key: ValueKey(
+                                                  'bulk-result-remove-app-${a.app.id}'),
+                                              tooltip:
+                                                  'Undo for ${a.app.displayName}',
+                                              visualDensity:
+                                                  VisualDensity.compact,
+                                              onPressed: () => _undoApp(a),
+                                              icon: Icon(Icons.close_rounded,
+                                                  size: 20, color: textMuted),
+                                            ),
                                           ),
                                       ],
                                     ),
@@ -390,12 +394,39 @@ class _BulkApplyResultSheetState extends State<BulkApplyResultSheet> {
                       children: [
                         if (liveTotal > 0) ...[
                           Expanded(
-                            child: OutlinedButton(
-                              key: const ValueKey('bulk-result-undo-all'),
-                              onPressed: _undoAll,
-                              style: OutlinedButton.styleFrom(
-                                foregroundColor: textMain,
-                                side: BorderSide(color: borderCol),
+                            child: TactilePress(
+                              pressedScale: 0.96,
+                              child: OutlinedButton(
+                                key: const ValueKey('bulk-result-undo-all'),
+                                onPressed: _undoAll,
+                                style: OutlinedButton.styleFrom(
+                                  foregroundColor: textMain,
+                                  side: BorderSide(color: borderCol),
+                                  padding:
+                                      const EdgeInsets.symmetric(vertical: 14),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(14),
+                                  ),
+                                ),
+                                child: Text(
+                                  'Undo all',
+                                  style: GoogleFonts.plusJakartaSans(
+                                      fontWeight: FontWeight.w700),
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                        ],
+                        Expanded(
+                          child: TactilePress(
+                            pressedScale: 0.96,
+                            child: FilledButton(
+                              key: const ValueKey('bulk-result-done'),
+                              onPressed: () => Navigator.pop(context),
+                              style: FilledButton.styleFrom(
+                                backgroundColor: primary,
+                                foregroundColor: onPrimary,
                                 padding:
                                     const EdgeInsets.symmetric(vertical: 14),
                                 shape: RoundedRectangleBorder(
@@ -403,31 +434,10 @@ class _BulkApplyResultSheetState extends State<BulkApplyResultSheet> {
                                 ),
                               ),
                               child: Text(
-                                'Undo all',
+                                'Done',
                                 style: GoogleFonts.plusJakartaSans(
                                     fontWeight: FontWeight.w700),
                               ),
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                        ],
-                        Expanded(
-                          child: FilledButton(
-                            key: const ValueKey('bulk-result-done'),
-                            onPressed: () => Navigator.pop(context),
-                            style: FilledButton.styleFrom(
-                              backgroundColor: primary,
-                              foregroundColor: onPrimary,
-                              padding:
-                                  const EdgeInsets.symmetric(vertical: 14),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(14),
-                              ),
-                            ),
-                            child: Text(
-                              'Done',
-                              style: GoogleFonts.plusJakartaSans(
-                                  fontWeight: FontWeight.w700),
                             ),
                           ),
                         ),
@@ -485,13 +495,16 @@ class _RuleChip extends StatelessWidget {
               ),
             ),
           ),
-          InkResponse(
-            key: removeKey,
-            onTap: onRemove,
-            radius: 16,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(4, 6, 8, 6),
-              child: Icon(Icons.close_rounded, size: 15, color: iconColor),
+          TactilePress(
+            pressedScale: 0.96,
+            child: InkResponse(
+              key: removeKey,
+              onTap: onRemove,
+              radius: 16,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(4, 6, 8, 6),
+                child: Icon(Icons.close_rounded, size: 15, color: iconColor),
+              ),
             ),
           ),
         ],

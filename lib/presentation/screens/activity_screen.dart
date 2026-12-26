@@ -14,6 +14,7 @@ import '../../domain/models/digest_window.dart';
 import '../../domain/models/global_vip.dart';
 import '../../domain/models/managed_app.dart';
 import '../../platform/android_notification_platform.dart';
+import '../theme/app_page_route.dart';
 import '../theme/app_theme.dart';
 import '../theme/presentation_motion.dart';
 import '../widgets/stitch_header.dart';
@@ -21,6 +22,7 @@ import '../widgets/app_dialog.dart';
 import '../widgets/app_toast.dart';
 import '../widgets/animated_fab_label.dart';
 import '../widgets/sliding_floating_action.dart';
+import '../widgets/tactile_press.dart';
 import '../widgets/navigation_aware_fab_location.dart';
 import '../widgets/bottom_sheet_constraints.dart';
 import '../widgets/sheet_elements.dart';
@@ -119,13 +121,17 @@ class _ActivityFilterButtonState extends State<ActivityFilterButton>
         ((_transition.value - 0.65) / 0.35).clamp(0.0, 1.0),
       );
       final showClear = isActive || _transition.value > 0;
-      final filter = IconButton(
-        key: const ValueKey('activity-open-filters'),
-        tooltip: isActive ? 'Activity filters, active' : 'Activity filters',
-        onPressed: widget.onPressed,
-        icon: Badge(
-          isLabelVisible: isActive,
-          child: const Icon(Icons.filter_list_rounded),
+      final filter = TactilePress(
+        pressedScale: 0.96,
+        enabled: true,
+        child: IconButton(
+          key: const ValueKey('activity-open-filters'),
+          tooltip: isActive ? 'Activity filters, active' : 'Activity filters',
+          onPressed: widget.onPressed,
+          icon: Badge(
+            isLabelVisible: isActive,
+            child: const Icon(Icons.filter_list_rounded),
+          ),
         ),
       );
       final borderColor = Theme.of(context).colorScheme.outlineVariant
@@ -152,11 +158,15 @@ class _ActivityFilterButtonState extends State<ActivityFilterButton>
                       opacity: pop,
                       child: Transform.scale(
                         scale: 0.7 + 0.3 * pop,
-                        child: IconButton(
-                          key: const ValueKey('activity-clear-filters'),
-                          tooltip: 'Clear activity filters',
-                          onPressed: widget.onClear,
-                          icon: const Icon(Icons.close_rounded),
+                        child: TactilePress(
+                          pressedScale: 0.96,
+                          enabled: true,
+                          child: IconButton(
+                            key: const ValueKey('activity-clear-filters'),
+                            tooltip: 'Clear activity filters',
+                            onPressed: widget.onClear,
+                            icon: const Icon(Icons.close_rounded),
+                          ),
                         ),
                       ),
                     ),
@@ -246,7 +256,7 @@ class ActivityScreen extends StatefulWidget {
 }
 
 class ActivityScreenState extends State<ActivityScreen>
-    with WidgetsBindingObserver {
+    with WidgetsBindingObserver, SingleTickerProviderStateMixin {
   String _selectedFilter = 'all';
   bool _historyFabExtended = true;
   final _historyActionKey = GlobalKey<SlidingFloatingActionState>();
@@ -270,10 +280,19 @@ class ActivityScreenState extends State<ActivityScreen>
   late int _resetGeneration;
   late final ValueNotifier<bool> _filterActive;
   bool _deferFilterIndicator = false;
+  late final AnimationController _entranceController;
+  bool _disableAnimations = false;
+  bool _hasLoadedInitialEvents = false;
+  int _filterEpoch = 0;
 
   @override
   void initState() {
     super.initState();
+    _entranceController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 380),
+      value: 1.0,
+    );
     _resetGeneration = widget.repository.resetGeneration;
     _filterActive = widget.filterActiveNotifier ?? ValueNotifier<bool>(false);
     WidgetsBinding.instance.addObserver(this);
@@ -288,7 +307,17 @@ class ActivityScreenState extends State<ActivityScreen>
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _disableAnimations = PresentationMotion.reduce(context);
+    if (_disableAnimations) {
+      _entranceController.value = 1.0;
+    }
+  }
+
+  @override
   void dispose() {
+    _entranceController.dispose();
     WidgetsBinding.instance.removeObserver(this);
     widget.repository.removeListener(_onRepositoryChanged);
     activityFilters.removeListener(_onFiltersChanged);
@@ -311,10 +340,77 @@ class ActivityScreenState extends State<ActivityScreen>
 
   void _onFiltersChanged() {
     if (!mounted) return;
+    _filterEpoch++;
     _pinnedDigestVersions.clear();
     _expandedDigest.clear();
     setState(_rebuildDisplay);
     _updateFilterIndicator();
+    _triggerEntrance();
+  }
+
+  void _triggerEntrance() {
+    if (!mounted) return;
+    if (_disableAnimations || PresentationMotion.reduce(context)) {
+      _entranceController.value = 1.0;
+    } else {
+      _entranceController.forward(from: 0.0);
+    }
+  }
+
+  static const int _staggerRowCap = 6;
+
+  Widget _staggeredEntrance(int index, Widget child) {
+    if (index >= _staggerRowCap ||
+        _disableAnimations ||
+        _entranceController.status == AnimationStatus.completed) {
+      return child;
+    }
+    final start = (index * 0.08).clamp(0.0, 0.45);
+    final end = (start + 0.55).clamp(0.0, 1.0);
+    return AnimatedBuilder(
+      animation: _entranceController,
+      builder: (context, child) {
+        final t = Curves.easeOutCubic.transform(
+          ((_entranceController.value - start) / (end - start)).clamp(0.0, 1.0),
+        );
+        return Opacity(
+          opacity: t,
+          child: Transform.translate(
+            offset: Offset(0, 10 * (1 - t)),
+            child: child,
+          ),
+        );
+      },
+      child: child,
+    );
+  }
+
+  Widget _wrapFilterTransition(
+    BuildContext context, {
+    required bool isEmpty,
+    required Widget child,
+  }) {
+    final reduced = PresentationMotion.reduce(context);
+    return AnimatedSwitcher(
+      duration: reduced ? Duration.zero : const Duration(milliseconds: 180),
+      switchInCurve: Curves.easeOutCubic,
+      switchOutCurve: Curves.easeInCubic,
+      transitionBuilder: (child, animation) {
+        if (reduced) return child;
+        return AnimatedBuilder(
+          animation: animation,
+          builder: (context, child) => Transform.translate(
+            offset: Offset(0, 6 * (1 - animation.value)),
+            child: child,
+          ),
+          child: FadeTransition(opacity: animation, child: child),
+        );
+      },
+      child: KeyedSubtree(
+        key: ValueKey((_selectedFilter, _filterEpoch, isEmpty)),
+        child: child,
+      ),
+    );
   }
 
   void _updateFilterIndicator() {
@@ -551,10 +647,13 @@ class ActivityScreenState extends State<ActivityScreen>
       if (!mounted || version != _nativeLoadVersion) return;
       _rawLogs = results[0] as List<Map<String, dynamic>>;
       _rawDigest = results[1] as List<DigestWindow>;
+      final isInitialLoad = !_hasLoadedInitialEvents;
+      _hasLoadedInitialEvents = true;
       setState(() {
         _loadFailed = false;
         _rebuildDisplay();
       });
+      if (isInitialLoad) _triggerEntrance();
       _loadAppDetails();
     } on Exception catch (error) {
       if (throwOnDigestError) rethrow;
@@ -742,6 +841,8 @@ class ActivityScreenState extends State<ActivityScreen>
   List<Map<String, dynamic>> get _filteredEvents => _filterByTab(_events);
 
   void _selectFilter(String filter) {
+    final changed = _selectedFilter != filter;
+    if (changed) _filterEpoch++;
     setState(() {
       _selectedFilter = filter;
       _historyFabExtended = true;
@@ -750,6 +851,7 @@ class ActivityScreenState extends State<ActivityScreen>
       _rebuildDisplay();
     });
     _updateFilterIndicator();
+    if (changed) _triggerEntrance();
   }
 
   bool _onActivityScroll(UserScrollNotification notification) {
@@ -769,7 +871,7 @@ class ActivityScreenState extends State<ActivityScreen>
 
   Future<void> _manageHistoryApps() async {
     await Navigator.of(context).push(
-      MaterialPageRoute(
+      AppPageRoute(
         builder: (_) => AddAppsScreen(
           repository: widget.repository,
           historyManagement: true,
@@ -777,6 +879,24 @@ class ActivityScreenState extends State<ActivityScreen>
       ),
     );
     if (mounted) await _loadNativeEvents();
+  }
+
+  Color _eventAccentColor({
+    required bool isBlocked,
+    required bool isHistoryOnly,
+    required bool isDark,
+  }) {
+    final alpha = isDark ? 0.38 : 0.42;
+    if (isHistoryOnly) {
+      return (isDark ? const Color(0xFF7B8B83) : const Color(0xFF64748B))
+          .withValues(alpha: alpha);
+    }
+    if (isBlocked) {
+      return (isDark ? AppTheme.darkPrimary : AppTheme.lightPrimary)
+          .withValues(alpha: alpha);
+    }
+    return (isDark ? const Color(0xFFA7D4A3) : AppTheme.lightSecondary)
+        .withValues(alpha: alpha);
   }
 
   Widget _eventStatusBadge({
@@ -1039,55 +1159,59 @@ class ActivityScreenState extends State<ActivityScreen>
                                   ),
                                 ],
                               );
-                              final clearAllButton = IconButton.outlined(
-                                key: const ValueKey(
-                                  'clear-activity-all-button',
-                                ),
-                                tooltip: copy.clearAllTitle,
-                                onPressed: () async {
-                                  final confirmed = await showDialog<bool>(
-                                    context: sheetContext,
-                                    builder: (dialogContext) =>
-                                        AppConfirmationDialog(
-                                          title: copy.confirmTitle,
-                                          icon: Icons.delete_forever_outlined,
-                                          message: copy.confirmMessage,
-                                          confirmLabel: 'Clear All',
-                                          confirmKey: const ValueKey(
-                                            'confirm-clear-all-activity',
+                              final clearAllButton = TactilePress(
+                                pressedScale: 0.96,
+                                enabled: true,
+                                child: IconButton.outlined(
+                                  key: const ValueKey(
+                                    'clear-activity-all-button',
+                                  ),
+                                  tooltip: copy.clearAllTitle,
+                                  onPressed: () async {
+                                    final confirmed = await showDialog<bool>(
+                                      context: sheetContext,
+                                      builder: (dialogContext) =>
+                                          AppConfirmationDialog(
+                                            title: copy.confirmTitle,
+                                            icon: Icons.delete_forever_outlined,
+                                            message: copy.confirmMessage,
+                                            confirmLabel: 'Clear All',
+                                            confirmKey: const ValueKey(
+                                              'confirm-clear-all-activity',
+                                            ),
+                                            destructive: true,
+                                            onCancel: () => Navigator.pop(
+                                              dialogContext,
+                                              false,
+                                            ),
+                                            onConfirm: () => Navigator.pop(
+                                              dialogContext,
+                                              true,
+                                            ),
                                           ),
-                                          destructive: true,
-                                          onCancel: () => Navigator.pop(
-                                            dialogContext,
-                                            false,
-                                          ),
-                                          onConfirm: () => Navigator.pop(
-                                            dialogContext,
-                                            true,
-                                          ),
-                                        ),
-                                  );
-                                  if (confirmed == true &&
-                                      sheetContext.mounted) {
-                                    Navigator.pop(sheetContext);
-                                    _clearActivityEvents(
-                                      scopedEvents,
-                                      scope: scope,
                                     );
-                                  }
-                                },
-                                style: IconButton.styleFrom(
-                                  foregroundColor: colors.error,
-                                  side: BorderSide(
-                                    color: colors.error.withValues(alpha: 0.45),
+                                    if (confirmed == true &&
+                                        sheetContext.mounted) {
+                                      Navigator.pop(sheetContext);
+                                      _clearActivityEvents(
+                                        scopedEvents,
+                                        scope: scope,
+                                      );
+                                    }
+                                  },
+                                  style: IconButton.styleFrom(
+                                    foregroundColor: colors.error,
+                                    side: BorderSide(
+                                      color: colors.error.withValues(alpha: 0.45),
+                                    ),
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(12),
+                                    ),
                                   ),
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(12),
+                                  icon: const Icon(
+                                    Icons.delete_forever_outlined,
+                                    size: 18,
                                   ),
-                                ),
-                                icon: const Icon(
-                                  Icons.delete_forever_outlined,
-                                  size: 18,
                                 ),
                               );
                               if (compact) {
@@ -1171,49 +1295,57 @@ class ActivityScreenState extends State<ActivityScreen>
                         Row(
                           children: [
                             Expanded(
-                              child: OutlinedButton(
-                                onPressed: () => Navigator.pop(sheetContext),
-                                style: activitySheetSecondaryStyle(),
-                                child: const Text('Cancel'),
+                              child: TactilePress(
+                                pressedScale: 0.96,
+                                enabled: true,
+                                child: OutlinedButton(
+                                  onPressed: () => Navigator.pop(sheetContext),
+                                  style: activitySheetSecondaryStyle(),
+                                  child: const Text('Cancel'),
+                                ),
                               ),
                             ),
                             const SizedBox(width: 8),
                             Expanded(
                               flex: 2,
-                              child: FilledButton.icon(
-                                onPressed: selected.isEmpty
-                                    ? null
-                                    : () {
-                                        final selectedEvents = scopedEvents
-                                            .where(
-                                              (event) => selected.contains(
-                                                _appKey(
-                                                  event['packageName']
-                                                          as String? ??
-                                                      '',
-                                                  (event['userId'] as num?)
-                                                          ?.toInt() ??
-                                                      0,
+                              child: TactilePress(
+                                pressedScale: 0.96,
+                                enabled: selected.isNotEmpty,
+                                child: FilledButton.icon(
+                                  onPressed: selected.isEmpty
+                                      ? null
+                                      : () {
+                                          final selectedEvents = scopedEvents
+                                              .where(
+                                                (event) => selected.contains(
+                                                  _appKey(
+                                                    event['packageName']
+                                                            as String? ??
+                                                        '',
+                                                    (event['userId'] as num?)
+                                                            ?.toInt() ??
+                                                        0,
+                                                  ),
                                                 ),
-                                              ),
-                                            )
-                                            .toList();
-                                        final selectedCount = selected.length;
-                                        Navigator.pop(sheetContext);
-                                        _clearActivityEvents(
-                                          selectedEvents,
-                                          scope: scope,
-                                          appCount: selectedCount,
-                                        );
-                                      },
-                                style: activitySheetPrimaryStyle(
-                                  context,
-                                  destructive: true,
-                                ),
-                                icon: const Icon(Icons.delete_outline_rounded),
-                                label: Text(
-                                  'Clear selected (${selected.length})',
-                                  textAlign: TextAlign.center,
+                                              )
+                                              .toList();
+                                          final selectedCount = selected.length;
+                                          Navigator.pop(sheetContext);
+                                          _clearActivityEvents(
+                                            selectedEvents,
+                                            scope: scope,
+                                            appCount: selectedCount,
+                                          );
+                                        },
+                                  style: activitySheetPrimaryStyle(
+                                    context,
+                                    destructive: true,
+                                  ),
+                                  icon: const Icon(Icons.delete_outline_rounded),
+                                  label: Text(
+                                    'Clear selected (${selected.length})',
+                                    textAlign: TextAlign.center,
+                                  ),
                                 ),
                               ),
                             ),
@@ -1810,27 +1942,31 @@ class ActivityScreenState extends State<ActivityScreen>
                           final vip = _configuredVip(name);
                           return SizedBox(
                             width: double.infinity,
-                            child: OutlinedButton.icon(
-                              key: const ValueKey('activity-detail-vip-button'),
-                              style: OutlinedButton.styleFrom(
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(12),
+                            child: TactilePress(
+                              pressedScale: 0.96,
+                              enabled: true,
+                              child: OutlinedButton.icon(
+                                key: const ValueKey('activity-detail-vip-button'),
+                                style: OutlinedButton.styleFrom(
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
                                 ),
-                              ),
-                              onPressed: () => showGlobalVipEditor(
-                                ctx,
-                                repository: widget.repository,
-                                senderName: name,
-                                vip: vip,
-                              ),
-                              icon: Icon(
-                                vip == null
-                                    ? Icons.person_add_alt_1_outlined
-                                    : Icons.person_outline,
-                                size: 18,
-                              ),
-                              label: Text(
-                                vip == null ? 'Add to VIP' : 'Edit VIP',
+                                onPressed: () => showGlobalVipEditor(
+                                  ctx,
+                                  repository: widget.repository,
+                                  senderName: name,
+                                  vip: vip,
+                                ),
+                                icon: Icon(
+                                  vip == null
+                                      ? Icons.person_add_alt_1_outlined
+                                      : Icons.person_outline,
+                                  size: 18,
+                                ),
+                                label: Text(
+                                  vip == null ? 'Add to VIP' : 'Edit VIP',
+                                ),
                               ),
                             ),
                           );
@@ -1845,32 +1981,36 @@ class ActivityScreenState extends State<ActivityScreen>
                           if (packageName.isNotEmpty && !isUninstalled) ...[
                             Expanded(
                               flex: 2,
-                              child: FilledButton.tonalIcon(
-                                key: const ValueKey(
-                                  'activity-detail-open-button',
-                                ),
-                                style: FilledButton.styleFrom(
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(12),
+                              child: TactilePress(
+                                pressedScale: 0.96,
+                                enabled: true,
+                                child: FilledButton.tonalIcon(
+                                  key: const ValueKey(
+                                    'activity-detail-open-button',
                                   ),
-                                ),
-                                onPressed: () {
-                                  Navigator.pop(ctx);
-                                  AndroidNotificationPlatform.openNotification(
-                                    notificationKey: notificationKey.isNotEmpty
-                                        ? notificationKey
-                                        : null,
-                                    packageName: packageName,
-                                  );
-                                },
-                                icon: const Icon(
-                                  Icons.open_in_new_rounded,
-                                  size: 18,
-                                ),
-                                label: const Text(
-                                  'Open',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
+                                  style: FilledButton.styleFrom(
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(12),
+                                    ),
+                                  ),
+                                  onPressed: () {
+                                    Navigator.pop(ctx);
+                                    AndroidNotificationPlatform.openNotification(
+                                      notificationKey: notificationKey.isNotEmpty
+                                          ? notificationKey
+                                          : null,
+                                      packageName: packageName,
+                                    );
+                                  },
+                                  icon: const Icon(
+                                    Icons.open_in_new_rounded,
+                                    size: 18,
+                                  ),
+                                  label: const Text(
+                                    'Open',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
                                 ),
                               ),
                             ),
@@ -1880,36 +2020,40 @@ class ActivityScreenState extends State<ActivityScreen>
                           if (_eventIds(evt).isNotEmpty)
                             Expanded(
                               flex: groupEvents.length > 1 ? 3 : 2,
-                              child: OutlinedButton.icon(
-                                style: OutlinedButton.styleFrom(
-                                  foregroundColor: isDark
-                                      ? AppTheme.darkError
-                                      : AppTheme.lightError,
-                                  side: BorderSide(
-                                    color:
-                                        (isDark
-                                                ? AppTheme.darkError
-                                                : AppTheme.lightError)
-                                            .withValues(alpha: 0.5),
+                              child: TactilePress(
+                                pressedScale: 0.96,
+                                enabled: true,
+                                child: OutlinedButton.icon(
+                                  style: OutlinedButton.styleFrom(
+                                    foregroundColor: isDark
+                                        ? AppTheme.darkError
+                                        : AppTheme.lightError,
+                                    side: BorderSide(
+                                      color:
+                                          (isDark
+                                                  ? AppTheme.darkError
+                                                  : AppTheme.lightError)
+                                              .withValues(alpha: 0.5),
+                                    ),
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(12),
+                                    ),
                                   ),
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(12),
+                                  onPressed: () {
+                                    Navigator.pop(ctx);
+                                    _deleteLogCard(evt);
+                                  },
+                                  icon: const Icon(
+                                    Icons.delete_outline_rounded,
+                                    size: 18,
                                   ),
-                                ),
-                                onPressed: () {
-                                  Navigator.pop(ctx);
-                                  _deleteLogCard(evt);
-                                },
-                                icon: const Icon(
-                                  Icons.delete_outline_rounded,
-                                  size: 18,
-                                ),
-                                label: Text(
-                                  groupEvents.length > 1
-                                      ? 'Delete ${groupEvents.length} messages'
-                                      : 'Delete',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
+                                  label: Text(
+                                    groupEvents.length > 1
+                                        ? 'Delete ${groupEvents.length} messages'
+                                        : 'Delete',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
                                 ),
                               ),
                             ),
@@ -2018,9 +2162,13 @@ class ActivityScreenState extends State<ActivityScreen>
                       textAlign: TextAlign.center,
                     ),
                     const SizedBox(height: 12),
-                    OutlinedButton(
-                      onPressed: _loadNativeEvents,
-                      child: const Text('Retry'),
+                    TactilePress(
+                      pressedScale: 0.96,
+                      enabled: true,
+                      child: OutlinedButton(
+                        onPressed: _loadNativeEvents,
+                        child: const Text('Retry'),
+                      ),
                     ),
                   ],
                 ),
@@ -2198,79 +2346,98 @@ class ActivityScreenState extends State<ActivityScreen>
 
                                     // Recorded Events List
                                     Expanded(
-                                      child: _selectedFilter == 'digest'
-                                          ? _buildDigestList(
-                                              isDark,
-                                              textMain,
-                                              textMuted,
-                                            )
-                                          : events.isEmpty
-                                          ? Center(
-                                              child: Column(
-                                                mainAxisAlignment:
-                                                    MainAxisAlignment.center,
-                                                children: [
-                                                  Icon(
-                                                    Icons
-                                                        .history_toggle_off_rounded,
-                                                    size: 40,
-                                                    color: textMuted,
-                                                  ),
-                                                  const SizedBox(height: 10),
-                                                  Text(
-                                                    'No notification events recorded',
-                                                    style:
-                                                        GoogleFonts.plusJakartaSans(
-                                                          fontSize: 15,
-                                                          fontWeight:
-                                                              FontWeight.w600,
-                                                          color: textMain,
-                                                        ),
-                                                  ),
-                                                  const SizedBox(height: 4),
-                                                  Text(
-                                                    _selectedFilter == 'history'
-                                                        ? 'Use Manage apps to choose apps to record. Quick Mute still applies.'
-                                                        : 'Notifications intercepted or permitted will appear here in real-time.',
-                                                    textAlign: TextAlign.center,
-                                                    style:
-                                                        GoogleFonts.plusJakartaSans(
-                                                          fontSize: 12.5,
-                                                          color: textMuted,
-                                                        ),
-                                                  ),
-                                                ],
-                                              ),
-                                            )
-                                          : HeaderScrollTransition(
-                                              child: ListView.builder(
-                                                padding: EdgeInsets.only(
-                                                  top: 4,
-                                                  bottom:
-                                                      _selectedFilter ==
-                                                          'history'
-                                                      ? 96
-                                                      : 24,
-                                                ),
-                                                itemCount: events.length,
-                                                itemBuilder: (context, index) {
-                                                  final evt = events[index];
-                                                  final isBlocked =
-                                                      evt['isBlocked']
-                                                          as bool? ??
-                                                      false;
-                                                  final Uint8List? iconBytes =
-                                                      evt['iconBytes']
-                                                          as Uint8List?;
-
-                                                  final uninstalled =
-                                                      evt['isUninstalled'] ==
-                                                      true;
-
-                                                  return _swipeToDelete(
-                                                    key: ValueKey(
-                                                      'log-${_groupId(evt)}',
+                                      child: _wrapFilterTransition(
+                                        context,
+                                        isEmpty: _selectedFilter == 'digest'
+                                            ? _digest.isEmpty
+                                            : events.isEmpty,
+                                        child: _selectedFilter == 'digest'
+                                            ? _buildDigestList(
+                                                isDark,
+                                                textMain,
+                                                textMuted,
+                                              )
+                                            : events.isEmpty
+                                            ? Center(
+                                                child: Column(
+                                                  mainAxisAlignment:
+                                                      MainAxisAlignment.center,
+                                                  children: [
+                                                    Icon(
+                                                      Icons
+                                                          .history_toggle_off_rounded,
+                                                      size: 40,
+                                                      color: textMuted,
                                                     ),
+                                                    const SizedBox(height: 10),
+                                                    Text(
+                                                      'No notification events recorded',
+                                                      style:
+                                                          GoogleFonts.plusJakartaSans(
+                                                            fontSize: 15,
+                                                            fontWeight:
+                                                                FontWeight.w600,
+                                                            color: textMain,
+                                                          ),
+                                                    ),
+                                                    const SizedBox(height: 4),
+                                                    Text(
+                                                      _selectedFilter ==
+                                                              'history'
+                                                          ? 'Use Manage apps to choose apps to record. Quick Mute still applies.'
+                                                          : 'Notifications intercepted or permitted will appear here in real-time.',
+                                                      textAlign:
+                                                          TextAlign.center,
+                                                      style:
+                                                          GoogleFonts.plusJakartaSans(
+                                                            fontSize: 12.5,
+                                                            color: textMuted,
+                                                          ),
+                                                    ),
+                                                  ],
+                                                ),
+                                              )
+                                            : HeaderScrollTransition(
+                                                child: ListView.builder(
+                                                  padding: EdgeInsets.only(
+                                                    top: 4,
+                                                    bottom:
+                                                        _selectedFilter ==
+                                                            'history'
+                                                        ? 96
+                                                        : 24,
+                                                  ),
+                                                  itemCount: events.length,
+                                                  itemBuilder: (context, index) {
+                                                    final evt = events[index];
+                                                    final isBlocked =
+                                                        evt['isBlocked']
+                                                            as bool? ??
+                                                        false;
+                                                    final Uint8List? iconBytes =
+                                                        evt['iconBytes']
+                                                            as Uint8List?;
+
+                                                    final uninstalled =
+                                                        evt['isUninstalled'] ==
+                                                        true;
+                                                    final isHistoryOnly =
+                                                        evt['isHistoryOnly'] ==
+                                                        true;
+                                                    final accentColor =
+                                                        _eventAccentColor(
+                                                          isBlocked: isBlocked,
+                                                          isHistoryOnly:
+                                                              isHistoryOnly,
+                                                          isDark: isDark,
+                                                        );
+
+                                                    return _staggeredEntrance(
+                                                      index,
+                                                      _swipeToDelete(
+                                                      key: ValueKey(
+                                                        'log-${_groupId(evt)}',
+                                                      ),
                                                     radius:
                                                         BorderRadius.circular(
                                                           14,
@@ -2278,7 +2445,9 @@ class ActivityScreenState extends State<ActivityScreen>
                                                     bottomGap: 10,
                                                     onDelete: () =>
                                                         _deleteLogCard(evt),
-                                                    child: InkWell(
+                                                    child: TactilePress(
+                                                      pressedScale: 0.98,
+                                                      child: InkWell(
                                                       onTap: () =>
                                                           _showNotificationDetailsSheet(
                                                             evt,
@@ -2293,10 +2462,6 @@ class ActivityScreenState extends State<ActivityScreen>
                                                             ? _uninstalledOpacity
                                                             : 1,
                                                         child: Container(
-                                                          padding:
-                                                              const EdgeInsets.all(
-                                                                12,
-                                                              ),
                                                           decoration: BoxDecoration(
                                                             color: containerLow,
                                                             borderRadius:
@@ -2308,7 +2473,28 @@ class ActivityScreenState extends State<ActivityScreen>
                                                               width: 1.0,
                                                             ),
                                                           ),
-                                                          child: Row(
+                                                          child: Stack(
+                                                            children: [
+                                                              Positioned(
+                                                                left: 5,
+                                                                top: 10,
+                                                                bottom: 10,
+                                                                child: Container(
+                                                                  width: 3,
+                                                                  decoration: BoxDecoration(
+                                                                    color: accentColor,
+                                                                    borderRadius: BorderRadius.circular(999),
+                                                                  ),
+                                                                ),
+                                                              ),
+                                                              Padding(
+                                                                padding: const EdgeInsets.fromLTRB(
+                                                                  15,
+                                                                  12,
+                                                                  12,
+                                                                  12,
+                                                                ),
+                                                                child: Row(
                                                             children: [
                                                               // App Icon with Small Status Indicator
                                                               Stack(
@@ -2483,13 +2669,19 @@ class ActivityScreenState extends State<ActivityScreen>
                                                               ),
                                                             ],
                                                           ),
+                                                              ),
+                                                            ],
+                                                          ),
                                                         ),
                                                       ),
+                                                    ),
+                                                    ),
                                                     ),
                                                   );
                                                 },
                                               ),
                                             ),
+                                      ),
                                     ),
                                   ],
                                 ),
@@ -2653,38 +2845,45 @@ class ActivityScreenState extends State<ActivityScreen>
         ),
         const SizedBox(height: 16),
         Expanded(
-          child: isDigest
-              ? _buildDigestList(isDark, textMain, textMuted)
-              : events.isEmpty
-              ? _buildPhoneEmptyState(
-                  isDark,
-                  textMain,
-                  textMuted,
-                  message: _selectedFilter == 'history'
-                      ? 'No history recorded yet. Use Manage apps to choose apps. '
-                            'Quick Mute still applies.'
-                      : 'No notifications matching this filter or the log was recently refreshed.',
-                )
-              : HeaderScrollTransition(
-                  child: ListView.separated(
-                    padding: EdgeInsets.only(
-                      bottom: 12 + MediaQuery.paddingOf(context).bottom,
-                    ),
-                    itemCount: events.length,
-                    separatorBuilder: (_, __) => const SizedBox(height: 14),
-                    itemBuilder: (context, index) => _swipeToDelete(
-                      key: ValueKey('log-${_groupId(events[index])}'),
-                      radius: BorderRadius.circular(12),
-                      onDelete: () => _deleteLogCard(events[index]),
-                      child: _buildPhoneEventCard(
-                        events[index],
-                        isDark,
-                        textMain,
-                        textMuted,
+          child: _wrapFilterTransition(
+            context,
+            isEmpty: isDigest ? _digest.isEmpty : events.isEmpty,
+            child: isDigest
+                ? _buildDigestList(isDark, textMain, textMuted)
+                : events.isEmpty
+                ? _buildPhoneEmptyState(
+                    isDark,
+                    textMain,
+                    textMuted,
+                    message: _selectedFilter == 'history'
+                        ? 'No history recorded yet. Use Manage apps to choose apps. '
+                              'Quick Mute still applies.'
+                        : 'No notifications matching this filter or the log was recently refreshed.',
+                  )
+                : HeaderScrollTransition(
+                    child: ListView.separated(
+                      padding: EdgeInsets.only(
+                        bottom: 12 + MediaQuery.paddingOf(context).bottom,
+                      ),
+                      itemCount: events.length,
+                      separatorBuilder: (_, __) => const SizedBox(height: 14),
+                      itemBuilder: (context, index) => _staggeredEntrance(
+                        index,
+                        _swipeToDelete(
+                          key: ValueKey('log-${_groupId(events[index])}'),
+                          radius: BorderRadius.circular(12),
+                          onDelete: () => _deleteLogCard(events[index]),
+                          child: _buildPhoneEventCard(
+                            events[index],
+                            isDark,
+                            textMain,
+                            textMuted,
+                          ),
+                        ),
                       ),
                     ),
                   ),
-                ),
+          ),
         ),
       ],
     );
@@ -2760,16 +2959,17 @@ class ActivityScreenState extends State<ActivityScreen>
                   textMain,
                   textMuted,
                 );
-                if (activityFilters.value.unreadOnly &&
-                    _pinnedDigestVersions.containsKey(window.id)) {
-                  return card;
-                }
-                return _swipeToDelete(
-                  key: ValueKey('digest-${window.id}'),
-                  radius: BorderRadius.circular(12),
-                  onDelete: () => _deleteDigestWindow(window),
-                  child: card,
-                );
+                final row =
+                    activityFilters.value.unreadOnly &&
+                        _pinnedDigestVersions.containsKey(window.id)
+                    ? card
+                    : _swipeToDelete(
+                        key: ValueKey('digest-${window.id}'),
+                        radius: BorderRadius.circular(12),
+                        onDelete: () => _deleteDigestWindow(window),
+                        child: card,
+                      );
+                return _staggeredEntrance(i, row);
               },
             ),
           ],
@@ -2780,14 +2980,18 @@ class ActivityScreenState extends State<ActivityScreen>
 
   Widget _digestDetailsButton(Map<String, dynamic> evt, bool isDark) {
     final id = int.tryParse(evt['id']?.toString() ?? '');
-    return IconButton(
-      tooltip: 'Notification details',
-      icon: const Icon(Icons.info_outline_rounded),
-      constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
-      visualDensity: VisualDensity.standard,
-      onPressed: () => _showNotificationDetailsSheet(
-        id != null && id > 0 ? evt : {...evt, 'id': ''},
-        isDark,
+    return TactilePress(
+      pressedScale: 0.96,
+      enabled: true,
+      child: IconButton(
+        tooltip: 'Notification details',
+        icon: const Icon(Icons.info_outline_rounded),
+        constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+        visualDensity: VisualDensity.standard,
+        onPressed: () => _showNotificationDetailsSheet(
+          id != null && id > 0 ? evt : {...evt, 'id': ''},
+          isDark,
+        ),
       ),
     );
   }
@@ -2804,6 +3008,7 @@ class ActivityScreenState extends State<ActivityScreen>
     final appName = header?['appName'] as String? ?? window.displayName;
     final expanded = _expandedDigest.contains(window.id);
     final unreviewed = !window.reviewed;
+    final reduced = PresentationMotion.reduce(context);
     final accent = isDark ? AppTheme.darkPrimary : AppTheme.lightPrimary;
     final cardBg = isDark
         ? const Color(0xFF1A211D)
@@ -2832,15 +3037,35 @@ class ActivityScreenState extends State<ActivityScreen>
           ),
         ],
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+      child: Stack(
         children: [
-          InkWell(
-            onTap: () => _toggleDigestWindow(window),
-            borderRadius: BorderRadius.circular(12),
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Row(
+          Positioned(
+            left: 6,
+            top: 12,
+            bottom: 12,
+            child: Container(
+              width: 3,
+              decoration: BoxDecoration(
+                color: _eventAccentColor(
+                  isBlocked: true,
+                  isHistoryOnly: false,
+                  isDark: isDark,
+                ),
+                borderRadius: BorderRadius.circular(999),
+              ),
+            ),
+          ),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              TactilePress(
+                pressedScale: 0.98,
+                child: InkWell(
+                  onTap: () => _toggleDigestWindow(window),
+                  borderRadius: BorderRadius.circular(12),
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(18, 16, 16, 16),
+                    child: Row(
                 children: [
                   Container(
                     key: ValueKey('digest-app-icon-${window.id}'),
@@ -2936,37 +3161,64 @@ class ActivityScreenState extends State<ActivityScreen>
                     ),
                   ),
                   const SizedBox(width: 4),
-                  Icon(
-                    expanded
-                        ? Icons.expand_less_rounded
-                        : Icons.expand_more_rounded,
-                    size: 20,
-                    color: textMuted,
+                  AnimatedSwitcher(
+                    duration: reduced
+                        ? Duration.zero
+                        : const Duration(milliseconds: 200),
+                    switchInCurve: Curves.easeOutCubic,
+                    switchOutCurve: Curves.easeInCubic,
+                    child: Icon(
+                      expanded
+                          ? Icons.expand_less_rounded
+                          : Icons.expand_more_rounded,
+                      key: ValueKey(expanded),
+                      size: 20,
+                      color: textMuted,
+                    ),
                   ),
                 ],
               ),
             ),
           ),
-          if (expanded) ...[
-            Divider(
-              height: 1,
-              color: isDark
-                  ? const Color(0xFF2A362F)
-                  : AppTheme.lightOutlineVariant.withValues(alpha: 0.5),
-            ),
-            for (final evt in events)
-              _buildDigestEventRow(window, evt, textMain, textMuted),
-            if (activityFilters.value.unreadOnly &&
-                _pinnedDigestVersions.containsKey(window.id))
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-                child: Text(
-                  'Read items stay visible until you close this card.',
-                  style: Theme.of(context).textTheme.bodySmall,
-                ),
-              ),
-            const SizedBox(height: 6),
-          ],
+          ),
+          AnimatedSize(
+            duration: reduced
+                ? Duration.zero
+                : const Duration(milliseconds: 200),
+            curve: Curves.easeOutCubic,
+            alignment: Alignment.topCenter,
+            child: expanded
+                ? Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Divider(
+                        height: 1,
+                        indent: 18,
+                        endIndent: 16,
+                        color: isDark
+                            ? const Color(0xFF2A362F)
+                            : AppTheme.lightOutlineVariant.withValues(
+                                alpha: 0.5,
+                              ),
+                      ),
+                      for (final evt in events)
+                        _buildDigestEventRow(window, evt, textMain, textMuted),
+                      if (activityFilters.value.unreadOnly &&
+                          _pinnedDigestVersions.containsKey(window.id))
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+                          child: Text(
+                            'Read items stay visible until you close this card.',
+                            style: Theme.of(context).textTheme.bodySmall,
+                          ),
+                        ),
+                      const SizedBox(height: 6),
+                    ],
+                  )
+                : const SizedBox.shrink(),
+          ),
+        ],
+      ),
         ],
       ),
     );
@@ -2984,25 +3236,26 @@ class ActivityScreenState extends State<ActivityScreen>
     final notificationKey = (evt['notificationKey'] as String? ?? '').trim();
     final isVip = _isVipBreakthrough(evt);
 
-    return InkWell(
-      onTap: () => AndroidNotificationPlatform.openNotification(
-        notificationKey: notificationKey.isNotEmpty ? notificationKey : null,
-        packageName: window.packageName,
-      ),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(0, 10, 16, 6),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            ConstrainedBox(
-              constraints: const BoxConstraints(minWidth: 60),
-              child: Padding(
-                padding: EdgeInsets.only(
-                  left: 6,
-                  right: MediaQuery.textScalerOf(context).scale(11) > 11
-                      ? 8
-                      : 0,
-                ),
+    return TactilePress(
+      pressedScale: 0.98,
+      child: InkWell(
+        onTap: () => AndroidNotificationPlatform.openNotification(
+          notificationKey: notificationKey.isNotEmpty ? notificationKey : null,
+          packageName: window.packageName,
+        ),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(18, 10, 16, 6),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              ConstrainedBox(
+                constraints: const BoxConstraints(minWidth: 54),
+                child: Padding(
+                  padding: EdgeInsets.only(
+                    right: MediaQuery.textScalerOf(context).scale(11) > 11
+                        ? 8
+                        : 4,
+                  ),
                 child: Text(
                   _formatClock(
                     DateTime.fromMillisecondsSinceEpoch(
@@ -3064,10 +3317,11 @@ class ActivityScreenState extends State<ActivityScreen>
                     const SizedBox(height: 6),
                     _vipBadge(isDark),
                   ],
-                ],
+                  ],
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -3164,6 +3418,12 @@ class ActivityScreenState extends State<ActivityScreen>
           ];
 
     final uninstalled = evt['isUninstalled'] == true;
+    final reduced = PresentationMotion.reduce(context);
+    final accentColor = _eventAccentColor(
+      isBlocked: isBlocked,
+      isHistoryOnly: isHistoryOnly,
+      isDark: isDark,
+    );
 
     Widget previewText(String value) => Text(
       value,
@@ -3177,32 +3437,49 @@ class ActivityScreenState extends State<ActivityScreen>
       ),
     );
 
-    return InkWell(
-      onTap: () => _showNotificationDetailsSheet(evt, isDark),
-      borderRadius: BorderRadius.circular(12),
-      child: Opacity(
-        opacity: uninstalled ? _uninstalledOpacity : 1,
-        child: Container(
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: isDark
-                ? const Color(0xFF1A211D)
-                : AppTheme.lightSurfaceContainerLow,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(
-              color: isDark ? const Color(0xFF2A362F) : Colors.transparent,
-            ),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withOpacity(isDark ? 0.2 : 0.04),
-                blurRadius: 2,
-                offset: const Offset(0, 1),
+    return TactilePress(
+      pressedScale: 0.98,
+      child: InkWell(
+        onTap: () => _showNotificationDetailsSheet(evt, isDark),
+        borderRadius: BorderRadius.circular(12),
+        child: Opacity(
+          opacity: uninstalled ? _uninstalledOpacity : 1,
+          child: Container(
+            decoration: BoxDecoration(
+              color: isDark
+                  ? const Color(0xFF1A211D)
+                  : AppTheme.lightSurfaceContainerLow,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(
+                color: isDark ? const Color(0xFF2A362F) : Colors.transparent,
               ),
-            ],
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withOpacity(isDark ? 0.2 : 0.04),
+                  blurRadius: 2,
+                  offset: const Offset(0, 1),
+                ),
+              ],
+            ),
+            child: Stack(
+              children: [
+                Positioned(
+                  left: 6,
+                  top: 12,
+                  bottom: 12,
+                  child: Container(
+                    width: 3,
+                    decoration: BoxDecoration(
+                      color: accentColor,
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(18, 16, 16, 16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -3329,7 +3606,34 @@ class ActivityScreenState extends State<ActivityScreen>
                                             ),
                                           ),
                                         ),
-                                        if (isGroup)
+                                        if (isGroup) ...[
+                                          Container(
+                                            key: const ValueKey(
+                                              'activity-group-count-pill',
+                                            ),
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 6,
+                                              vertical: 2,
+                                            ),
+                                            decoration: BoxDecoration(
+                                              color: isDark
+                                                  ? const Color(0xFF2D3831)
+                                                  : AppTheme
+                                                        .lightSurfaceContainerHigh,
+                                              borderRadius:
+                                                  BorderRadius.circular(999),
+                                            ),
+                                            child: Text(
+                                              '${group.length}',
+                                              style:
+                                                  GoogleFonts.plusJakartaSans(
+                                                    fontSize: 11,
+                                                    fontWeight: FontWeight.w700,
+                                                    color: textMuted,
+                                                  ),
+                                            ),
+                                          ),
+                                          const SizedBox(width: 2),
                                           SizedBox(
                                             width: 48,
                                             child: InkResponse(
@@ -3347,18 +3651,31 @@ class ActivityScreenState extends State<ActivityScreen>
                                                 padding: const EdgeInsets.all(
                                                   4,
                                                 ),
-                                                child: Icon(
-                                                  expanded
-                                                      ? Icons
-                                                            .expand_less_rounded
-                                                      : Icons
-                                                            .expand_more_rounded,
-                                                  size: 22,
-                                                  color: textMuted,
+                                                child: AnimatedSwitcher(
+                                                  duration: reduced
+                                                      ? Duration.zero
+                                                      : const Duration(
+                                                          milliseconds: 200,
+                                                        ),
+                                                  switchInCurve:
+                                                      Curves.easeOutCubic,
+                                                  switchOutCurve:
+                                                      Curves.easeInCubic,
+                                                  child: Icon(
+                                                    expanded
+                                                        ? Icons
+                                                              .expand_less_rounded
+                                                        : Icons
+                                                              .expand_more_rounded,
+                                                    key: ValueKey(expanded),
+                                                    size: 22,
+                                                    color: textMuted,
+                                                  ),
                                                 ),
                                               ),
                                             ),
                                           ),
+                                        ],
                                       ],
                                     ),
                                   Row(
@@ -3382,28 +3699,43 @@ class ActivityScreenState extends State<ActivityScreen>
                           ],
                         ),
                       ),
-                      if (previews.length > 1)
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(10, 0, 10, 10),
-                          child: Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Expanded(
-                                child: Column(
+                      AnimatedSize(
+                        duration: reduced
+                            ? Duration.zero
+                            : const Duration(milliseconds: 200),
+                        curve: Curves.easeOutCubic,
+                        alignment: Alignment.topCenter,
+                        child: previews.length > 1
+                            ? Padding(
+                                padding: const EdgeInsets.fromLTRB(
+                                  10,
+                                  0,
+                                  10,
+                                  10,
+                                ),
+                                child: Row(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    for (final (index, preview)
-                                        in previews.skip(1).indexed) ...[
-                                      if (index > 0) const SizedBox(height: 6),
-                                      previewText(preview),
-                                    ],
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          for (final (index, preview)
+                                              in previews.skip(1).indexed) ...[
+                                            if (index > 0)
+                                              const SizedBox(height: 6),
+                                            previewText(preview),
+                                          ],
+                                        ],
+                                      ),
+                                    ),
+                                    _activityVipPill(evt, reserveSpace: true),
                                   ],
                                 ),
-                              ),
-                              _activityVipPill(evt, reserveSpace: true),
-                            ],
-                          ),
-                        ),
+                              )
+                            : const SizedBox.shrink(),
+                      ),
                     ],
                   ),
                 ),
@@ -3411,7 +3743,11 @@ class ActivityScreenState extends State<ActivityScreen>
             ],
           ),
         ),
+        ],
+        ),
       ),
+      ),
+    ),
     );
   }
 

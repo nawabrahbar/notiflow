@@ -15,8 +15,10 @@ import '../../domain/models/insights.dart';
 import '../../domain/models/schedule_rule.dart';
 import '../../platform/android_notification_platform.dart';
 import '../../platform/platform_factory.dart';
+import '../theme/app_page_route.dart';
 import '../theme/app_theme.dart';
 import '../theme/presentation_motion.dart';
+import '../widgets/app_icon_avatar.dart';
 import '../widgets/stitch_switch.dart';
 import '../widgets/app_toast.dart';
 import '../widgets/app_dialog.dart';
@@ -649,7 +651,7 @@ class DashboardScreenState extends State<DashboardScreen>
         borderRadius: BorderRadius.circular(16),
         onTap: () => Navigator.of(
           context,
-        ).push(MaterialPageRoute<void>(builder: (_) => const InsightsScreen())),
+        ).push(AppPageRoute<void>(builder: (_) => const InsightsScreen())),
         child: Ink(
           padding: const EdgeInsets.all(18),
           decoration: BoxDecoration(
@@ -890,7 +892,7 @@ class DashboardScreenState extends State<DashboardScreen>
 
   Future<void> _openBulkApply() async {
     final result = await Navigator.of(context).push<BulkApplyResult>(
-      MaterialPageRoute(
+      AppPageRoute(
         builder: (_) => BulkApplyScreen(repository: widget.repository),
       ),
     );
@@ -916,7 +918,7 @@ class DashboardScreenState extends State<DashboardScreen>
 
   void _openAddApps() {
     Navigator.of(context).push(
-      MaterialPageRoute(
+      AppPageRoute(
         builder: (_) => AddAppsScreen(
           repository: widget.repository,
           historyManagement: _showHistoryApps,
@@ -1077,7 +1079,7 @@ class DashboardScreenState extends State<DashboardScreen>
       if (!mounted || action == null) return;
       if (action == 'add-rules') {
         await Navigator.of(context).push(
-          MaterialPageRoute(
+          AppPageRoute(
             builder: (_) => ScheduleEditorScreen(
               repository: widget.repository,
               targetApp: app,
@@ -1206,31 +1208,35 @@ class DashboardScreenState extends State<DashboardScreen>
                 ),
               ),
               if (showSelectionAction)
-                TextButton(
-                  key: ValueKey('$countKey-select-all'),
-                  onPressed: selectionApps.isEmpty
-                      ? null
-                      : () => setState(() {
-                          if (allSelected) {
-                            _selectedAppIds.removeAll(
-                              selectionApps.map((app) => app.id),
-                            );
-                          } else {
-                            _selectedAppIds.addAll(
-                              selectionApps.map((app) => app.id),
-                            );
-                          }
-                        }),
-                  style: TextButton.styleFrom(
-                    minimumSize: Size.zero,
-                    padding: const EdgeInsets.symmetric(horizontal: 8),
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    visualDensity: VisualDensity.standard,
-                    textStyle: actionTextStyle,
-                  ),
-                  child: Semantics(
-                    label: '$action ${label.toLowerCase()} apps',
-                    child: ExcludeSemantics(child: Text(action)),
+                TactilePress(
+                  pressedScale: 0.96,
+                  enabled: selectionApps.isNotEmpty,
+                  child: TextButton(
+                    key: ValueKey('$countKey-select-all'),
+                    onPressed: selectionApps.isEmpty
+                        ? null
+                        : () => setState(() {
+                            if (allSelected) {
+                              _selectedAppIds.removeAll(
+                                selectionApps.map((app) => app.id),
+                              );
+                            } else {
+                              _selectedAppIds.addAll(
+                                selectionApps.map((app) => app.id),
+                              );
+                            }
+                          }),
+                    style: TextButton.styleFrom(
+                      minimumSize: Size.zero,
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      visualDensity: VisualDensity.standard,
+                      textStyle: actionTextStyle,
+                    ),
+                    child: Semantics(
+                      label: '$action ${label.toLowerCase()} apps',
+                      child: ExcludeSemantics(child: Text(action)),
+                    ),
                   ),
                 ),
             ],
@@ -1283,10 +1289,13 @@ class DashboardScreenState extends State<DashboardScreen>
             style: TextStyle(color: textMuted),
           ),
           const SizedBox(height: 16),
-          ElevatedButton.icon(
-            onPressed: _openAddApps,
-            icon: const Icon(Icons.add_rounded),
-            label: const Text('Add Apps'),
+          TactilePress(
+            pressedScale: 0.96,
+            child: ElevatedButton.icon(
+              onPressed: _openAddApps,
+              icon: const Icon(Icons.add_rounded),
+              label: const Text('Add Apps'),
+            ),
           ),
         ],
       );
@@ -1870,24 +1879,27 @@ class DashboardScreenState extends State<DashboardScreen>
                               const SizedBox(height: 12),
                               SizedBox(
                                 width: double.infinity,
-                                child: ElevatedButton(
-                                  style: ElevatedButton.styleFrom(
-                                    backgroundColor: primary,
-                                    foregroundColor: isDark
-                                        ? AppTheme.darkOnPrimary
-                                        : AppTheme.lightOnPrimary,
-                                  ),
-                                  onPressed: () {
-                                    Navigator.of(context).push(
-                                      MaterialPageRoute(
-                                        builder: (_) => PermissionScreen(
-                                          repository: widget.repository,
-                                          isInitialSetup: false,
+                                child: TactilePress(
+                                  pressedScale: 0.96,
+                                  child: ElevatedButton(
+                                    style: ElevatedButton.styleFrom(
+                                      backgroundColor: primary,
+                                      foregroundColor: isDark
+                                          ? AppTheme.darkOnPrimary
+                                          : AppTheme.lightOnPrimary,
+                                    ),
+                                    onPressed: () {
+                                      Navigator.of(context).push(
+                                        AppPageRoute(
+                                          builder: (_) => PermissionScreen(
+                                            repository: widget.repository,
+                                            isInitialSetup: false,
+                                          ),
                                         ),
-                                      ),
-                                    );
-                                  },
-                                  child: const Text('Reconnect Access'),
+                                      );
+                                    },
+                                    child: const Text('Reconnect Access'),
+                                  ),
                                 ),
                               ),
                             ],
@@ -1941,11 +1953,14 @@ class DashboardScreenState extends State<DashboardScreen>
                                   ],
                                 ),
                               ),
-                              TextButton(
-                                onPressed: () => setState(
-                                  () => _showRestorationBanner = false,
+                              TactilePress(
+                                pressedScale: 0.96,
+                                child: TextButton(
+                                  onPressed: () => setState(
+                                    () => _showRestorationBanner = false,
+                                  ),
+                                  child: const Text('Audit Health'),
                                 ),
-                                child: const Text('Audit Health'),
                               ),
                             ],
                           ),
@@ -2184,16 +2199,19 @@ class DashboardScreenState extends State<DashboardScreen>
                                 ),
                               ),
                               const SizedBox(height: 16),
-                              ElevatedButton.icon(
-                                icon: const Icon(Icons.add_rounded, size: 18),
-                                label: const Text('Add Apps'),
-                                style: ElevatedButton.styleFrom(
-                                  backgroundColor: primary,
-                                  foregroundColor: isDark
-                                      ? AppTheme.darkOnPrimary
-                                      : AppTheme.lightOnPrimary,
+                              TactilePress(
+                                pressedScale: 0.96,
+                                child: ElevatedButton.icon(
+                                  icon: const Icon(Icons.add_rounded, size: 18),
+                                  label: const Text('Add Apps'),
+                                  style: ElevatedButton.styleFrom(
+                                    backgroundColor: primary,
+                                    foregroundColor: isDark
+                                        ? AppTheme.darkOnPrimary
+                                        : AppTheme.lightOnPrimary,
+                                  ),
+                                  onPressed: _openAddApps,
                                 ),
-                                onPressed: _openAddApps,
                               ),
                             ],
                           ),
@@ -2254,42 +2272,50 @@ class DashboardScreenState extends State<DashboardScreen>
                                     child: Semantics(
                                       selected: _showHistoryApps == history,
                                       inMutuallyExclusiveGroup: true,
-                                      child: TextButton(
-                                        key: ValueKey('apps-mode-$label'),
-                                        onPressed: () {
-                                          if (_showHistoryApps == history) return;
-                                          setState(() {
-                                            _showHistoryApps = history;
-                                            _selectedAppIds.clear();
-                                            _fabExtended = true;
-                                          });
-                                          _scheduleRulesRefresh();
-                                        },
-                                        style: TextButton.styleFrom(
-                                          minimumSize: const Size(0, 48),
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 8,
-                                            vertical: 12,
-                                          ),
-                                          shape: const StadiumBorder(),
-                                          backgroundColor: Colors.transparent,
-                                          foregroundColor:
-                                              _showHistoryApps == history
-                                              ? colors.onPrimary
-                                              : colors.onSurfaceVariant,
-                                        ),
-                                        child: TweenAnimationBuilder<Color?>(
-                                          key: ValueKey(reduceTabMotion),
-                                          tween: ColorTween(
-                                            end: _showHistoryApps == history
+                                      child: TactilePress(
+                                        pressedScale: 0.96,
+                                        child: TextButton(
+                                          key: ValueKey('apps-mode-$label'),
+                                          onPressed: () {
+                                            if (_showHistoryApps == history) {
+                                              return;
+                                            }
+                                            setState(() {
+                                              _showHistoryApps = history;
+                                              _selectedAppIds.clear();
+                                              _fabExtended = true;
+                                            });
+                                            _scheduleRulesRefresh();
+                                          },
+                                          style: TextButton.styleFrom(
+                                            minimumSize: const Size(0, 48),
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 8,
+                                              vertical: 12,
+                                            ),
+                                            shape: const StadiumBorder(),
+                                            backgroundColor: Colors.transparent,
+                                            foregroundColor:
+                                                _showHistoryApps == history
                                                 ? colors.onPrimary
                                                 : colors.onSurfaceVariant,
                                           ),
-                                          duration: tabAnimationDuration,
-                                          curve: Curves.easeInOutCubic,
-                                          builder: (context, color, _) => Text(
-                                            label,
-                                            style: TextStyle(color: color),
+                                          child: TweenAnimationBuilder<Color?>(
+                                            key: ValueKey(reduceTabMotion),
+                                            tween: ColorTween(
+                                              end: _showHistoryApps == history
+                                                  ? colors.onPrimary
+                                                  : colors.onSurfaceVariant,
+                                            ),
+                                            duration: tabAnimationDuration,
+                                            curve: Curves.easeInOutCubic,
+                                            builder: (context, color, _) =>
+                                                Text(
+                                                  label,
+                                                  style: TextStyle(
+                                                    color: color,
+                                                  ),
+                                                ),
                                           ),
                                         ),
                                       ),
@@ -2525,6 +2551,7 @@ class DashboardScreenState extends State<DashboardScreen>
           },
         ),
       ),
+      heroTag: 'dashboard-app-icon-${app.appKey}',
       onLongPress: () {
         setState(() {
           if (_selectedAppIds.contains(app.id)) {
@@ -2544,10 +2571,14 @@ class DashboardScreenState extends State<DashboardScreen>
             }
           });
         } else {
+          final heroTag = 'dashboard-app-icon-${app.appKey}';
           Navigator.of(context).push(
-            MaterialPageRoute(
-              builder: (_) =>
-                  AppDetailsScreen(repository: widget.repository, app: app),
+            AppPageRoute(
+              builder: (_) => AppDetailsScreen(
+                repository: widget.repository,
+                app: app,
+                heroTag: heroTag,
+              ),
             ),
           );
         }
@@ -2571,6 +2602,7 @@ class DashboardScreenState extends State<DashboardScreen>
     required String detailText,
     required VoidCallback onTap,
     IconData detailIcon = Icons.schedule_rounded,
+    Object? heroTag,
     VoidCallback? onLongPress,
     Widget? trailing,
     bool isSelected = false,
@@ -2605,26 +2637,29 @@ class DashboardScreenState extends State<DashboardScreen>
           child: Row(
             children: [
               // Native App Icon from PackageManager
-              Container(
-                width: 46,
-                height: 46,
-                decoration: BoxDecoration(
-                  color: containerHigh,
-                  borderRadius: BorderRadius.circular(12),
+              AppHeroIcon(
+                tag: heroTag,
+                child: Container(
+                  width: 46,
+                  height: 46,
+                  decoration: BoxDecoration(
+                    color: containerHigh,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  clipBehavior: Clip.antiAlias,
+                  child: app.iconBytes != null
+                      ? Image.memory(
+                          app.iconBytes!,
+                          width: 46,
+                          height: 46,
+                          fit: BoxFit.cover,
+                        )
+                      : Icon(
+                          appIconFallback(app.displayName),
+                          color: textMain,
+                          size: 24,
+                        ),
                 ),
-                clipBehavior: Clip.antiAlias,
-                child: app.iconBytes != null
-                    ? Image.memory(
-                        app.iconBytes!,
-                        width: 46,
-                        height: 46,
-                        fit: BoxFit.cover,
-                      )
-                    : Icon(
-                        appIconFallback(app.displayName),
-                        color: textMain,
-                        size: 24,
-                      ),
               ),
               const SizedBox(width: 14),
 

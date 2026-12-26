@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import '../theme/app_theme.dart';
+import 'tactile_press.dart';
 
 /// The single toast used across the app. Every screen calls
 /// [AppToast.show]; its look, motion and timing live only in this file.
@@ -303,25 +304,33 @@ class _AppToastViewState extends State<_AppToastView>
                 ),
                 const SizedBox(width: 4),
                 if (widget.actionLabel != null)
-                  TextButton(
-                    onPressed: () => dismiss(AppToastClosedReason.action),
-                    style: TextButton.styleFrom(
-                      foregroundColor: fg,
-                      minimumSize: const Size(48, 36),
-                      padding: const EdgeInsets.symmetric(horizontal: 12),
-                      textStyle: GoogleFonts.plusJakartaSans(
-                        fontSize: 13.5,
-                        fontWeight: FontWeight.w800,
+                  TactilePress(
+                    pressedScale: 0.96,
+                    enabled: true,
+                    child: TextButton(
+                      onPressed: () => dismiss(AppToastClosedReason.action),
+                      style: TextButton.styleFrom(
+                        foregroundColor: fg,
+                        minimumSize: const Size(48, 36),
+                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                        textStyle: GoogleFonts.plusJakartaSans(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w800,
+                        ),
                       ),
+                      child: Text(widget.actionLabel!),
                     ),
-                    child: Text(widget.actionLabel!),
                   )
                 else
-                  IconButton(
-                    tooltip: 'Close',
-                    onPressed: () => dismiss(AppToastClosedReason.dismissed),
-                    icon: Icon(Icons.close_rounded, size: 18, color: fg),
-                    visualDensity: VisualDensity.compact,
+                  TactilePress(
+                    pressedScale: 0.96,
+                    enabled: true,
+                    child: IconButton(
+                      tooltip: 'Close',
+                      onPressed: () => dismiss(AppToastClosedReason.dismissed),
+                      icon: Icon(Icons.close_rounded, size: 18, color: fg),
+                      visualDensity: VisualDensity.compact,
+                    ),
                   ),
               ],
             ),
