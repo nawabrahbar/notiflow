@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -9,6 +10,7 @@ import '../../domain/engine/overnight_schedule.dart';
 import '../../domain/models/temporary_override.dart';
 import '../../platform/platform_factory.dart';
 import '../theme/app_theme.dart';
+import '../theme/presentation_motion.dart';
 import 'app_toast.dart';
 
 /// "Quick Mute · All apps" dashboard section.
@@ -26,6 +28,7 @@ class QuickMuteAllCard extends StatefulWidget {
   final DateTime? scheduledOvernightStart;
   final DateTime? scheduledOvernightEnd;
   final VoidCallback? onCancelScheduledOvernight;
+  final bool isActive;
 
   const QuickMuteAllCard({
     super.key,
@@ -37,6 +40,7 @@ class QuickMuteAllCard extends StatefulWidget {
     this.scheduledOvernightStart,
     this.scheduledOvernightEnd,
     this.onCancelScheduledOvernight,
+    this.isActive = true,
   });
 
   static const String overrideKey = 'global_mute';
@@ -49,6 +53,109 @@ class QuickMuteAllCard extends StatefulWidget {
 
   @override
   State<QuickMuteAllCard> createState() => _QuickMuteAllCardState();
+}
+
+class _QuickMuteFlip extends StatefulWidget {
+  const _QuickMuteFlip({
+    required this.muted,
+    required this.animate,
+    required this.presets,
+    required this.active,
+  });
+
+  final bool muted;
+  final bool animate;
+  final Widget presets;
+  final Widget? active;
+
+  @override
+  State<_QuickMuteFlip> createState() => _QuickMuteFlipState();
+}
+
+class _QuickMuteFlipState extends State<_QuickMuteFlip>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _flip = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 400),
+    value: widget.muted ? 1 : 0,
+  );
+  Widget? _lastActive;
+
+  @override
+  void initState() {
+    super.initState();
+    _lastActive = widget.active;
+  }
+
+  @override
+  void didUpdateWidget(covariant _QuickMuteFlip oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.active != null) _lastActive = widget.active;
+    if (!widget.animate) {
+      _flip.value = widget.muted ? 1 : 0;
+    } else if (widget.muted != oldWidget.muted) {
+      if (widget.muted) {
+        _flip.forward();
+      } else {
+        _flip.reverse();
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _flip.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!widget.animate) {
+      return widget.muted ? widget.active! : widget.presets;
+    }
+    return AnimatedSize(
+      alignment: Alignment.topCenter,
+      duration: const Duration(milliseconds: 250),
+      curve: Curves.easeInOut,
+      child: AnimatedBuilder(
+        animation: _flip,
+        builder: (context, _) {
+          if (!_flip.isAnimating || _lastActive == null) {
+            return widget.muted ? widget.active! : widget.presets;
+          }
+          final progress = Curves.easeInOut.transform(_flip.value);
+          return ClipRect(
+            child: Stack(
+              alignment: Alignment.topCenter,
+              children: [
+                IgnorePointer(
+                  ignoring: true,
+                  child: ExcludeSemantics(
+                    excluding: widget.muted,
+                    child: widget.presets,
+                  ),
+                ),
+                Transform(
+                  key: const ValueKey('quick-mute-flip-page'),
+                  alignment: Alignment.topCenter,
+                  transform: Matrix4.identity()
+                    ..setEntry(3, 2, 0.001)
+                    ..rotateX(-math.pi * 0.5 * (1 - progress)),
+                  child: IgnorePointer(
+                    ignoring: true,
+                    child: ExcludeSemantics(
+                      excluding: !widget.muted,
+                      child: _lastActive!,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
 }
 
 class _QuickMuteAllCardState extends State<QuickMuteAllCard> {
@@ -187,6 +294,7 @@ class _QuickMuteAllCardState extends State<QuickMuteAllCard> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final labelColor = colors.onSurfaceVariant;
     final mute = _activeMute;
+    final animate = widget.isActive && !PresentationMotion.reduce(context);
     _hadActiveMute = mute != null;
 
     return Column(
@@ -225,11 +333,11 @@ class _QuickMuteAllCardState extends State<QuickMuteAllCard> {
             child: const Text('Retry'),
           ),
         ],
-        AnimatedSwitcher(
-          duration: const Duration(milliseconds: 220),
-          child: mute == null
-              ? _buildPresets(context, isDark)
-              : _buildActive(context, isDark, mute),
+        _QuickMuteFlip(
+          muted: mute != null,
+          animate: animate,
+          presets: _buildPresets(context, isDark),
+          active: mute == null ? null : _buildActive(context, isDark, mute),
         ),
       ],
     );
@@ -500,10 +608,11 @@ class _QuickMuteAllCardState extends State<QuickMuteAllCard> {
         : AppTheme.lightOnErrorContainer;
     final remainingText =
         '${_remainingLabel(mute.endDateTime)} · until ${_clock(context, mute.endDateTime)}';
+    final remainingProgress = _remainingProgress(mute);
 
     return Container(
       key: const ValueKey('active'),
-      padding: const EdgeInsets.all(14),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
       decoration: BoxDecoration(
         color: colors.secondaryContainer,
         borderRadius: BorderRadius.circular(14),
@@ -545,7 +654,13 @@ class _QuickMuteAllCardState extends State<QuickMuteAllCard> {
                     ),
                     const SizedBox(height: 2),
                     AnimatedSwitcher(
-                      duration: const Duration(milliseconds: 180),
+                      key: ValueKey(
+                        widget.isActive && !PresentationMotion.reduce(context),
+                      ),
+                      duration:
+                          widget.isActive && !PresentationMotion.reduce(context)
+                          ? const Duration(milliseconds: 180)
+                          : Duration.zero,
                       child: Align(
                         key: ValueKey(remainingText),
                         alignment: Alignment.centerLeft,
@@ -596,20 +711,31 @@ class _QuickMuteAllCardState extends State<QuickMuteAllCard> {
               ),
             ],
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 6),
           ClipRRect(
             borderRadius: BorderRadius.circular(999),
-            child: LinearProgressIndicator(
-              key: const Key('quick_mute_all_progress'),
-              value: _remainingProgress(mute),
-              minHeight: 4,
-              backgroundColor: colors.onSecondaryContainer.withValues(
-                alpha: isDark ? 0.18 : 0.15,
+            child: TweenAnimationBuilder<double>(
+              key: ValueKey(
+                widget.isActive && !PresentationMotion.reduce(context),
               ),
-              valueColor: AlwaysStoppedAnimation<Color>(colors.primary),
+              tween: Tween(end: remainingProgress),
+              duration: widget.isActive && !PresentationMotion.reduce(context)
+                  ? const Duration(milliseconds: 250)
+                  : Duration.zero,
+              curve: Curves.easeOut,
+              builder: (context, progress, _) => LinearProgressIndicator(
+                key: const Key('quick_mute_all_progress'),
+                value: progress,
+                semanticsValue: '${(remainingProgress * 100).round()}%',
+                minHeight: 4,
+                backgroundColor: colors.onSecondaryContainer.withValues(
+                  alpha: isDark ? 0.18 : 0.15,
+                ),
+                valueColor: AlwaysStoppedAnimation<Color>(colors.primary),
+              ),
             ),
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 6),
           LayoutBuilder(
             builder: (context, constraints) {
               final textScale = MediaQuery.textScalerOf(context).scale(1);

@@ -703,6 +703,22 @@ TalkBack and manual device interaction were not exercised in this pass.
 - **Priority:** Medium
 - **Request:** Expand the home-screen widget into small, medium, and large layouts supporting rule toggles (with undo), Focus Session start/countdown, next Quiet Event, and Digest waiting count.
 
+## Settings: About & Updates
+
+### NF-034: Share Notiflow
+
+- **Status:** To do
+- **Priority:** Unconfirmed
+- **Request:** Let people share Notiflow's Google Play listing from Settings,
+  including through messaging apps or by sharing the URL.
+- **Proposed approach:** Add **Share Notiflow** below **Rate Notiflow** in
+  About & Updates. Use Android's share sheet and offer a way to copy the link.
+  Available destinations depend on the apps installed and their sharing
+  support, including Instagram.
+- **Verification considerations:** Check phone and tablet Settings, light and
+  dark themes, the shared Play Store URL, copying, unavailable share targets,
+  cancellation and launch failures.
+
 ## VIP breakthrough and Signal Digest
 
 ### NF-026: Signal Digest Only Important

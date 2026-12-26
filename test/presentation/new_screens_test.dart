@@ -3068,7 +3068,7 @@ void main() {
     await tester.pump();
     expect(animation().value, 1);
     expect(tester.widget<Text>(count).data, '20');
-    await tester.pumpAndSettle();
+    await flushFontsAndSettle(tester);
   });
 
   testWidgets('Animation preference settles Dashboard greeting and counts', (
@@ -7115,6 +7115,129 @@ void main() {
       ],
     },
   ]);
+
+  testWidgets('Dashboard summary motion follows changes and animation setting', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 1400);
+    tester.view.devicePixelRatio = 1;
+    final enabled = ValueNotifier(true);
+    final dashboardKey = GlobalKey<DashboardScreenState>();
+    var unread = 0;
+    var failDigest = false;
+    const channel = MethodChannel('com.notificationhandler/bridge');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'getDigest') {
+        if (failDigest) throw PlatformException(code: 'DIGEST_UNAVAILABLE');
+        return unread == 0
+            ? '[]'
+            : digestJson(DateTime.now(), running: true, unreadCount: unread);
+      }
+      if (call.method == 'getActivityLog') return '[]';
+      return null;
+    });
+    addTearDown(() {
+      enabled.dispose();
+      messenger.setMockMethodCallHandler(channel, null);
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.lightTheme,
+        builder: (_, child) => PresentationMotion(
+          notifier: enabled,
+          child: child!,
+        ),
+        home: DashboardScreen(
+          key: dashboardKey,
+          repository: repository,
+          view: DashboardView.home,
+        ),
+      ),
+    );
+    final insightsMotion = find.byKey(
+      const ValueKey('dashboard-insights-icon-motion'),
+    );
+    Matrix4 transform() => tester.widget<Transform>(insightsMotion).transform;
+    expect(transform().getTranslation().y, greaterThan(0));
+    await flushFontsAndSettle(tester);
+    expect(transform().getTranslation().y, 0);
+
+    final highlight = find.byKey(
+      const ValueKey('dashboard-digest-icon-highlight'),
+    );
+    double highlightAlpha() =>
+        (tester.widget<DecoratedBox>(highlight).decoration as BoxDecoration)
+            .color!
+            .a;
+    expect(highlightAlpha(), 0);
+    unread = 2;
+    await dashboardKey.currentState!.refreshDigest();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(highlightAlpha(), greaterThan(0));
+    expect(find.text('2 silenced notifications'), findsOneWidget);
+
+    enabled.value = false;
+    await tester.pump();
+    expect(highlightAlpha(), 0);
+    unread = 0;
+    await dashboardKey.currentState!.refreshDigest();
+    await tester.pump();
+    expect(find.text('All caught up'), findsOneWidget);
+    expect(find.text('2 silenced notifications'), findsNothing);
+    enabled.value = true;
+    failDigest = true;
+    await dashboardKey.currentState!.refreshDigest();
+    await tester.pumpAndSettle();
+    expect(find.text('Digest unavailable'), findsOneWidget);
+    failDigest = false;
+    unread = 1;
+    await dashboardKey.currentState!.refreshDigest();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(highlightAlpha(), 0);
+    expect(find.text('1 silenced notification'), findsOneWidget);
+    await flushFontsAndSettle(tester);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Dashboard Insights motion settles when inactive or reduced', (
+    tester,
+  ) async {
+    mockEmptyActivityBridge();
+    tester.view.physicalSize = const Size(390, 1400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+    Widget dashboard({required bool active, required bool reduced}) =>
+        MaterialApp(
+          theme: AppTheme.lightTheme,
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context).copyWith(disableAnimations: reduced),
+            child: child!,
+          ),
+          home: DashboardScreen(
+            repository: repository,
+            view: DashboardView.home,
+            isActive: active,
+          ),
+        );
+    final icon = find.byKey(const ValueKey('dashboard-insights-icon-motion'));
+    double offset() => tester.widget<Transform>(icon).transform.getTranslation().y;
+    await tester.pumpWidget(dashboard(active: false, reduced: false));
+    expect(offset(), 0);
+    await tester.pumpWidget(dashboard(active: true, reduced: false));
+    expect(offset(), greaterThan(0));
+    await tester.pumpWidget(dashboard(active: true, reduced: true));
+    expect(offset(), 0);
+    await flushFontsAndSettle(tester);
+  });
 
   for (final scenario in [
     (name: 'light phone', size: const Size(390, 1400), mode: ThemeMode.light),
