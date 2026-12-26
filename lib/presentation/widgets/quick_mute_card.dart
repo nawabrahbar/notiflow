@@ -12,6 +12,7 @@ import '../../platform/platform_factory.dart';
 import '../theme/app_theme.dart';
 import '../theme/presentation_motion.dart';
 import 'app_toast.dart';
+import 'tactile_press.dart';
 
 /// "Quick Mute · All apps" dashboard section.
 ///
@@ -55,8 +56,8 @@ class QuickMuteAllCard extends StatefulWidget {
   State<QuickMuteAllCard> createState() => _QuickMuteAllCardState();
 }
 
-class _QuickMuteFlip extends StatefulWidget {
-  const _QuickMuteFlip({
+class _QuickMuteMorph extends StatefulWidget {
+  const _QuickMuteMorph({
     required this.muted,
     required this.animate,
     required this.presets,
@@ -69,14 +70,14 @@ class _QuickMuteFlip extends StatefulWidget {
   final Widget? active;
 
   @override
-  State<_QuickMuteFlip> createState() => _QuickMuteFlipState();
+  State<_QuickMuteMorph> createState() => _QuickMuteMorphState();
 }
 
-class _QuickMuteFlipState extends State<_QuickMuteFlip>
+class _QuickMuteMorphState extends State<_QuickMuteMorph>
     with SingleTickerProviderStateMixin {
-  late final AnimationController _flip = AnimationController(
+  late final AnimationController _morph = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 400),
+    duration: const Duration(milliseconds: 320),
     value: widget.muted ? 1 : 0,
   );
   Widget? _lastActive;
@@ -88,23 +89,23 @@ class _QuickMuteFlipState extends State<_QuickMuteFlip>
   }
 
   @override
-  void didUpdateWidget(covariant _QuickMuteFlip oldWidget) {
+  void didUpdateWidget(covariant _QuickMuteMorph oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.active != null) _lastActive = widget.active;
     if (!widget.animate) {
-      _flip.value = widget.muted ? 1 : 0;
+      _morph.value = widget.muted ? 1 : 0;
     } else if (widget.muted != oldWidget.muted) {
       if (widget.muted) {
-        _flip.forward();
+        _morph.forward();
       } else {
-        _flip.reverse();
+        _morph.reverse();
       }
     }
   }
 
   @override
   void dispose() {
-    _flip.dispose();
+    _morph.dispose();
     super.dispose();
   }
 
@@ -115,15 +116,17 @@ class _QuickMuteFlipState extends State<_QuickMuteFlip>
     }
     return AnimatedSize(
       alignment: Alignment.topCenter,
-      duration: const Duration(milliseconds: 250),
-      curve: Curves.easeInOut,
+      duration: const Duration(milliseconds: 240),
+      curve: Curves.easeOutCubic,
       child: AnimatedBuilder(
-        animation: _flip,
+        animation: _morph,
         builder: (context, _) {
-          if (!_flip.isAnimating || _lastActive == null) {
+          if (!_morph.isAnimating || _lastActive == null) {
             return widget.muted ? widget.active! : widget.presets;
           }
-          final progress = Curves.easeInOut.transform(_flip.value);
+          final progress = Curves.easeOutCubic.transform(_morph.value);
+          final presetsScale = 1.0 - 0.04 * progress;
+          final activeScale = 0.94 + 0.06 * progress;
           return ClipRect(
             child: Stack(
               alignment: Alignment.topCenter,
@@ -132,20 +135,31 @@ class _QuickMuteFlipState extends State<_QuickMuteFlip>
                   ignoring: true,
                   child: ExcludeSemantics(
                     excluding: widget.muted,
-                    child: widget.presets,
+                    child: Opacity(
+                      opacity: (1.0 - progress).clamp(0.0, 1.0),
+                      child: Transform.scale(
+                        scale: presetsScale,
+                        child: widget.presets,
+                      ),
+                    ),
                   ),
                 ),
-                Transform(
-                  key: const ValueKey('quick-mute-flip-page'),
-                  alignment: Alignment.topCenter,
-                  transform: Matrix4.identity()
-                    ..setEntry(3, 2, 0.001)
-                    ..rotateX(-math.pi * 0.5 * (1 - progress)),
-                  child: IgnorePointer(
-                    ignoring: true,
-                    child: ExcludeSemantics(
-                      excluding: !widget.muted,
-                      child: _lastActive!,
+                Opacity(
+                  opacity: progress.clamp(0.0, 1.0),
+                  child: Transform(
+                    key: const ValueKey('quick-mute-morph-page'),
+                    alignment: Alignment.center,
+                    transform: Matrix4.diagonal3Values(
+                      activeScale,
+                      activeScale,
+                      1.0,
+                    )..setTranslationRaw(0.0, 6.0 * (1.0 - progress), 0.0),
+                    child: IgnorePointer(
+                      ignoring: true,
+                      child: ExcludeSemantics(
+                        excluding: !widget.muted,
+                        child: _lastActive!,
+                      ),
                     ),
                   ),
                 ),
@@ -153,6 +167,106 @@ class _QuickMuteFlipState extends State<_QuickMuteFlip>
             ),
           );
         },
+      ),
+    );
+  }
+}
+
+class _SanctuaryBreathingIcon extends StatefulWidget {
+  const _SanctuaryBreathingIcon({
+    required this.active,
+    required this.pulseToken,
+    required this.color,
+    required this.isDark,
+  });
+
+  final bool active;
+  final int pulseToken;
+  final Color color;
+  final bool isDark;
+
+  @override
+  State<_SanctuaryBreathingIcon> createState() =>
+      _SanctuaryBreathingIconState();
+}
+
+class _SanctuaryBreathingIconState extends State<_SanctuaryBreathingIcon>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _breath = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1600),
+  );
+  bool? _reduced;
+
+  void _trigger() {
+    if (widget.active && _reduced == false) {
+      _breath.forward(from: 0);
+    } else {
+      _breath.value = 0;
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final reduced = PresentationMotion.reduce(context);
+    if (_reduced != reduced) {
+      _reduced = reduced;
+      _trigger();
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant _SanctuaryBreathingIcon oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!widget.active) {
+      _breath.value = 0;
+    } else if (!oldWidget.active || widget.pulseToken != oldWidget.pulseToken) {
+      _trigger();
+    }
+  }
+
+  @override
+  void dispose() {
+    _breath.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final baseAlpha = widget.isDark ? 0.16 : 0.12;
+    return AnimatedBuilder(
+      animation: _breath,
+      builder: (context, child) {
+        final t = _breath.value;
+        // Two gentle breathing waves that settle peacefully to rest.
+        final wave = t > 0 && t < 1 ? math.sin(2 * math.pi * t).abs() : 0.0;
+        final haloAlpha = baseAlpha + 0.16 * wave;
+        final iconScale = 1.0 + 0.07 * wave;
+        return Container(
+          key: const ValueKey('quick-mute-sanctuary-aura'),
+          width: 36,
+          height: 36,
+          decoration: BoxDecoration(
+            color: widget.color.withValues(alpha: haloAlpha),
+            borderRadius: BorderRadius.circular(10),
+            boxShadow: wave > 0.01
+                ? [
+                    BoxShadow(
+                      color: widget.color.withValues(alpha: 0.28 * wave),
+                      blurRadius: 10 * wave,
+                      spreadRadius: 1.5 * wave,
+                    ),
+                  ]
+                : null,
+          ),
+          child: Transform.scale(scale: iconScale, child: child),
+        );
+      },
+      child: Icon(
+        Icons.notifications_paused_rounded,
+        size: 20,
+        color: widget.color,
       ),
     );
   }
@@ -333,7 +447,7 @@ class _QuickMuteAllCardState extends State<QuickMuteAllCard> {
             child: const Text('Retry'),
           ),
         ],
-        _QuickMuteFlip(
+        _QuickMuteMorph(
           muted: mute != null,
           animate: animate,
           presets: _buildPresets(context, isDark),
@@ -626,18 +740,11 @@ class _QuickMuteAllCardState extends State<QuickMuteAllCard> {
         children: [
           Row(
             children: [
-              Container(
-                width: 36,
-                height: 36,
-                decoration: BoxDecoration(
-                  color: colors.primary.withValues(alpha: isDark ? 0.16 : 0.12),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Icon(
-                  Icons.notifications_paused_rounded,
-                  size: 20,
-                  color: colors.primary,
-                ),
+              _SanctuaryBreathingIcon(
+                active: widget.isActive,
+                pulseToken: mute.endDateTime.millisecondsSinceEpoch,
+                color: colors.primary,
+                isDark: isDark,
               ),
               const SizedBox(width: 10),
               Expanded(
@@ -820,17 +927,37 @@ class _QuickMuteAllCardState extends State<QuickMuteAllCard> {
                 return Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    extendButton,
+                    TactilePress(
+                      enabled: !_busy,
+                      pressedScale: 0.96,
+                      child: extendButton,
+                    ),
                     const SizedBox(height: 8),
-                    endButton,
+                    TactilePress(
+                      enabled: !_busy,
+                      pressedScale: 0.96,
+                      child: endButton,
+                    ),
                   ],
                 );
               }
               return Row(
                 children: [
-                  Expanded(child: extendButton),
+                  Expanded(
+                    child: TactilePress(
+                      enabled: !_busy,
+                      pressedScale: 0.96,
+                      child: extendButton,
+                    ),
+                  ),
                   const SizedBox(width: 10),
-                  Expanded(child: endButton),
+                  Expanded(
+                    child: TactilePress(
+                      enabled: !_busy,
+                      pressedScale: 0.96,
+                      child: endButton,
+                    ),
+                  ),
                 ],
               );
             },
@@ -892,23 +1019,27 @@ class _QuickMuteAllCardState extends State<QuickMuteAllCard> {
       );
     }
 
-    Widget pill = Material(
-      key: key,
-      color: bg,
-      elevation: 1,
-      shadowColor: colors.shadow.withValues(alpha: 0.12),
-      borderRadius: BorderRadius.circular(8),
-      child: InkWell(
-        onTap: _busy ? null : onTap,
-        onLongPress: _busy ? null : onLongPress,
+    Widget pill = TactilePress(
+      enabled: !_busy,
+      pressedScale: 0.96,
+      child: Material(
+        key: key,
+        color: bg,
+        elevation: 1,
+        shadowColor: colors.shadow.withValues(alpha: 0.12),
         borderRadius: BorderRadius.circular(8),
-        child: Container(
-          padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 6),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(8),
-            border: Border.all(color: borderColor),
+        child: InkWell(
+          onTap: _busy ? null : onTap,
+          onLongPress: _busy ? null : onLongPress,
+          borderRadius: BorderRadius.circular(8),
+          child: Container(
+            padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 6),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: borderColor),
+            ),
+            child: pillContent,
           ),
-          child: pillContent,
         ),
       ),
     );

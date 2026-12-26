@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../theme/presentation_motion.dart';
+
 /// Custom toggle switch matching the Stitch Obsidian Signal specifications:
 /// - Smooth animated sliding thumb
 /// - 48px width x 28px height
@@ -24,6 +26,7 @@ class StitchSwitch extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final reduced = PresentationMotion.reduce(context);
 
     final activeTrack = activeTrackColor ??
         (isDark ? const Color(0xFFF59E0B) : const Color(0xFF904D00));
@@ -39,8 +42,10 @@ class StitchSwitch extends StatelessWidget {
         onTap: () => onChanged(!value),
         behavior: HitTestBehavior.opaque,
         child: AnimatedContainer(
-          duration: const Duration(milliseconds: 200),
-          curve: Curves.easeInOut,
+          duration: reduced
+              ? Duration.zero
+              : const Duration(milliseconds: 200),
+          curve: Curves.easeOutCubic,
           width: 48,
           height: 28,
           padding: const EdgeInsets.all(2),
@@ -48,20 +53,30 @@ class StitchSwitch extends StatelessWidget {
             color: value ? activeTrack : inactiveTrack,
             borderRadius: BorderRadius.circular(999),
           ),
-          alignment: value ? Alignment.centerRight : Alignment.centerLeft,
-          child: Container(
-            width: 24,
-            height: 24,
-            decoration: BoxDecoration(
-              color: value ? activeThumb : inactiveThumb,
-              shape: BoxShape.circle,
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: isDark ? 0.25 : 0.12),
-                  blurRadius: 3,
-                  offset: const Offset(0, 1),
-                ),
-              ],
+          child: AnimatedAlign(
+            duration: reduced
+                ? Duration.zero
+                : const Duration(milliseconds: 220),
+            curve: Curves.easeOutBack,
+            alignment: value ? Alignment.centerRight : Alignment.centerLeft,
+            child: AnimatedContainer(
+              duration: reduced
+                  ? Duration.zero
+                  : const Duration(milliseconds: 200),
+              curve: Curves.easeOutCubic,
+              width: 24,
+              height: 24,
+              decoration: BoxDecoration(
+                color: value ? activeThumb : inactiveThumb,
+                shape: BoxShape.circle,
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: isDark ? 0.25 : 0.12),
+                    blurRadius: 3,
+                    offset: const Offset(0, 1),
+                  ),
+                ],
+              ),
             ),
           ),
         ),

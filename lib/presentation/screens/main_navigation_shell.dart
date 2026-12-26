@@ -12,6 +12,7 @@ import '../theme/presentation_motion.dart';
 import '../widgets/app_toast.dart';
 import '../widgets/rate_app_dialog.dart';
 import '../widgets/stitch_header.dart';
+import '../widgets/tactile_press.dart';
 import '../widgets/whats_new_sheet.dart';
 import '../widgets/app_update_notice.dart';
 import 'activity_screen.dart';
@@ -569,9 +570,12 @@ class MainNavigationShellState extends State<MainNavigationShell>
                       ),
                       if (_updatesReady) AppUpdateNotice(controller: _updates),
                       Expanded(
-                        child: IndexedStack(
+                        child: _TabTransitionHost(
                           index: _currentIndex,
-                          children: screens,
+                          child: IndexedStack(
+                            index: _currentIndex,
+                            children: screens,
+                          ),
                         ),
                       ),
                     ],
@@ -607,7 +611,13 @@ class MainNavigationShellState extends State<MainNavigationShell>
               children: [
                 if (_updatesReady) AppUpdateNotice(controller: _updates),
                 Expanded(
-                  child: IndexedStack(index: _currentIndex, children: screens),
+                  child: _TabTransitionHost(
+                    index: _currentIndex,
+                    child: IndexedStack(
+                      index: _currentIndex,
+                      children: screens,
+                    ),
+                  ),
                 ),
               ],
             ),
@@ -656,8 +666,8 @@ class MainNavigationShellState extends State<MainNavigationShell>
                                   key: ValueKey(reduceNavMotion),
                                   duration: reduceNavMotion
                                       ? Duration.zero
-                                      : const Duration(milliseconds: 500),
-                                  curve: Curves.easeInOutCubic,
+                                      : const Duration(milliseconds: 320),
+                                  curve: Curves.easeOutCubic,
                                   alignment: AlignmentDirectional(
                                     -1 + 2 * _currentIndex / 3,
                                     0,
@@ -878,53 +888,122 @@ class _PhoneBottomNavItem extends StatelessWidget {
       child: Semantics(
         selected: isSelected,
         button: true,
-        child: GestureDetector(
-          onTap: onTap,
-          behavior: HitTestBehavior.opaque,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 48),
-            child: Container(
-              margin: const EdgeInsets.symmetric(horizontal: 2),
-              padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
-              child: TweenAnimationBuilder<Color?>(
-                key: ValueKey(PresentationMotion.reduce(context)),
-                tween: ColorTween(end: color),
-                duration: PresentationMotion.reduce(context)
-                    ? Duration.zero
-                    : const Duration(milliseconds: 500),
-                curve: Curves.easeInOutCubic,
-                builder: (context, animatedColor, _) => Column(
-                  mainAxisSize: MainAxisSize.min,
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    SvgPicture.string(
-                      svg,
-                      width: 20,
-                      height: 20,
-                      colorFilter: ColorFilter.mode(
-                        animatedColor!,
-                        BlendMode.srcIn,
+        child: TactilePress(
+          pressedScale: 0.94,
+          child: GestureDetector(
+            onTap: onTap,
+            behavior: HitTestBehavior.opaque,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 48),
+              child: Container(
+                margin: const EdgeInsets.symmetric(horizontal: 2),
+                padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
+                child: TweenAnimationBuilder<Color?>(
+                  key: ValueKey(PresentationMotion.reduce(context)),
+                  tween: ColorTween(end: color),
+                  duration: PresentationMotion.reduce(context)
+                      ? Duration.zero
+                      : const Duration(milliseconds: 320),
+                  curve: Curves.easeOutCubic,
+                  builder: (context, animatedColor, _) => Column(
+                    mainAxisSize: MainAxisSize.min,
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      SvgPicture.string(
+                        svg,
+                        width: 20,
+                        height: 20,
+                        colorFilter: ColorFilter.mode(
+                          animatedColor!,
+                          BlendMode.srcIn,
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      label,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: GoogleFonts.plusJakartaSans(
-                        fontSize: 11,
-                        height: 16 / 11,
-                        fontWeight: FontWeight.w700,
-                        color: animatedColor,
+                      const SizedBox(height: 2),
+                      Text(
+                        label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: GoogleFonts.plusJakartaSans(
+                          fontSize: 11,
+                          height: 16 / 11,
+                          fontWeight: FontWeight.w700,
+                          color: animatedColor,
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ),
           ),
         ),
       ),
+    );
+  }
+}
+
+class _TabTransitionHost extends StatefulWidget {
+  const _TabTransitionHost({required this.index, required this.child});
+
+  final int index;
+  final Widget child;
+
+  @override
+  State<_TabTransitionHost> createState() => _TabTransitionHostState();
+}
+
+class _TabTransitionHostState extends State<_TabTransitionHost>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _animation = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 220),
+    value: 1,
+  );
+  bool _reduced = true;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final reduced = PresentationMotion.reduce(context);
+    _reduced = reduced;
+    if (reduced) _animation.value = 1;
+  }
+
+  @override
+  void didUpdateWidget(covariant _TabTransitionHost oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.index != oldWidget.index) {
+      if (_reduced) {
+        _animation.value = 1;
+      } else {
+        _animation.forward(from: 0);
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _animation.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _animation,
+      child: widget.child,
+      builder: (context, child) {
+        if (_reduced || _animation.value >= 1) return child!;
+        final curved = Curves.easeOutCubic.transform(_animation.value);
+        return Opacity(
+          opacity: 0.82 + 0.18 * curved,
+          child: Transform.translate(
+            key: const ValueKey('main-shell-tab-transition'),
+            offset: Offset(0, 8 * (1 - curved)),
+            child: child,
+          ),
+        );
+      },
     );
   }
 }
