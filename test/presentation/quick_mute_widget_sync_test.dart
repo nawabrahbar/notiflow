@@ -223,7 +223,7 @@ void main() {
   }
 
   testWidgets(
-    'Quick Mute flips forward, reverses and respects reduced motion',
+    'Quick Mute morphs forward, reverses, pulses sanctuary aura and respects reduced motion',
     (tester) async {
       final platform = NativeMutePlatform();
       final repo = ScheduleRepository(platformService: platform);
@@ -240,7 +240,7 @@ void main() {
         ),
       );
       await flushFontsAndSettle(tester);
-      final page = find.byKey(const ValueKey('quick-mute-flip-page'));
+      final page = find.byKey(const ValueKey('quick-mute-morph-page'));
       double pageScale() =>
           tester.widget<Transform>(page).transform.entry(1, 1);
 
@@ -280,6 +280,10 @@ void main() {
       await tester.pumpAndSettle();
       expect(page, findsNothing);
       expect(find.text('All apps muted'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('quick-mute-sanctuary-aura')),
+        findsOneWidget,
+      );
 
       await tester.tap(find.byKey(const Key('quick_mute_all_end')));
       await tester.pump();

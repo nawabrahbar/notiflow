@@ -31,13 +31,16 @@ older design images may not reflect the current implementation.
 
 The **Animations** switch defaults to On, applies immediately, persists across
 restarts, and returns to On with Reset All. When Off, it skips the covered
-presentation animations: Dashboard and Weekly Insights counts, chart and bar entrances,
-the Dashboard greeting and summary icons, Digest title transitions, Quick
-Mute's calendar-page flip and progress easing, the Rules/History selector, Apps floating-action
-repositioning and navigation entry/exit, the phone navigation
-selection highlight and icon/label colors, Activity History's Manage apps
-entry/exit, and the Activity
-filter/clear-icon transition. Final values and states must remain visible.
+presentation animations: Dashboard staggered card cascade, rolling odometer
+Dashboard and Weekly Insights counts, chart and bar entrances, tactile
+press-down scale feedback (`TactilePress`), the Dashboard greeting, 3-bar
+Insights and Digest summary icons, Digest title transitions, Quick Mute's
+fluid morph, sanctuary breathing icon aura and progress easing, `StitchSwitch`
+thumb spring, `MainNavigationShell` tab crossfade and phone navigation
+selection highlight and icon/label colors, the Rules/History selector, Apps
+floating-action repositioning and navigation entry/exit, Activity History's
+Manage apps entry/exit, and the Activity filter/clear-icon transition. Final
+values and states must remain visible.
 
 **Exception for current and future features:** The switch must not disable
 loading indicators or functional progress and countdown updates. For example,

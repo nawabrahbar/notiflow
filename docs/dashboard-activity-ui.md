@@ -47,19 +47,26 @@ unchanged. See the [animation protocol](animation-protocol.md).
 
 ## Quick Mute and summary motion
 
-Quick Mute flips the active card forward like a calendar page over 400 ms,
-covering the duration choices. Ending or expiry flips it back. The motion
-follows confirmed mute state, and interrupted transitions reverse from their
-current position.
+Quick Mute smoothly morphs (scale + fade + size over 320 ms) from the duration
+choices into the active sanctuary panel, and reverses cleanly on ending, expiry
+or interruption. When Quick Mute activates, extends, or returns to the
+foreground, its paused-bell icon plays a calm two-cycle breathing aura over
+1.6 s before settling to rest.
 Its remaining-progress bar eases to a changed value over 250 ms, including
 after an extension. The countdown and progress continue to update when
 decorative animations are disabled.
 
+Dashboard sections enter with a brief staggered cascade (45 ms step, 10 dp
+rise), metric counts roll vertically like an odometer while exposing the final
+value to accessibility services, and interactive cards and Quick Mute pills
+respond with tactile press-down spring feedback (`TactilePress`).
+
 The Digest title crossfades over 220 ms when its count or state changes. A
-500 ms, one-time icon highlight marks an increase after a successful initial
-load. Errors and recovery do not imply new notifications. The accessibility
-label always exposes the current title, not an outgoing value. The Weekly
-Insights icon rises 4 dp over 450 ms when the Dashboard becomes active.
+520 ms, one-time icon highlight and gentle tilt mark an increase after a
+successful initial load. Errors and recovery do not imply new notifications.
+The accessibility label always exposes the current title, not an outgoing
+value. The Weekly Insights card uses an animated 3-bar mini chart whose bars
+spring up staggered over 520 ms when the Dashboard becomes active.
 These effects settle immediately when Dashboard is inactive, the platform
 requests reduced motion, or Appearance → Animations is Off. They do not
 change card navigation or the underlying data.
@@ -77,14 +84,17 @@ than stacking the old fixed bottom spacers on top of the overlay clearance.
 Apps actions (including Apply rules and selection deletion) and Activity's
 History Manage apps action float above the navigation pill, not underneath it.
 Settings category pages opened as separate routes retain their own spacing.
+Switching top-level tabs plays a subtle 220 ms crossfade and 8 dp upward glide
+while keeping each tab's state in the `IndexedStack`.
 The phone navigation uses one selection highlight that slides beneath the
-destination's icon and label over 500 ms with `easeInOutCubic`, matching the
-Apps Rules/History selector. Icon and label colors transition with the slide.
+destination's icon and label over 320 ms with `easeOutCubic`, with tactile
+press feedback on tap. Icon and label colors transition with the slide.
 At Dashboard and Settings, the highlight's outer side gap matches its top and
 bottom gaps, keeping its rounded corners aligned with the navigation pill.
 Page switching and selected accessibility semantics update immediately;
 rapid selections redirect the in-progress slide. Platform reduced motion or
-Appearance → Animations Off shows the final highlight and colors immediately.
+Appearance → Animations Off shows the final highlight, tab and colors
+immediately.
 The tablet rail is unchanged.
 The Apps page header is **Apps**. Its Rules and History tabs have no counts or
 selected checkmark and default to Rules on each visit. Rules groups managed apps

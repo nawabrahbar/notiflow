@@ -31,6 +31,7 @@ import '../widgets/stitch_header.dart';
 import '../widgets/app_icon_fallback.dart';
 import '../widgets/metric_card_style.dart';
 import '../widgets/animated_metric_count.dart';
+import '../widgets/tactile_press.dart';
 import 'add_apps_screen.dart';
 import 'app_details_screen.dart';
 import 'bulk_apply_screen.dart';
@@ -231,7 +232,7 @@ class _InsightsEntranceIconState extends State<_InsightsEntranceIcon>
     with SingleTickerProviderStateMixin {
   late final AnimationController _animation = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 450),
+    duration: const Duration(milliseconds: 520),
   );
   bool? _reduced;
 
@@ -268,13 +269,60 @@ class _InsightsEntranceIconState extends State<_InsightsEntranceIcon>
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
     animation: _animation,
-    builder: (context, child) => Transform.translate(
-      key: const ValueKey('dashboard-insights-icon-motion'),
-      offset: Offset(0, 4 * (1 - Curves.easeOut.transform(_animation.value))),
-      child: child,
-    ),
-    child: Icon(Icons.insights_rounded, size: 20, color: widget.color),
+    builder: (context, _) {
+      final t = _animation.value;
+      return Transform.translate(
+        key: const ValueKey('dashboard-insights-icon-motion'),
+        offset: Offset(0, 4 * (1 - Curves.easeOut.transform(t))),
+        child: CustomPaint(
+          size: const Size(20, 20),
+          painter: _MiniBarChartPainter(progress: t, color: widget.color),
+        ),
+      );
+    },
   );
+}
+
+class _MiniBarChartPainter extends CustomPainter {
+  const _MiniBarChartPainter({required this.progress, required this.color});
+
+  final double progress;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = color
+      ..style = PaintingStyle.fill;
+    const targets = [0.46, 0.78, 0.60];
+    const starts = [0.0, 0.16, 0.32];
+    const barWidth = 3.6;
+    const gap = 2.6;
+    final totalWidth = barWidth * 3 + gap * 2;
+    final leftStart = (size.width - totalWidth) / 2;
+    final bottom = size.height - 2.5;
+    final maxBarHeight = size.height - 5.0;
+
+    for (var i = 0; i < 3; i++) {
+      final localT = ((progress - starts[i]) / (1.0 - starts[i])).clamp(0.0, 1.0);
+      final eased = Curves.easeOutBack.transform(localT).clamp(0.0, 1.15);
+      final height = (maxBarHeight * targets[i] * eased).clamp(2.5, maxBarHeight);
+      final rect = RRect.fromRectAndRadius(
+        Rect.fromLTWH(
+          leftStart + i * (barWidth + gap),
+          bottom - height,
+          barWidth,
+          height,
+        ),
+        const Radius.circular(2),
+      );
+      canvas.drawRRect(rect, paint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _MiniBarChartPainter oldDelegate) =>
+      oldDelegate.progress != progress || oldDelegate.color != color;
 }
 
 class _DigestHighlight extends StatefulWidget {
@@ -298,7 +346,7 @@ class _DigestHighlightState extends State<_DigestHighlight>
     with SingleTickerProviderStateMixin {
   late final AnimationController _animation = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 500),
+    duration: const Duration(milliseconds: 520),
   );
   bool _reduced = true;
 
@@ -331,17 +379,102 @@ class _DigestHighlightState extends State<_DigestHighlight>
   Widget build(BuildContext context) => AnimatedBuilder(
     animation: _animation,
     child: widget.child,
-    builder: (context, child) => DecoratedBox(
-      key: const ValueKey('dashboard-digest-icon-highlight'),
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        color: widget.color.withValues(
-          alpha: 0.18 * math.sin(math.pi * _animation.value),
+    builder: (context, child) {
+      final t = _animation.value;
+      final envelope = math.sin(math.pi * t);
+      final angle = t > 0 && t < 1
+          ? 0.16 * math.sin(3 * math.pi * t) * (1 - t)
+          : 0.0;
+      final scale = 1.0 + 0.12 * envelope;
+      return DecoratedBox(
+        key: const ValueKey('dashboard-digest-icon-highlight'),
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          color: widget.color.withValues(alpha: 0.22 * envelope),
         ),
-      ),
-      child: child,
-    ),
+        child: Transform.rotate(
+          angle: angle,
+          child: Transform.scale(scale: scale, child: child),
+        ),
+      );
+    },
   );
+}
+
+class _DashboardCascadeItem extends StatefulWidget {
+  const _DashboardCascadeItem({
+    required this.index,
+    required this.active,
+    required this.child,
+  });
+
+  final int index;
+  final bool active;
+  final Widget child;
+
+  @override
+  State<_DashboardCascadeItem> createState() => _DashboardCascadeItemState();
+}
+
+class _DashboardCascadeItemState extends State<_DashboardCascadeItem>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _animation = AnimationController(
+    vsync: this,
+    duration: Duration(milliseconds: 280 + widget.index * 45),
+  );
+  bool? _reduced;
+
+  void _start() {
+    if (widget.active && _reduced == false) {
+      _animation.forward(from: 0);
+    } else {
+      _animation.value = 1;
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final reduced = PresentationMotion.reduce(context);
+    if (_reduced != reduced) {
+      _reduced = reduced;
+      _start();
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant _DashboardCascadeItem oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.active != widget.active) _start();
+  }
+
+  @override
+  void dispose() {
+    _animation.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final totalMs = 280 + widget.index * 45;
+    final begin = (widget.index * 45) / totalMs;
+    return AnimatedBuilder(
+      animation: _animation,
+      child: widget.child,
+      builder: (context, child) {
+        if (_reduced != false || _animation.value >= 1) return child!;
+        final local = ((_animation.value - begin) / (1 - begin)).clamp(0.0, 1.0);
+        final curved = Curves.easeOutCubic.transform(local);
+        return Opacity(
+          opacity: 0.4 + 0.6 * curved,
+          child: Transform.translate(
+            offset: Offset(0, 10 * (1 - curved)),
+            child: child,
+          ),
+        );
+      },
+    );
+  }
 }
 
 class DashboardScreenState extends State<DashboardScreen>
@@ -1409,67 +1542,70 @@ class DashboardScreenState extends State<DashboardScreen>
         required VoidCallback? onTap,
         required Key key,
       }) {
-        return Material(
-          color: Colors.transparent,
-          child: InkWell(
-            key: key,
-            onTap: onTap,
-            borderRadius: BorderRadius.circular(12),
-            child: Ink(
-              padding: const EdgeInsets.all(16),
-              decoration: metricCardDecoration(
-                background: background,
-                isDark: isDark,
-                shadowColor: Colors.black.withOpacity(isDark ? 0.2 : 0.05),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    label.toUpperCase(),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: metricCardLabelStyle(
-                      isDark: isDark,
-                      color: textMuted,
+        return TactilePress(
+          enabled: onTap != null,
+          child: Material(
+            color: Colors.transparent,
+            child: InkWell(
+              key: key,
+              onTap: onTap,
+              borderRadius: BorderRadius.circular(12),
+              child: Ink(
+                padding: const EdgeInsets.all(16),
+                decoration: metricCardDecoration(
+                  background: background,
+                  isDark: isDark,
+                  shadowColor: Colors.black.withOpacity(isDark ? 0.2 : 0.05),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      label.toUpperCase(),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: metricCardLabelStyle(
+                        isDark: isDark,
+                        color: textMuted,
+                      ),
                     ),
-                  ),
-                  const SizedBox(height: 8),
-                  Text.rich(
-                    TextSpan(
-                      children: [
-                        WidgetSpan(
-                          alignment: PlaceholderAlignment.baseline,
-                          baseline: TextBaseline.alphabetic,
-                          child: AnimatedMetricCount(
-                            key: ValueKey('dashboard-count-$label'),
-                            count: count,
-                            active: widget.isActive,
-                            style: GoogleFonts.newsreader(
-                              fontSize: 26,
-                              height: 34 / 26,
-                              fontWeight: FontWeight.w400,
-                              color: textMain,
+                    const SizedBox(height: 8),
+                    Text.rich(
+                      TextSpan(
+                        children: [
+                          WidgetSpan(
+                            alignment: PlaceholderAlignment.baseline,
+                            baseline: TextBaseline.alphabetic,
+                            child: AnimatedMetricCount(
+                              key: ValueKey('dashboard-count-$label'),
+                              count: count,
+                              active: widget.isActive,
+                              style: GoogleFonts.newsreader(
+                                fontSize: 26,
+                                height: 34 / 26,
+                                fontWeight: FontWeight.w400,
+                                color: textMain,
+                              ),
                             ),
                           ),
-                        ),
-                        const TextSpan(text: ' '),
-                        WidgetSpan(
-                          alignment: PlaceholderAlignment.baseline,
-                          baseline: TextBaseline.alphabetic,
-                          child: Text(
-                            unit,
-                            style: GoogleFonts.plusJakartaSans(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w700,
-                              color: textMuted,
+                          const TextSpan(text: ' '),
+                          WidgetSpan(
+                            alignment: PlaceholderAlignment.baseline,
+                            baseline: TextBaseline.alphabetic,
+                            child: Text(
+                              unit,
+                              style: GoogleFonts.plusJakartaSans(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                                color: textMuted,
+                              ),
                             ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),
@@ -1535,69 +1671,72 @@ class DashboardScreenState extends State<DashboardScreen>
       required VoidCallback? onTap,
       required Key key,
     }) {
-      return Material(
-        color: Colors.transparent,
-        child: InkWell(
-          key: key,
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(12),
-          child: Ink(
-            decoration: BoxDecoration(
-              color: background,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: cardBorder),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withOpacity(isDark ? 0.2 : 0.05),
-                  blurRadius: 2,
-                  offset: const Offset(0, 1),
-                ),
-              ],
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Container(
-                        width: 40,
-                        height: 40,
-                        decoration: BoxDecoration(
-                          color: iconBg,
-                          shape: BoxShape.circle,
-                        ),
-                        child: Icon(icon, size: 20, color: iconFg),
-                      ),
-                      const SizedBox(height: 8),
-                      AnimatedMetricCount(
-                        key: ValueKey('dashboard-count-$label'),
-                        count: count,
-                        active: widget.isActive,
-                        style: GoogleFonts.newsreader(
-                          fontSize: 48,
-                          height: 56 / 48,
-                          fontWeight: FontWeight.w500,
-                          color: textMain,
-                          letterSpacing: -0.5,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        label,
-                        style: GoogleFonts.plusJakartaSans(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                          color: iconMutedFg,
-                        ),
-                      ),
-                    ],
+      return TactilePress(
+        enabled: onTap != null,
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            key: key,
+            onTap: onTap,
+            borderRadius: BorderRadius.circular(12),
+            child: Ink(
+              decoration: BoxDecoration(
+                color: background,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: cardBorder),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withOpacity(isDark ? 0.2 : 0.05),
+                    blurRadius: 2,
+                    offset: const Offset(0, 1),
                   ),
-                ),
-                Container(height: 4, color: accent),
-              ],
+                ],
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Container(
+                          width: 40,
+                          height: 40,
+                          decoration: BoxDecoration(
+                            color: iconBg,
+                            shape: BoxShape.circle,
+                          ),
+                          child: Icon(icon, size: 20, color: iconFg),
+                        ),
+                        const SizedBox(height: 8),
+                        AnimatedMetricCount(
+                          key: ValueKey('dashboard-count-$label'),
+                          count: count,
+                          active: widget.isActive,
+                          style: GoogleFonts.newsreader(
+                            fontSize: 48,
+                            height: 56 / 48,
+                            fontWeight: FontWeight.w500,
+                            color: textMain,
+                            letterSpacing: -0.5,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          label,
+                          style: GoogleFonts.plusJakartaSans(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: iconMutedFg,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Container(height: 4, color: accent),
+                ],
+              ),
             ),
           ),
         ),
@@ -1839,104 +1978,127 @@ class DashboardScreenState extends State<DashboardScreen>
                       ?permissionBanner,
 
                       // Sanctuary Editorial Greeting Card
-                      Container(
-                        padding: const EdgeInsets.all(20),
-                        decoration: BoxDecoration(
-                          color: containerLow,
-                          borderRadius: BorderRadius.circular(16),
-                          border: Border.all(color: borderCol, width: 1.0),
-                          boxShadow: [
-                            BoxShadow(
-                              color: Colors.black.withOpacity(
-                                isDark ? 0.2 : 0.03,
+                      _DashboardCascadeItem(
+                        index: 0,
+                        active: widget.isActive && _isForeground,
+                        child: Container(
+                          padding: const EdgeInsets.all(20),
+                          decoration: BoxDecoration(
+                            color: containerLow,
+                            borderRadius: BorderRadius.circular(16),
+                            border: Border.all(color: borderCol, width: 1.0),
+                            boxShadow: [
+                              BoxShadow(
+                                color: Colors.black.withOpacity(
+                                  isDark ? 0.2 : 0.03,
+                                ),
+                                blurRadius: 10,
+                                offset: const Offset(0, 3),
                               ),
-                              blurRadius: 10,
-                              offset: const Offset(0, 3),
-                            ),
-                          ],
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              children: [
-                                Flexible(
-                                  child: Text(
-                                    greeting.text,
-                                    style: GoogleFonts.newsreader(
-                                      fontSize: isTablet ? 32 : 28,
-                                      fontWeight: FontWeight.w600,
-                                      color: textMain,
-                                      letterSpacing: -0.4,
+                            ],
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Flexible(
+                                    child: Text(
+                                      greeting.text,
+                                      style: GoogleFonts.newsreader(
+                                        fontSize: isTablet ? 32 : 28,
+                                        fontWeight: FontWeight.w600,
+                                        color: textMain,
+                                        letterSpacing: -0.4,
+                                      ),
                                     ),
                                   ),
-                                ),
-                                const SizedBox(width: 10),
-                                _GreetingIcon(
-                                  key: const ValueKey(
-                                    'dashboard-greeting-icon',
+                                  const SizedBox(width: 10),
+                                  _GreetingIcon(
+                                    key: const ValueKey(
+                                      'dashboard-greeting-icon',
+                                    ),
+                                    icon: greeting.icon,
+                                    period: greeting.period,
+                                    active: widget.isActive,
+                                    size: isTablet ? 28 : 24,
+                                    color: primary,
                                   ),
-                                  icon: greeting.icon,
-                                  period: greeting.period,
-                                  active: widget.isActive,
-                                  size: isTablet ? 28 : 24,
-                                  color: primary,
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 6),
-                            Text(
-                              _getTimeBasedQuote(),
-                              style: GoogleFonts.plusJakartaSans(
-                                fontSize: 13.5,
-                                color: textMuted,
-                                height: 1.45,
+                                ],
                               ),
-                            ),
-                          ],
+                              const SizedBox(height: 6),
+                              Text(
+                                _getTimeBasedQuote(),
+                                style: GoogleFonts.plusJakartaSans(
+                                  fontSize: 13.5,
+                                  color: textMuted,
+                                  height: 1.45,
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
                       const SizedBox(height: 16),
 
                       // Key Metrics (Stacked Bento Split)
-                      Text(
-                        _activityCountsUnavailable
-                            ? 'Recorded activity unavailable'
-                            : 'Recorded activity · last 30 days',
-                        style: GoogleFonts.plusJakartaSans(
-                          fontSize: 12,
-                          color: textMuted,
+                      _DashboardCascadeItem(
+                        index: 1,
+                        active: widget.isActive && _isForeground,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              _activityCountsUnavailable
+                                  ? 'Recorded activity unavailable'
+                                  : 'Recorded activity · last 30 days',
+                              style: GoogleFonts.plusJakartaSans(
+                                fontSize: 12,
+                                color: textMuted,
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            _buildMetricCards(
+                              isDark: isDark,
+                              isTablet: isTablet,
+                              blocked: _silencedCount,
+                              allowed: _allowedCount,
+                            ),
+                          ],
                         ),
-                      ),
-                      const SizedBox(height: 8),
-                      _buildMetricCards(
-                        isDark: isDark,
-                        isTablet: isTablet,
-                        blocked: _silencedCount,
-                        allowed: _allowedCount,
                       ),
                       const SizedBox(height: 16),
 
-                      QuickMuteAllCard(
-                        repository: widget.repository,
-                        isActive: widget.isActive && _isForeground,
-                        overnightStartMinutes:
-                            widget.repository.overnightStartMinutes,
-                        overnightEndMinutes:
-                            widget.repository.overnightEndMinutes,
-                        onOvernightTap: () => _runOvernightMuteAction(
-                          () => widget.repository.startOvernightMute(),
+                      _DashboardCascadeItem(
+                        index: 2,
+                        active: widget.isActive && _isForeground,
+                        child: QuickMuteAllCard(
+                          repository: widget.repository,
+                          isActive: widget.isActive && _isForeground,
+                          overnightStartMinutes:
+                              widget.repository.overnightStartMinutes,
+                          overnightEndMinutes:
+                              widget.repository.overnightEndMinutes,
+                          onOvernightTap: () => _runOvernightMuteAction(
+                            () => widget.repository.startOvernightMute(),
+                          ),
+                          onOvernightLongPress: widget.onOpenOvernightSettings,
+                          scheduledOvernightStart:
+                              widget
+                                  .repository
+                                  .scheduledGlobalMute
+                                  ?.startDateTime,
+                          scheduledOvernightEnd:
+                              widget
+                                  .repository
+                                  .scheduledGlobalMute
+                                  ?.endDateTime,
+                          onCancelScheduledOvernight: () =>
+                              _runOvernightMuteAction(
+                                () => widget.repository
+                                    .cancelScheduledOvernightMute(),
+                              ),
                         ),
-                        onOvernightLongPress: widget.onOpenOvernightSettings,
-                        scheduledOvernightStart:
-                            widget.repository.scheduledGlobalMute?.startDateTime,
-                        scheduledOvernightEnd:
-                            widget.repository.scheduledGlobalMute?.endDateTime,
-                        onCancelScheduledOvernight: () =>
-                            _runOvernightMuteAction(
-                              () => widget.repository
-                                  .cancelScheduledOvernightMute(),
-                            ),
                       ),
                     ],
                   );
@@ -2217,6 +2379,20 @@ class DashboardScreenState extends State<DashboardScreen>
                     onSecContainer: onSecContainer,
                   );
 
+                  final animatedDigest = _DashboardCascadeItem(
+                    index: 3,
+                    active: widget.isActive && _isForeground,
+                    child: TactilePress(
+                      enabled: widget.onOpenDigest != null,
+                      child: digestCard,
+                    ),
+                  );
+                  final animatedInsights = _DashboardCascadeItem(
+                    index: 4,
+                    active: widget.isActive && _isForeground,
+                    child: TactilePress(child: _buildInsightsCard()),
+                  );
+
                   if (isTablet) {
                     // Tablet Mode: 2-Column Bento Split Grid (5 : 7)
                     return SingleChildScrollView(
@@ -2236,9 +2412,9 @@ class DashboardScreenState extends State<DashboardScreen>
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
-                                digestCard,
+                                animatedDigest,
                                 const SizedBox(height: 16),
-                                _buildInsightsCard(),
+                                animatedInsights,
                               ],
                             ),
                           ),
@@ -2259,9 +2435,9 @@ class DashboardScreenState extends State<DashboardScreen>
                     children: [
                       leftColumnContent,
                       const SizedBox(height: 16),
-                      digestCard,
+                      animatedDigest,
                       const SizedBox(height: 16),
-                      _buildInsightsCard(),
+                      animatedInsights,
                     ],
                   );
                 },
