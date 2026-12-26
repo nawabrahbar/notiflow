@@ -149,6 +149,7 @@ When modifying an area below, add or update tests covering these paths:
 5. **Stable selectors and multi-pane uniqueness:** Prefer explicit `ValueKey(...)` finders on interactive rows/buttons. On wide-tablet master–detail layouts (such as `SettingsScreen` at `>= 900 dp`), verify that status pills, version strings, and action keys are not duplicated across both panes simultaneously.
 6. **Android JUnit discovery:** Keep every `@Test` method at class scope, not nested inside another test. Kotlin compilation can succeed for a nested annotated function while AndroidJUnitRunner rejects the entire test class. Execute instrumentation to verify discovery and SQLite behavior; compiling Android test sources alone does not run them.
 7. **Activity empty states:** Widget tests expecting an empty Activity or Digest must mock both native reads as successful empty lists. A missing bridge is a read error, not an empty database; test failure and retry separately.
+8. **Scrollable controls:** Bring the actual switch or button into view before tapping, not just its enclosing row. Check that the control is hit-testable when layouts can put it outside the viewport.
 
 ---
 

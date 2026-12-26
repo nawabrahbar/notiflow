@@ -70,7 +70,7 @@ When Notiflow silences an app during a rule window, the user has to open the Act
 *(Supersedes the original per-rule-end notification wording; `DigestPlanner.digestText` remains in code for compatibility while live posting uses `DigestPlanner.scheduledDigestText` via `DigestNotifier.postScheduledDailyDigest`.)*
 
 - Fires twice daily at the user's configured **Morning** (default `7:00 AM`) and **Evening** (default `7:00 PM`) times only when `getUnreviewedEndedWindowsInRange(slot.windowStartMs, slot.windowEndMs, nowMs)` returns at least one unreviewed ended window.
-- Stays completely silent when 0 unreviewed ended windows exist for that elapsed period.
+- Stays completely silent when 0 unreviewed ended windows exist for that elapsed period. The former importance-only preference is ignored.
 - If **Daily Catch-up Summary** is toggled off or `POST_NOTIFICATIONS` is denied, non-empty due windows in that slot are marked `DIGEST_SKIPPED` (`2`) so they are not posted later, while still appearing in `Activity → Digest`. Otherwise they are marked `DIGEST_SHOWN` (`1`) and posted on channel `catch_up_digest` (notification ID `7001`, `IMPORTANCE_DEFAULT`).
 - Wording (`DigestPlanner.scheduledDigestText`, using `DateFormat.getTimeFormat(context)` for `<start> – <end>`):
   - Title: `Quiet summary · <start> – <end>`
@@ -79,6 +79,7 @@ When Notiflow silences an app during a rule window, the user has to open the Act
 - Content after unlock: **app display names and counts only** (no sender names or message text).
 - Lock screen (`VISIBILITY_PRIVATE` public version): `Quiet summary · <total> silenced`.
 - Tapping opens **Activity → Digest**; tapping or dismissing the summary marks only the event versions included in that summary reviewed. New arrivals or updates after it was prepared remain unread. Reviewing or deleting in the app cancels notification `7001` if no shown-unreviewed events remain.
+- Legacy importance columns remain in the database without rewriting existing records. Sender names remain available for VIP shortcuts; see [`sender-rules-and-signal-digest.md`](sender-rules-and-signal-digest.md).
 
 ### 3.3 Notification permission
 

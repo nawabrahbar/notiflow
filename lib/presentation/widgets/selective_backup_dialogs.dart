@@ -270,9 +270,10 @@ Future<BackupExportSelection?> showBackupExportDialog(
     content: TextSpan(
       text: selection.activityCategories.isNotEmpty
           ? 'Activity logs may contain notification text and sender information. '
+                'VIP names and aliases are also included. '
                 'The backup is compressed and encoded, not securely encrypted. '
                 'Anyone with the file can decode it. Save and share it carefully.'
-          : 'This backup can reveal app names, schedules and preferences. '
+          : 'This backup can reveal VIP names and aliases, app names, schedules and preferences. '
                 'It is compressed and encoded, not securely encrypted. '
                 'Anyone with the file can decode it. Save and share it carefully.',
     ),
@@ -307,7 +308,7 @@ class _ExportSelectionSheetState extends State<_ExportSelectionSheet> {
         sheetSectionHeading(context, 'Always included', Icons.lock_outline),
         const SizedBox(height: 8),
         Text(
-          'Rules, apps and saved rules',
+          'Rules, apps, saved rules and global VIPs',
           style: Theme.of(context).textTheme.bodyMedium,
         ),
       ]),
@@ -415,6 +416,7 @@ class BackupImportDraft {
   Set<String>? insightPackages;
   Set<String> selectedCategories = {};
   bool settings = false;
+  bool globalVips = false;
   bool appCategories = false;
   bool includeInsights = false;
   bool vaultUninstalled = true;
@@ -448,6 +450,7 @@ class _ImportSelectionSheetState extends State<_ImportSelectionSheet> {
   late final Set<String> _insightPackages;
   final Set<String> _selectedCategories = {};
   bool _settings = false;
+  bool _globalVips = false;
   bool _appCategories = false;
   bool _includeInsights = false;
   bool _vaultUninstalled = true;
@@ -506,6 +509,8 @@ class _ImportSelectionSheetState extends State<_ImportSelectionSheet> {
     if (draft != null) {
       _selectedCategories.addAll(draft.selectedCategories);
       _settings = draft.settings;
+      _globalVips =
+          draft.globalVips && widget.backup.payload['globalVips'] is List;
       _appCategories = draft.appCategories;
       _includeInsights = draft.includeInsights;
       _vaultUninstalled = draft.vaultUninstalled;
@@ -523,6 +528,7 @@ class _ImportSelectionSheetState extends State<_ImportSelectionSheet> {
       draft.insightPackages = {..._insightPackages};
       draft.selectedCategories = {..._selectedCategories};
       draft.settings = _settings;
+      draft.globalVips = _globalVips;
       draft.appCategories = _appCategories;
       draft.includeInsights = _includeInsights;
       draft.vaultUninstalled = _vaultUninstalled;
@@ -536,6 +542,7 @@ class _ImportSelectionSheetState extends State<_ImportSelectionSheet> {
         rulePackages: Set.unmodifiable(_rulePackages),
         ruleMode: _rulesMode,
         importSettings: _settings,
+        importGlobalVips: _globalVips,
         importAppCategories: _appCategories,
         activityPackages: Set.unmodifiable(_activityPackages),
         activityCategories: Set.unmodifiable(_selectedCategories),
@@ -659,6 +666,7 @@ class _ImportSelectionSheetState extends State<_ImportSelectionSheet> {
         ...(activity!['categories'] as List).whereType<String>(),
     }.intersection(_categoryLabels.keys.toSet());
     final hasInsights = data['insights'] is Map;
+    final globalVips = data['globalVips'] as List?;
 
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -684,13 +692,36 @@ class _ImportSelectionSheetState extends State<_ImportSelectionSheet> {
             subtitle: Text(
               '${((data['appCategories'] as Map)['items'] as List).length} categories. '
               'Merge only: existing names, icons and manual assignments are kept. '
-              'Conflicting IDs are remapped; deleted built-in categories are not removed.',
+              'Conflicting IDs are remapped. Deleted built-in categories are not removed.',
               style: Theme.of(context).textTheme.bodySmall,
             ),
             onChanged: (value) =>
                 setState(() => _appCategories = value ?? false),
             contentPadding: EdgeInsets.zero,
           ),
+        if (globalVips != null) ...[
+          sheetPanel(context, [
+            CheckboxListTile(
+              key: const ValueKey('backup-import-global-vips'),
+              contentPadding: EdgeInsets.zero,
+              value: _globalVips,
+              title: Text('Global VIPs', style: _itemStyle),
+              subtitle: Text(
+                '${globalVips.length} VIPs. Applies to all Rules-managed profiles. '
+                'Merge updates matching IDs. Replace replaces the central list.',
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+              onChanged: (value) =>
+                  setState(() => _globalVips = value ?? false),
+            ),
+            if (_globalVips)
+              Text(
+                'Uses the Rules Merge/Replace choice below, independently of selected apps.',
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+          ]),
+          const SizedBox(height: 12),
+        ],
         Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [

@@ -53,8 +53,8 @@ class BackupCodec {
       json = utf8.decode(bytes.takeBytes());
     } else {
       throw const FormatException(
-        'Unsupported backup format. Import an encoded .notiflow backup; '
-        'plain JSON backups are no longer supported.',
+        'Unsupported backup format. Import an encoded .notiflow backup. '
+        'Plain JSON backups are no longer supported.',
       );
     }
     final decoded = jsonDecode(json);

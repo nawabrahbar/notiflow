@@ -15,8 +15,30 @@ Before changing the UI, read [`docs/ui-design-protocol.md`](docs/ui-design-proto
 [`docs/ui-component-inventory.md`](docs/ui-component-inventory.md), and the
 relevant feature and component design documentation.
 
+For repeated equivalent UI elements, use one reusable component or template
+across their applicable uses, not separate copies or decoration alone when the
+whole control is shared. Preserve genuinely different roles and behaviors
+with appropriate variants, and check every affected use.
+
+For new or revised bottom sheets, compare the complete sheet against the
+relevant reference, including its top handle, themed surface, and spacing
+above the heading. Reuse shared elements and add a focused layout regression
+test; do not omit the handle or let the heading touch the sheet's top edge.
+Preserve the sheet's existing dismissal and pending-operation behavior.
+
+For every UI change, perform the visual-consistency review and pre-install
+gate in [`docs/ui-design-protocol.md`](docs/ui-design-protocol.md). Review
+controls together in context, not only against their individual references.
+Do not install a UI change on the phone if that review is incomplete or a
+relevant inconsistency remains unresolved. Phone inspection still requires the
+user's explicit permission.
+
 Use app display names, never package identifiers, in user-facing app lists,
 summaries, and dialogs.
+
+Never use semicolons in user-facing app text, descriptions, messages, or
+notifications. Rewrite the copy as clear sentences instead. Preserve
+semicolons in technical syntax and compatibility data when needed.
 
 When adding or changing locally stored user data or app settings, update and
 verify Reset All as described in [`docs/reset-all-protocol.md`](docs/reset-all-protocol.md).
@@ -78,14 +100,22 @@ changes; build a fresh APK when needed. Never install an old or unverified build
 Always install a verified debuggable APK for phone testing so database access
 and device tests are available.
 After app changes, install the verified current build on the connected phone
-and launch it, without uninstalling. If an in-place update fails, stop and
-inform the user.
+and immediately launch it after a successful install, without uninstalling.
+If subsequent device tests stop the app, launch it again afterward. If an
+in-place update fails, stop and inform the user.
 
 Installing and launching the app does not authorize phone inspection. Only
 inspect the phone when the user explicitly asks. Do not automatically capture
 screenshots or recordings, dump UI hierarchies, inspect screen contents, or
 simulate taps, swipes, or typing for verification after a build or launch.
 Otherwise, use targeted automated tests and build checks for verification.
+
+When asked for manual test steps, identify the changes in the app version
+installed on the device using available build and installation evidence.
+Give UI navigation directions, the actions to perform, and the expected
+behavior to validate for each relevant change. If the installed version or
+its changes cannot be confirmed, state the uncertainty rather than guessing.
+A request for steps alone does not authorize phone-screen inspection.
 
 Use app display names, never package identifiers, in user-facing app lists,
 summaries, and dialogs.

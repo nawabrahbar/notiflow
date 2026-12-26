@@ -9,6 +9,7 @@ import '../../data/repositories/schedule_repository.dart';
 import '../../data/services/backup_inspection.dart';
 import '../../domain/models/managed_app.dart';
 import '../../domain/models/import_report.dart';
+import '../../domain/models/global_vip.dart';
 import '../theme/app_theme.dart';
 import '../widgets/app_toast.dart';
 import '../widgets/app_dialog.dart';
@@ -524,6 +525,11 @@ Future<bool> importSelectiveBackupWithUi(
       AppToast.showOn(overlay, message: message, type: AppToastType.error);
   try {
     final backup = await repository.inspectBackupForImport(rawContent);
+    final globalVips = (backup.payload['globalVips'] as List? ?? const [])
+        .map(
+          (item) => GlobalVip.fromJson(Map<String, dynamic>.from(item as Map)),
+        )
+        .toList();
     if (!context.mounted) return false;
     final draft = BackupImportDraft();
     late BackupImportSelection selection;
@@ -542,6 +548,7 @@ Future<bool> importSelectiveBackupWithUi(
           selection.activityPackages.isNotEmpty;
       final hasOptional =
           selection.importAppCategories ||
+          selection.importGlobalVips ||
           selection.importSettings ||
           hasActivitySelection ||
           selection.insightsPackages.isNotEmpty;
@@ -661,12 +668,39 @@ Future<bool> importSelectiveBackupWithUi(
         title: 'Review restore',
         isImportReview: true,
         reviewSections: [
+          if (backup.payload['globalVips'] is List)
+            BackupReviewSection(
+              title: 'GLOBAL VIPS',
+              icon: Icons.star_outline_rounded,
+              items: [
+                if (selection.importGlobalVips)
+                  for (final vip in globalVips)
+                    (
+                      label: [
+                        vip.name,
+                        if (vip.aliases.isNotEmpty)
+                          'Aliases: ${vip.aliases.join(', ')}',
+                        if (!vip.enabled) 'Disabled',
+                      ].join(' · '),
+                      icon: Icons.star_border_rounded,
+                    ),
+              ],
+              mode: selection.importGlobalVips
+                  ? modeNameFor(selection.ruleMode)
+                  : null,
+              content: !selection.importGlobalVips
+                  ? 'None selected. Current global VIPs are kept.'
+                  : selection.ruleMode == BackupDataMode.replace
+                  ? 'Replaces the entire global VIP list, including when the backup list is empty. '
+                        'Applies across Rules-managed profiles.'
+                  : 'Updates matching IDs and adds new VIPs across Rules-managed profiles.',
+            ),
           BackupReviewSection(
             title: 'APP CATEGORIES',
             icon: Icons.category_outlined,
             content: selection.importAppCategories
                 ? 'Merge category definitions and manual assignments. Existing '
-                      'names, icons and assignments are kept; conflicting IDs are '
+                      'names, icons and assignments are kept. Conflicting IDs are '
                       'remapped. No local categories are deleted.'
                 : 'None selected.',
           ),
@@ -806,6 +840,7 @@ Future<bool> importSelectiveBackupWithUi(
         selection.activityCategories.isNotEmpty &&
         selection.activityPackages.isNotEmpty;
     final report = ImportReport(
+      globalVipsRestored: selection.importGlobalVips ? globalVips.length : null,
       appCategoriesRestored: selection.importAppCategories,
       imported: [
         for (final app in result.rulePlan.apps)

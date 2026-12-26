@@ -54,6 +54,8 @@
 - **Create / Edit Category Bottom Sheet (`showAppCategoryEditorSheet`):**
   - Opened by Settings' Add category or Edit controls, with the shared icon-led sheet heading, drag handle, scrollable content and safe-area padding. Total height is capped at 85% of the screen and width at 640 dp; keyboard space is reserved and actions wrap for enlarged text.
   - **Name field:** Required, trimmed, max 30 characters, case-insensitive unique against `All apps` and all existing categories. Inline validation errors appear for empty, over-length, or duplicate names.
+  - The name field uses the shared compact sheet input component also used by
+    the VIP editor; its validation remains category-specific.
   - Opening Add or Edit does not focus the name field or open the keyboard automatically. Tap the name field to start typing.
   - Both sheets leave 20 dp below the heading before the name field.
   - **Icon picker:** 20 curated Material icons (`44 × 44 dp` touch targets with semantic labels).

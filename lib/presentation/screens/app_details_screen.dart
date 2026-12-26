@@ -3,7 +3,6 @@ import 'package:google_fonts/google_fonts.dart';
 
 import '../../data/repositories/schedule_repository.dart';
 import '../../data/services/installed_apps_cache.dart';
-import '../../domain/engine/app_category.dart';
 import '../../domain/models/managed_app.dart';
 import '../../domain/models/schedule_rule.dart';
 import '../../domain/models/temporary_override.dart';
@@ -180,9 +179,7 @@ class AppDetailsScreen extends StatelessWidget {
               icon: const Icon(Icons.check_rounded, size: 20),
               label: Text(
                 'Done',
-                style: GoogleFonts.plusJakartaSans(
-                  fontWeight: FontWeight.w700,
-                ),
+                style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w700),
               ),
             ),
             appBar: PreferredSize(
@@ -208,341 +205,15 @@ class AppDetailsScreen extends StatelessWidget {
             ),
             body: HeaderScrollTransition(
               child: LayoutBuilder(
-              builder: (context, constraints) {
-                final isTablet = constraints.maxWidth >= 600;
+                builder: (context, constraints) {
+                  final isTablet = constraints.maxWidth >= 600;
 
-                final leftCardColumn = Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    // Top Profile Card: App Icon, Name, Category, Master Switch
-                    Container(
-                      padding: const EdgeInsets.all(18),
-                      decoration: BoxDecoration(
-                        color: cardBg,
-                        borderRadius: BorderRadius.circular(16),
-                        border: Border.all(color: borderCol),
-                        boxShadow: [
-                          BoxShadow(
-                            color: Colors.black.withValues(
-                              alpha: isDark ? 0.2 : 0.03,
-                            ),
-                            blurRadius: 4,
-                            offset: const Offset(0, 1),
-                          ),
-                        ],
-                      ),
-                      child: Row(
-                        children: [
-                          Container(
-                            width: 52,
-                            height: 52,
-                            decoration: BoxDecoration(
-                              color: isDark
-                                  ? AppTheme.darkSurfaceContainer
-                                  : AppTheme.lightSurfaceContainer,
-                              borderRadius: BorderRadius.circular(14),
-                              border: Border.all(color: borderCol, width: 1.0),
-                            ),
-                            clipBehavior: Clip.antiAlias,
-                            child: currentApp.iconBytes != null
-                                ? Image.memory(
-                                    currentApp.iconBytes!,
-                                    width: 52,
-                                    height: 52,
-                                    fit: BoxFit.cover,
-                                  )
-                                : Icon(
-                                    appIconFallback(
-                                      currentApp.displayName,
-                                      context: AppIconContext.details,
-                                    ),
-                                    color: textMain,
-                                    size: 26,
-                                  ),
-                          ),
-                          const SizedBox(width: 14),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  currentApp.displayName,
-                                  style: GoogleFonts.plusJakartaSans(
-                                    fontSize: 18,
-                                    fontWeight: FontWeight.w700,
-                                    color: textMain,
-                                    letterSpacing: -0.3,
-                                  ),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  category,
-                                  style: GoogleFonts.plusJakartaSans(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w500,
-                                    color: textMuted,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          StitchSwitch(
-                            value: currentApp.enabled,
-                            onChanged: (val) => repository.toggleAppMonitoring(
-                              currentApp.id,
-                              val,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-
-                    const SizedBox(height: 22),
-
-                    // Quick Temporary Block
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Flexible(
-                          child: Text(
-                            'QUICK TEMPORARY BLOCK',
-                            style: GoogleFonts.plusJakartaSans(
-                              fontSize: 11.5,
-                              fontWeight: FontWeight.w700,
-                              letterSpacing: 0.8,
-                              color: textMuted,
-                            ),
-                          ),
-                        ),
-                        if (override != null && override.isActive)
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 7,
-                              vertical: 2,
-                            ),
-                            decoration: BoxDecoration(
-                              color: isDark
-                                  ? AppTheme.signalHeld.withValues(alpha: 0.2)
-                                  : const Color(0xFFFEE2E2),
-                              borderRadius: BorderRadius.circular(4),
-                              border: Border.all(
-                                color: AppTheme.signalHeld.withValues(
-                                  alpha: 0.4,
-                                ),
-                              ),
-                            ),
-                            child: Text(
-                              _formatRemainingBadge(override.remainingMinutes),
-                              style: GoogleFonts.plusJakartaSans(
-                                fontSize: 10,
-                                fontWeight: FontWeight.w800,
-                                letterSpacing: 0.5,
-                                color: AppTheme.signalHeld,
-                              ),
-                            ),
-                          ),
-                      ],
-                    ),
-                    const SizedBox(height: 10),
-                    Builder(
-                      builder: (context) {
-                        final isStandardPill =
-                            override != null &&
-                            override.mode == OverrideMode.block &&
-                            (override.durationMinutes == 15 ||
-                                override.durationMinutes == 30 ||
-                                override.durationMinutes == 60);
-
-                        final isCustomActive =
-                            override != null &&
-                            override.mode == OverrideMode.block &&
-                            !isStandardPill;
-
-                        final customHours = isCustomActive
-                            ? (override.durationMinutes / 60).round()
-                            : null;
-                        final customPillLabel = isCustomActive
-                            ? (customHours != null && customHours >= 1
-                                  ? '${customHours}h Mute'
-                                  : '${override.durationMinutes}m Mute')
-                            : '+ Custom';
-
-                        return Row(
-                          children: [
-                            _buildOverridePill(
-                              label: '15m Mute',
-                              isActive:
-                                  override?.mode == OverrideMode.block &&
-                                  override?.durationMinutes == 15,
-                              onTap: () {
-                                if (override?.mode == OverrideMode.block &&
-                                    override?.durationMinutes == 15) {
-                                  repository.clearOverride(currentApp.id);
-                                  AppToast.show(
-                                    context,
-                                    message:
-                                        'Cleared temporary override for "${currentApp.displayName}"',
-                                    type: AppToastType.info,
-                                  );
-                                } else {
-                                  repository.setTemporaryMute(
-                                    appId: currentApp.id,
-                                    duration: const Duration(minutes: 15),
-                                  );
-                                  AppToast.show(context, message: 'Muted "${currentApp.displayName}" for 15 minutes');
-                                }
-                              },
-                              isDark: isDark,
-                              primaryCol: primaryCol,
-                              cardBg: cardBg,
-                              borderCol: borderCol,
-                              textMain: textMain,
-                            ),
-                            const SizedBox(width: 8),
-                            _buildOverridePill(
-                              label: '30m Mute',
-                              isActive:
-                                  override?.mode == OverrideMode.block &&
-                                  override?.durationMinutes == 30,
-                              onTap: () {
-                                if (override?.mode == OverrideMode.block &&
-                                    override?.durationMinutes == 30) {
-                                  repository.clearOverride(currentApp.id);
-                                  AppToast.show(
-                                    context,
-                                    message:
-                                        'Cleared temporary override for "${currentApp.displayName}"',
-                                    type: AppToastType.info,
-                                  );
-                                } else {
-                                  repository.setTemporaryMute(
-                                    appId: currentApp.id,
-                                    duration: const Duration(minutes: 30),
-                                  );
-                                  AppToast.show(context, message: 'Muted "${currentApp.displayName}" for 30 minutes');
-                                }
-                              },
-                              isDark: isDark,
-                              primaryCol: primaryCol,
-                              cardBg: cardBg,
-                              borderCol: borderCol,
-                              textMain: textMain,
-                            ),
-                            const SizedBox(width: 8),
-                            _buildOverridePill(
-                              label: '1h Mute',
-                              isActive:
-                                  override?.mode == OverrideMode.block &&
-                                  override?.durationMinutes == 60,
-                              onTap: () {
-                                if (override?.mode == OverrideMode.block &&
-                                    override?.durationMinutes == 60) {
-                                  repository.clearOverride(currentApp.id);
-                                  AppToast.show(
-                                    context,
-                                    message:
-                                        'Cleared temporary override for "${currentApp.displayName}"',
-                                    type: AppToastType.info,
-                                  );
-                                } else {
-                                  repository.setTemporaryMute(
-                                    appId: currentApp.id,
-                                    duration: const Duration(hours: 1),
-                                  );
-                                  AppToast.show(context, message: 'Muted "${currentApp.displayName}" for 1 hour');
-                                }
-                              },
-                              isDark: isDark,
-                              primaryCol: primaryCol,
-                              cardBg: cardBg,
-                              borderCol: borderCol,
-                              textMain: textMain,
-                            ),
-                            const SizedBox(width: 8),
-                            _buildOverridePill(
-                              label: customPillLabel,
-                              isActive: isCustomActive,
-                              onTap: () {
-                                if (isCustomActive) {
-                                  repository.clearOverride(currentApp.id);
-                                  AppToast.show(
-                                    context,
-                                    message:
-                                        'Cleared temporary override for "${currentApp.displayName}"',
-                                    type: AppToastType.info,
-                                  );
-                                } else {
-                                  _showCustomMuteDialog(
-                                    context,
-                                    repository,
-                                    currentApp,
-                                    isDark: isDark,
-                                    primaryCol: primaryCol,
-                                    cardBg: cardBg,
-                                    borderCol: borderCol,
-                                    textMain: textMain,
-                                    textMuted: textMuted,
-                                  );
-                                }
-                              },
-                              isDark: isDark,
-                              primaryCol: primaryCol,
-                              cardBg: cardBg,
-                              borderCol: borderCol,
-                              textMain: textMain,
-                            ),
-                          ],
-                        );
-                      },
-                    ),
-                    if (override != null) ...[
-                      const SizedBox(height: 8),
-                      TextButton.icon(
-                        onPressed: () {
-                          repository.clearOverride(currentApp.id);
-                          AppToast.show(
-                            context,
-                            message:
-                                'Cleared temporary override for "${currentApp.displayName}"',
-                            type: AppToastType.info,
-                          );
-                        },
-                        icon: const Icon(Icons.refresh_rounded, size: 16),
-                        label: const Text('Clear Temporary Override'),
-                        style: TextButton.styleFrom(
-                          foregroundColor: primaryCol,
-                        ),
-                      ),
-                    ],
-                  ],
-                );
-
-                final rightRulesColumn = Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    // Active Schedule Rules (N) Section
-                    Text(
-                      'ACTIVE SCHEDULE RULES (${rules.length})',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: GoogleFonts.plusJakartaSans(
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: 0.8,
-                        color: textMuted,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-
-                    // Multi-Schedule Rules List
-                    if (rules.isEmpty) ...[
+                  final leftCardColumn = Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      // Top Profile Card: App Icon, Name, Category, Master Switch
                       Container(
-                        padding: const EdgeInsets.symmetric(
-                          vertical: 28,
-                          horizontal: 16,
-                        ),
+                        padding: const EdgeInsets.all(18),
                         decoration: BoxDecoration(
                           color: cardBg,
                           borderRadius: BorderRadius.circular(16),
@@ -557,62 +228,333 @@ class AppDetailsScreen extends StatelessWidget {
                             ),
                           ],
                         ),
-                        child: Column(
+                        child: Row(
                           children: [
-                            Icon(
-                              Icons.event_busy_rounded,
-                              color: textMuted,
-                              size: 36,
+                            Container(
+                              width: 52,
+                              height: 52,
+                              decoration: BoxDecoration(
+                                color: isDark
+                                    ? AppTheme.darkSurfaceContainer
+                                    : AppTheme.lightSurfaceContainer,
+                                borderRadius: BorderRadius.circular(14),
+                                border: Border.all(
+                                  color: borderCol,
+                                  width: 1.0,
+                                ),
+                              ),
+                              clipBehavior: Clip.antiAlias,
+                              child: currentApp.iconBytes != null
+                                  ? Image.memory(
+                                      currentApp.iconBytes!,
+                                      width: 52,
+                                      height: 52,
+                                      fit: BoxFit.cover,
+                                    )
+                                  : Icon(
+                                      appIconFallback(
+                                        currentApp.displayName,
+                                        context: AppIconContext.details,
+                                      ),
+                                      color: textMain,
+                                      size: 26,
+                                    ),
                             ),
-                            const SizedBox(height: 10),
-                            Text(
-                              'No schedule rules configured',
-                              style: GoogleFonts.plusJakartaSans(
-                                fontWeight: FontWeight.w700,
-                                color: textMain,
-                                fontSize: 15,
+                            const SizedBox(width: 14),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    currentApp.displayName,
+                                    style: GoogleFonts.plusJakartaSans(
+                                      fontSize: 18,
+                                      fontWeight: FontWeight.w700,
+                                      color: textMain,
+                                      letterSpacing: -0.3,
+                                    ),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    category,
+                                    style: GoogleFonts.plusJakartaSans(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w500,
+                                      color: textMuted,
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
-                            const SizedBox(height: 4),
-                            Text(
-                              'Define custom quiet hours to automatically silence notifications.',
-                              style: GoogleFonts.plusJakartaSans(
-                                fontSize: 13,
-                                color: textMuted,
-                              ),
-                              textAlign: TextAlign.center,
+                            StitchSwitch(
+                              value: currentApp.enabled,
+                              onChanged: (val) => repository
+                                  .toggleAppMonitoring(currentApp.id, val),
                             ),
                           ],
                         ),
                       ),
-                    ] else ...[
-                      ...rules.map((rule) {
-                        final isBlock =
-                            rule.mode == ScheduleMode.blockDuring ||
-                            rule.mode == ScheduleMode.allDayBlock;
-                        final isAllDayBlock =
-                            rule.mode == ScheduleMode.allDayBlock;
-                        final isPermanent =
-                            isAllDayBlock && rule.daysOfWeek.length == 7;
-                        final isAllDay =
-                            isAllDayBlock ||
-                            rule.mode == ScheduleMode.allDayAllow;
-                        final scheduleWindowText = isPermanent
-                            ? 'All day · Every day'
-                            : isAllDay
-                            ? 'All day · ${_formatDaysSummary(rule.daysOfWeek)}'
-                            : '${repository.formatTime(rule.startTime)} → ${repository.formatTime(rule.endTime)}';
-                        final badgeLabel = isPermanent
-                            ? 'PERMANENT'
-                            : isAllDayBlock
-                            ? 'All-Day Block'
-                            : isBlock
-                            ? 'Silent Hold'
-                            : 'Allow Window';
 
-                        return Container(
-                          margin: const EdgeInsets.only(bottom: 12),
-                          padding: const EdgeInsets.all(16),
+                      const SizedBox(height: 22),
+
+                      // Quick Temporary Block
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Flexible(
+                            child: Text(
+                              'QUICK TEMPORARY BLOCK',
+                              style: GoogleFonts.plusJakartaSans(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: 0.8,
+                                color: textMuted,
+                              ),
+                            ),
+                          ),
+                          if (override != null && override.isActive)
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 7,
+                                vertical: 2,
+                              ),
+                              decoration: BoxDecoration(
+                                color: isDark
+                                    ? AppTheme.signalHeld.withValues(alpha: 0.2)
+                                    : const Color(0xFFFEE2E2),
+                                borderRadius: BorderRadius.circular(4),
+                                border: Border.all(
+                                  color: AppTheme.signalHeld.withValues(
+                                    alpha: 0.4,
+                                  ),
+                                ),
+                              ),
+                              child: Text(
+                                _formatRemainingBadge(
+                                  override.remainingMinutes,
+                                ),
+                                style: GoogleFonts.plusJakartaSans(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w800,
+                                  letterSpacing: 0.5,
+                                  color: AppTheme.signalHeld,
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      Builder(
+                        builder: (context) {
+                          final isStandardPill =
+                              override != null &&
+                              override.mode == OverrideMode.block &&
+                              (override.durationMinutes == 15 ||
+                                  override.durationMinutes == 30 ||
+                                  override.durationMinutes == 60);
+
+                          final isCustomActive =
+                              override != null &&
+                              override.mode == OverrideMode.block &&
+                              !isStandardPill;
+
+                          final customHours = isCustomActive
+                              ? (override.durationMinutes / 60).round()
+                              : null;
+                          final customPillLabel = isCustomActive
+                              ? (customHours != null && customHours >= 1
+                                    ? '${customHours}h Mute'
+                                    : '${override.durationMinutes}m Mute')
+                              : '+ Custom';
+
+                          return Row(
+                            children: [
+                              _buildOverridePill(
+                                label: '15m Mute',
+                                isActive:
+                                    override?.mode == OverrideMode.block &&
+                                    override?.durationMinutes == 15,
+                                onTap: () {
+                                  if (override?.mode == OverrideMode.block &&
+                                      override?.durationMinutes == 15) {
+                                    repository.clearOverride(currentApp.id);
+                                    AppToast.show(
+                                      context,
+                                      message:
+                                          'Cleared temporary override for "${currentApp.displayName}"',
+                                      type: AppToastType.info,
+                                    );
+                                  } else {
+                                    repository.setTemporaryMute(
+                                      appId: currentApp.id,
+                                      duration: const Duration(minutes: 15),
+                                    );
+                                    AppToast.show(
+                                      context,
+                                      message:
+                                          'Muted "${currentApp.displayName}" for 15 minutes',
+                                    );
+                                  }
+                                },
+                                isDark: isDark,
+                                primaryCol: primaryCol,
+                                cardBg: cardBg,
+                                borderCol: borderCol,
+                                textMain: textMain,
+                              ),
+                              const SizedBox(width: 8),
+                              _buildOverridePill(
+                                label: '30m Mute',
+                                isActive:
+                                    override?.mode == OverrideMode.block &&
+                                    override?.durationMinutes == 30,
+                                onTap: () {
+                                  if (override?.mode == OverrideMode.block &&
+                                      override?.durationMinutes == 30) {
+                                    repository.clearOverride(currentApp.id);
+                                    AppToast.show(
+                                      context,
+                                      message:
+                                          'Cleared temporary override for "${currentApp.displayName}"',
+                                      type: AppToastType.info,
+                                    );
+                                  } else {
+                                    repository.setTemporaryMute(
+                                      appId: currentApp.id,
+                                      duration: const Duration(minutes: 30),
+                                    );
+                                    AppToast.show(
+                                      context,
+                                      message:
+                                          'Muted "${currentApp.displayName}" for 30 minutes',
+                                    );
+                                  }
+                                },
+                                isDark: isDark,
+                                primaryCol: primaryCol,
+                                cardBg: cardBg,
+                                borderCol: borderCol,
+                                textMain: textMain,
+                              ),
+                              const SizedBox(width: 8),
+                              _buildOverridePill(
+                                label: '1h Mute',
+                                isActive:
+                                    override?.mode == OverrideMode.block &&
+                                    override?.durationMinutes == 60,
+                                onTap: () {
+                                  if (override?.mode == OverrideMode.block &&
+                                      override?.durationMinutes == 60) {
+                                    repository.clearOverride(currentApp.id);
+                                    AppToast.show(
+                                      context,
+                                      message:
+                                          'Cleared temporary override for "${currentApp.displayName}"',
+                                      type: AppToastType.info,
+                                    );
+                                  } else {
+                                    repository.setTemporaryMute(
+                                      appId: currentApp.id,
+                                      duration: const Duration(hours: 1),
+                                    );
+                                    AppToast.show(
+                                      context,
+                                      message:
+                                          'Muted "${currentApp.displayName}" for 1 hour',
+                                    );
+                                  }
+                                },
+                                isDark: isDark,
+                                primaryCol: primaryCol,
+                                cardBg: cardBg,
+                                borderCol: borderCol,
+                                textMain: textMain,
+                              ),
+                              const SizedBox(width: 8),
+                              _buildOverridePill(
+                                label: customPillLabel,
+                                isActive: isCustomActive,
+                                onTap: () {
+                                  if (isCustomActive) {
+                                    repository.clearOverride(currentApp.id);
+                                    AppToast.show(
+                                      context,
+                                      message:
+                                          'Cleared temporary override for "${currentApp.displayName}"',
+                                      type: AppToastType.info,
+                                    );
+                                  } else {
+                                    _showCustomMuteDialog(
+                                      context,
+                                      repository,
+                                      currentApp,
+                                      isDark: isDark,
+                                      primaryCol: primaryCol,
+                                      cardBg: cardBg,
+                                      borderCol: borderCol,
+                                      textMain: textMain,
+                                      textMuted: textMuted,
+                                    );
+                                  }
+                                },
+                                isDark: isDark,
+                                primaryCol: primaryCol,
+                                cardBg: cardBg,
+                                borderCol: borderCol,
+                                textMain: textMain,
+                              ),
+                            ],
+                          );
+                        },
+                      ),
+                      if (override != null) ...[
+                        const SizedBox(height: 8),
+                        TextButton.icon(
+                          onPressed: () {
+                            repository.clearOverride(currentApp.id);
+                            AppToast.show(
+                              context,
+                              message:
+                                  'Cleared temporary override for "${currentApp.displayName}"',
+                              type: AppToastType.info,
+                            );
+                          },
+                          icon: const Icon(Icons.refresh_rounded, size: 16),
+                          label: const Text('Clear Temporary Override'),
+                          style: TextButton.styleFrom(
+                            foregroundColor: primaryCol,
+                          ),
+                        ),
+                      ],
+                    ],
+                  );
+
+                  final rightRulesColumn = Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      // Active Schedule Rules (N) Section
+                      Text(
+                        'ACTIVE SCHEDULE RULES (${rules.length})',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: GoogleFonts.plusJakartaSans(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: 0.8,
+                          color: textMuted,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+
+                      // Multi-Schedule Rules List
+                      if (rules.isEmpty) ...[
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            vertical: 28,
+                            horizontal: 16,
+                          ),
                           decoration: BoxDecoration(
                             color: cardBg,
                             borderRadius: BorderRadius.circular(16),
@@ -628,237 +570,85 @@ class AppDetailsScreen extends StatelessWidget {
                             ],
                           ),
                           child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Row(
-                                mainAxisAlignment:
-                                    MainAxisAlignment.spaceBetween,
-                                children: [
-                                  Expanded(
-                                    child: GestureDetector(
-                                      onTap: () {
-                                        Navigator.push(
-                                          context,
-                                          MaterialPageRoute(
-                                            builder: (_) =>
-                                                ScheduleEditorScreen(
-                                                  repository: repository,
-                                                  targetApp: currentApp,
-                                                  existingRule: rule,
-                                                ),
-                                          ),
-                                        );
-                                      },
-                                      behavior: HitTestBehavior.opaque,
-                                      child: Row(
-                                        children: [
-                                          Container(
-                                            width: 36,
-                                            height: 36,
-                                            decoration: BoxDecoration(
-                                              color: secondaryContainerCol
-                                                  .withValues(alpha: 0.7),
-                                              borderRadius:
-                                                  BorderRadius.circular(10),
-                                              border: Border.all(
-                                                color: onSecondaryContainerCol
-                                                    .withValues(alpha: 0.25),
-                                              ),
-                                            ),
-                                            child: Icon(
-                                              isAllDayBlock
-                                                  ? Icons.all_inclusive_rounded
-                                                  : rule.isOvernight
-                                                  ? Icons.nights_stay_rounded
-                                                  : Icons.schedule_rounded,
-                                              size: 18,
-                                              color: onSecondaryContainerCol,
-                                            ),
-                                          ),
-                                          const SizedBox(width: 10),
-                                          Expanded(
-                                            child: Column(
-                                              crossAxisAlignment:
-                                                  CrossAxisAlignment.start,
-                                              children: [
-                                                Text(
-                                                  (rule.name != null &&
-                                                          rule.name!
-                                                              .trim()
-                                                              .isNotEmpty)
-                                                      ? rule.name!.trim()
-                                                      : (isPermanent
-                                                            ? 'Permanent Block'
-                                                            : isBlock
-                                                            ? 'Silent Hold Window'
-                                                            : 'Allow Window'),
-                                                  maxLines: 1,
-                                                  overflow:
-                                                      TextOverflow.ellipsis,
-                                                  style:
-                                                      GoogleFonts.plusJakartaSans(
-                                                        fontSize: 15,
-                                                        fontWeight:
-                                                            FontWeight.w700,
-                                                        color: textMain,
-                                                      ),
-                                                ),
-                                                const SizedBox(height: 2),
-                                                Row(
-                                                  children: [
-                                                    Icon(
-                                                      isAllDayBlock
-                                                          ? Icons
-                                                                .all_inclusive_rounded
-                                                          : Icons
-                                                                .schedule_rounded,
-                                                      size: 13,
-                                                      color: textMuted,
-                                                    ),
-                                                    const SizedBox(width: 4),
-                                                    Flexible(
-                                                      child: Text(
-                                                        scheduleWindowText,
-                                                        maxLines: 1,
-                                                        overflow: TextOverflow
-                                                            .ellipsis,
-                                                        style:
-                                                            GoogleFonts.plusJakartaSans(
-                                                              fontSize: 12.5,
-                                                              fontWeight:
-                                                                  FontWeight
-                                                                      .w500,
-                                                              color: textMuted,
-                                                            ),
-                                                      ),
-                                                    ),
-                                                    if (!isAllDay &&
-                                                        rule.isOvernight) ...[
-                                                      const SizedBox(width: 6),
-                                                      Container(
-                                                        padding:
-                                                            const EdgeInsets.symmetric(
-                                                              horizontal: 5,
-                                                              vertical: 1,
-                                                            ),
-                                                        decoration: BoxDecoration(
-                                                          color: cardBgHighest,
-                                                          borderRadius:
-                                                              BorderRadius.circular(
-                                                                4,
-                                                              ),
-                                                        ),
-                                                        child: Text(
-                                                          '+1 DAY',
-                                                          style:
-                                                              GoogleFonts.plusJakartaSans(
-                                                                fontSize: 9,
-                                                                fontWeight:
-                                                                    FontWeight
-                                                                        .w700,
-                                                                color:
-                                                                    primaryCol,
-                                                              ),
-                                                        ),
-                                                      ),
-                                                    ],
-                                                  ],
-                                                ),
-                                              ],
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  ),
-                                  const SizedBox(width: 8),
-                                  StitchSwitch(
-                                    value: rule.enabled,
-                                    onChanged: (val) => repository
-                                        .toggleRuleEnabled(rule.id, val),
-                                  ),
-                                ],
+                              Icon(
+                                Icons.event_busy_rounded,
+                                color: textMuted,
+                                size: 36,
                               ),
                               const SizedBox(height: 10),
-                              Row(
-                                children: [
-                                  Expanded(
-                                    child: Row(
-                                      children: [
-                                        Container(
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 8,
-                                            vertical: 3,
-                                          ),
-                                          decoration: BoxDecoration(
-                                            color: isBlock
-                                                ? secondaryContainerCol
-                                                : (isDark
-                                                      ? const Color(0xFF052E16)
-                                                      : const Color(
-                                                          0xFFDCFCE7,
-                                                        )),
-                                            borderRadius: BorderRadius.circular(
-                                              20,
-                                            ),
-                                          ),
-                                          child: Row(
-                                            mainAxisSize: MainAxisSize.min,
-                                            children: [
-                                              Container(
-                                                width: 5,
-                                                height: 5,
-                                                decoration: BoxDecoration(
-                                                  color: isBlock
-                                                      ? onSecondaryContainerCol
-                                                      : const Color(0xFF22C55E),
-                                                  shape: BoxShape.circle,
-                                                ),
-                                              ),
-                                              const SizedBox(width: 5),
-                                              Text(
-                                                badgeLabel,
-                                                style: GoogleFonts.plusJakartaSans(
-                                                  fontSize: 11.5,
-                                                  fontWeight: FontWeight.w700,
-                                                  color: isBlock
-                                                      ? onSecondaryContainerCol
-                                                      : const Color(0xFF16A34A),
-                                                ),
-                                              ),
-                                            ],
-                                          ),
-                                        ),
-                                        const SizedBox(width: 8),
-                                        Flexible(
-                                          child: Text(
-                                            isPermanent
-                                                ? '24/7'
-                                                : _formatDaysSummary(
-                                                    rule.daysOfWeek,
-                                                  ),
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: GoogleFonts.plusJakartaSans(
-                                              fontSize: 12,
-                                              color: textMuted,
-                                            ),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
+                              Text(
+                                'No schedule rules configured',
+                                style: GoogleFonts.plusJakartaSans(
+                                  fontWeight: FontWeight.w700,
+                                  color: textMain,
+                                  fontSize: 15,
+                                ),
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                'Define custom quiet hours to automatically silence notifications.',
+                                style: GoogleFonts.plusJakartaSans(
+                                  fontSize: 13,
+                                  color: textMuted,
+                                ),
+                                textAlign: TextAlign.center,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ] else ...[
+                        ...rules.map((rule) {
+                          final isBlock =
+                              rule.mode == ScheduleMode.blockDuring ||
+                              rule.mode == ScheduleMode.allDayBlock;
+                          final isAllDayBlock =
+                              rule.mode == ScheduleMode.allDayBlock;
+                          final isPermanent =
+                              isAllDayBlock && rule.daysOfWeek.length == 7;
+                          final isAllDay =
+                              isAllDayBlock ||
+                              rule.mode == ScheduleMode.allDayAllow;
+                          final scheduleWindowText = isPermanent
+                              ? 'All day · Every day'
+                              : isAllDay
+                              ? 'All day · ${_formatDaysSummary(rule.daysOfWeek)}'
+                              : '${repository.formatTime(rule.startTime)} → ${repository.formatTime(rule.endTime)}';
+                          final badgeLabel = isPermanent
+                              ? 'PERMANENT'
+                              : isAllDayBlock
+                              ? 'All-Day Block'
+                              : isBlock
+                              ? 'Silent Hold'
+                              : 'Allow Window';
+
+                          return Container(
+                            margin: const EdgeInsets.only(bottom: 12),
+                            padding: const EdgeInsets.all(16),
+                            decoration: BoxDecoration(
+                              color: cardBg,
+                              borderRadius: BorderRadius.circular(16),
+                              border: Border.all(color: borderCol),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: Colors.black.withValues(
+                                    alpha: isDark ? 0.2 : 0.03,
                                   ),
-                                  Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      IconButton(
-                                        icon: Icon(
-                                          Icons.edit_outlined,
-                                          size: 18,
-                                          color: textMuted,
-                                        ),
-                                        tooltip: 'Edit Schedule',
-                                        onPressed: () {
+                                  blurRadius: 4,
+                                  offset: const Offset(0, 1),
+                                ),
+                              ],
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  mainAxisAlignment:
+                                      MainAxisAlignment.spaceBetween,
+                                  children: [
+                                    Expanded(
+                                      child: GestureDetector(
+                                        onTap: () {
                                           Navigator.push(
                                             context,
                                             MaterialPageRoute(
@@ -871,290 +661,528 @@ class AppDetailsScreen extends StatelessWidget {
                                             ),
                                           );
                                         },
-                                        constraints: const BoxConstraints(
-                                          minWidth: 32,
-                                          minHeight: 32,
-                                        ),
-                                        padding: EdgeInsets.zero,
-                                        style: const ButtonStyle(
-                                          tapTargetSize:
-                                              MaterialTapTargetSize.shrinkWrap,
+                                        behavior: HitTestBehavior.opaque,
+                                        child: Row(
+                                          children: [
+                                            Container(
+                                              width: 36,
+                                              height: 36,
+                                              decoration: BoxDecoration(
+                                                color: secondaryContainerCol
+                                                    .withValues(alpha: 0.7),
+                                                borderRadius:
+                                                    BorderRadius.circular(10),
+                                                border: Border.all(
+                                                  color: onSecondaryContainerCol
+                                                      .withValues(alpha: 0.25),
+                                                ),
+                                              ),
+                                              child: Icon(
+                                                isAllDayBlock
+                                                    ? Icons
+                                                          .all_inclusive_rounded
+                                                    : rule.isOvernight
+                                                    ? Icons.nights_stay_rounded
+                                                    : Icons.schedule_rounded,
+                                                size: 18,
+                                                color: onSecondaryContainerCol,
+                                              ),
+                                            ),
+                                            const SizedBox(width: 10),
+                                            Expanded(
+                                              child: Column(
+                                                crossAxisAlignment:
+                                                    CrossAxisAlignment.start,
+                                                children: [
+                                                  Text(
+                                                    (rule.name != null &&
+                                                            rule.name!
+                                                                .trim()
+                                                                .isNotEmpty)
+                                                        ? rule.name!.trim()
+                                                        : (isPermanent
+                                                              ? 'Permanent Block'
+                                                              : isBlock
+                                                              ? 'Silent Hold Window'
+                                                              : 'Allow Window'),
+                                                    maxLines: 1,
+                                                    overflow:
+                                                        TextOverflow.ellipsis,
+                                                    style:
+                                                        GoogleFonts.plusJakartaSans(
+                                                          fontSize: 15,
+                                                          fontWeight:
+                                                              FontWeight.w700,
+                                                          color: textMain,
+                                                        ),
+                                                  ),
+                                                  const SizedBox(height: 2),
+                                                  Row(
+                                                    children: [
+                                                      Icon(
+                                                        isAllDayBlock
+                                                            ? Icons
+                                                                  .all_inclusive_rounded
+                                                            : Icons
+                                                                  .schedule_rounded,
+                                                        size: 13,
+                                                        color: textMuted,
+                                                      ),
+                                                      const SizedBox(width: 4),
+                                                      Flexible(
+                                                        child: Text(
+                                                          scheduleWindowText,
+                                                          maxLines: 1,
+                                                          overflow: TextOverflow
+                                                              .ellipsis,
+                                                          style:
+                                                              GoogleFonts.plusJakartaSans(
+                                                                fontSize: 12.5,
+                                                                fontWeight:
+                                                                    FontWeight
+                                                                        .w500,
+                                                                color:
+                                                                    textMuted,
+                                                              ),
+                                                        ),
+                                                      ),
+                                                      if (!isAllDay &&
+                                                          rule.isOvernight) ...[
+                                                        const SizedBox(
+                                                          width: 6,
+                                                        ),
+                                                        Container(
+                                                          padding:
+                                                              const EdgeInsets.symmetric(
+                                                                horizontal: 5,
+                                                                vertical: 1,
+                                                              ),
+                                                          decoration: BoxDecoration(
+                                                            color:
+                                                                cardBgHighest,
+                                                            borderRadius:
+                                                                BorderRadius.circular(
+                                                                  4,
+                                                                ),
+                                                          ),
+                                                          child: Text(
+                                                            '+1 DAY',
+                                                            style:
+                                                                GoogleFonts.plusJakartaSans(
+                                                                  fontSize: 9,
+                                                                  fontWeight:
+                                                                      FontWeight
+                                                                          .w700,
+                                                                  color:
+                                                                      primaryCol,
+                                                                ),
+                                                          ),
+                                                        ),
+                                                      ],
+                                                    ],
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
+                                          ],
                                         ),
                                       ),
-                                      IconButton(
-                                        icon: const Icon(
-                                          Icons.delete_outline_rounded,
-                                          size: 18,
-                                          color: Color(0xFFEF4444),
-                                        ),
-                                        tooltip: 'Delete Rule',
-                                        onPressed: () async {
-                                          await repository.deleteRule(rule.id);
-                                          if (!context.mounted) return;
-                                          AppToast.show(
-                                            context,
-                                            message: 'Schedule rule removed.',
-                                          );
-                                        },
-                                        constraints: const BoxConstraints(
-                                          minWidth: 32,
-                                          minHeight: 32,
-                                        ),
-                                        padding: EdgeInsets.zero,
-                                        alignment: Alignment.centerRight,
-                                        style: const ButtonStyle(
-                                          tapTargetSize:
-                                              MaterialTapTargetSize.shrinkWrap,
-                                        ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    StitchSwitch(
+                                      value: rule.enabled,
+                                      onChanged: (val) => repository
+                                          .toggleRuleEnabled(rule.id, val),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 10),
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: Row(
+                                        children: [
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 8,
+                                              vertical: 3,
+                                            ),
+                                            decoration: BoxDecoration(
+                                              color: isBlock
+                                                  ? secondaryContainerCol
+                                                  : (isDark
+                                                        ? const Color(
+                                                            0xFF052E16,
+                                                          )
+                                                        : const Color(
+                                                            0xFFDCFCE7,
+                                                          )),
+                                              borderRadius:
+                                                  BorderRadius.circular(20),
+                                            ),
+                                            child: Row(
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                Container(
+                                                  width: 5,
+                                                  height: 5,
+                                                  decoration: BoxDecoration(
+                                                    color: isBlock
+                                                        ? onSecondaryContainerCol
+                                                        : const Color(
+                                                            0xFF22C55E,
+                                                          ),
+                                                    shape: BoxShape.circle,
+                                                  ),
+                                                ),
+                                                const SizedBox(width: 5),
+                                                Text(
+                                                  badgeLabel,
+                                                  style: GoogleFonts.plusJakartaSans(
+                                                    fontSize: 11.5,
+                                                    fontWeight: FontWeight.w700,
+                                                    color: isBlock
+                                                        ? onSecondaryContainerCol
+                                                        : const Color(
+                                                            0xFF16A34A,
+                                                          ),
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                          const SizedBox(width: 8),
+                                          Flexible(
+                                            child: Text(
+                                              isPermanent
+                                                  ? '24/7'
+                                                  : _formatDaysSummary(
+                                                      rule.daysOfWeek,
+                                                    ),
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style:
+                                                  GoogleFonts.plusJakartaSans(
+                                                    fontSize: 12,
+                                                    color: textMuted,
+                                                  ),
+                                            ),
+                                          ),
+                                        ],
                                       ),
-                                    ],
-                                  ),
-                                ],
-                              ),
-                            ],
-                          ),
-                        );
-                      }),
-                    ],
-
-                    if (hasFullWeekBlock) ...[
-                      Container(
-                        key: const ValueKey('app-details-24-7-info-note'),
-                        margin: const EdgeInsets.only(bottom: 12),
-                        padding: const EdgeInsets.all(14),
-                        decoration: BoxDecoration(
-                          color: isDark
-                              ? AppTheme.darkSurfaceContainerHigh
-                              : AppTheme.lightSurfaceContainerHigh,
-                          borderRadius: BorderRadius.circular(14),
-                          border: Border.all(
-                            color: primaryCol.withValues(alpha: 0.35),
-                          ),
-                        ),
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Padding(
-                              padding: const EdgeInsets.only(top: 1),
-                              child: Icon(
-                                Icons.info_outline_rounded,
-                                size: 18,
-                                color: primaryCol,
-                              ),
-                            ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    '24/7 silencing active',
-                                    style: GoogleFonts.plusJakartaSans(
-                                      fontSize: 13,
-                                      fontWeight: FontWeight.w700,
-                                      color: textMain,
                                     ),
-                                  ),
-                                  const SizedBox(height: 2),
-                                  Text(
-                                    'Notifications are cancelled immediately and saved to Activity rather than held for Catch-up Digest.',
-                                    style: GoogleFonts.plusJakartaSans(
-                                      fontSize: 12.5,
-                                      height: 1.4,
-                                      color: textMuted,
+                                    Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        IconButton(
+                                          icon: Icon(
+                                            Icons.edit_outlined,
+                                            size: 18,
+                                            color: textMuted,
+                                          ),
+                                          tooltip: 'Edit Schedule',
+                                          onPressed: () {
+                                            Navigator.push(
+                                              context,
+                                              MaterialPageRoute(
+                                                builder: (_) =>
+                                                    ScheduleEditorScreen(
+                                                      repository: repository,
+                                                      targetApp: currentApp,
+                                                      existingRule: rule,
+                                                    ),
+                                              ),
+                                            );
+                                          },
+                                          constraints: const BoxConstraints(
+                                            minWidth: 32,
+                                            minHeight: 32,
+                                          ),
+                                          padding: EdgeInsets.zero,
+                                          style: const ButtonStyle(
+                                            tapTargetSize: MaterialTapTargetSize
+                                                .shrinkWrap,
+                                          ),
+                                        ),
+                                        IconButton(
+                                          icon: const Icon(
+                                            Icons.delete_outline_rounded,
+                                            size: 18,
+                                            color: Color(0xFFEF4444),
+                                          ),
+                                          tooltip: 'Delete Rule',
+                                          onPressed: () async {
+                                            await repository.deleteRule(
+                                              rule.id,
+                                            );
+                                            if (!context.mounted) return;
+                                            AppToast.show(
+                                              context,
+                                              message: 'Schedule rule removed.',
+                                            );
+                                          },
+                                          constraints: const BoxConstraints(
+                                            minWidth: 32,
+                                            minHeight: 32,
+                                          ),
+                                          padding: EdgeInsets.zero,
+                                          alignment: Alignment.centerRight,
+                                          style: const ButtonStyle(
+                                            tapTargetSize: MaterialTapTargetSize
+                                                .shrinkWrap,
+                                          ),
+                                        ),
+                                      ],
                                     ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-
-                    const SizedBox(height: 12),
-
-                    // Dashed "+ Add Schedule Rule" Card Button
-                    Semantics(
-                      button: true,
-                      enabled: !hasFullWeekBlock,
-                      child: GestureDetector(
-                        key: const ValueKey('add-schedule-rule'),
-                        onTap: hasFullWeekBlock ? null : () {
-                          Navigator.push(
-                            context,
-                            MaterialPageRoute(
-                              builder: (_) => ScheduleEditorScreen(
-                                repository: repository,
-                                targetApp: currentApp,
-                                existingRule: null,
-                              ),
+                                  ],
+                                ),
+                              ],
                             ),
                           );
-                        },
-                        behavior: HitTestBehavior.opaque,
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 16,
-                            vertical: 14,
-                          ),
+                        }),
+                      ],
+
+                      if (hasFullWeekBlock) ...[
+                        Container(
+                          key: const ValueKey('app-details-24-7-info-note'),
+                          margin: const EdgeInsets.only(bottom: 12),
+                          padding: const EdgeInsets.all(14),
                           decoration: BoxDecoration(
-                            color: hasFullWeekBlock
-                                ? Color.alphaBlend(
-                                    textMain.withValues(alpha: 0.12),
-                                    cardBg,
-                                  )
-                                : cardBg,
-                            borderRadius: BorderRadius.circular(16),
+                            color: isDark
+                                ? AppTheme.darkSurfaceContainerHigh
+                                : AppTheme.lightSurfaceContainerHigh,
+                            borderRadius: BorderRadius.circular(14),
                             border: Border.all(
-                              color: hasFullWeekBlock
-                                  ? textMain.withValues(alpha: 0.2)
-                                  : primaryCol.withValues(alpha: 0.5),
-                              style: BorderStyle.solid,
-                              width: 1.5,
+                              color: primaryCol.withValues(alpha: 0.35),
                             ),
-                            boxShadow: [
-                              BoxShadow(
-                                color: Colors.black.withValues(
-                                  alpha: isDark ? 0.2 : 0.03,
-                                ),
-                                blurRadius: 4,
-                                offset: const Offset(0, 1),
-                              ),
-                            ],
                           ),
                           child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Container(
-                                width: 40,
-                                height: 40,
-                                decoration: BoxDecoration(
-                                  color: hasFullWeekBlock
-                                      ? textMain.withValues(alpha: 0.12)
-                                      : primaryCol.withValues(alpha: 0.15),
-                                  borderRadius: BorderRadius.circular(12),
-                                ),
+                              Padding(
+                                padding: const EdgeInsets.only(top: 1),
                                 child: Icon(
-                                  Icons.add_circle_outline_rounded,
-                                  color: hasFullWeekBlock
-                                      ? textMain.withValues(alpha: 0.6)
-                                      : primaryCol,
-                                  size: 22,
+                                  Icons.info_outline_rounded,
+                                  size: 18,
+                                  color: primaryCol,
                                 ),
                               ),
-                              const SizedBox(width: 14),
+                              const SizedBox(width: 10),
                               Expanded(
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
                                     Text(
-                                      'Add Schedule Rule',
+                                      '24/7 silencing active',
                                       style: GoogleFonts.plusJakartaSans(
-                                        fontSize: 14.5,
+                                        fontSize: 13,
                                         fontWeight: FontWeight.w700,
-                                        color: hasFullWeekBlock
-                                            ? textMain.withValues(alpha: 0.6)
-                                            : textMain,
+                                        color: textMain,
                                       ),
                                     ),
                                     const SizedBox(height: 2),
                                     Text(
-                                      'Define custom quiet hours & focus',
+                                      'Notifications are cancelled immediately and saved to Activity rather than held for Catch-up Digest.',
                                       style: GoogleFonts.plusJakartaSans(
-                                        fontSize: 12,
+                                        fontSize: 12.5,
+                                        height: 1.4,
                                         color: textMuted,
                                       ),
                                     ),
                                   ],
                                 ),
                               ),
-                              Icon(
-                                Icons.chevron_right_rounded,
-                                color: textMuted,
-                                size: 20,
-                              ),
                             ],
                           ),
                         ),
-                      ),
-                    ),
-                  ],
-                );
+                      ],
 
-                // Destructive "Remove from Apps Page" Button
-                final removeFromRulesButton = OutlinedButton.icon(
-                  onPressed: () async {
-                    await repository.deleteAppsAndRules([currentApp.id]);
-                    if (!context.mounted) return;
-                    AppToast.show(
-                      context,
-                      message:
-                          'Removed "${currentApp.displayName}" from Apps page!',
-                    );
-                    if (Navigator.of(context).canPop()) {
-                      Navigator.of(context).pop();
-                    } else {
-                      Navigator.of(context).pushReplacement(
-                        MaterialPageRoute(
-                          builder: (_) => MainNavigationShell(
-                            repository: repository,
-                            initialIndex: MainNavigationShell.rulesTab,
+                      const SizedBox(height: 12),
+
+                      // Dashed "+ Add Schedule Rule" Card Button
+                      Semantics(
+                        button: true,
+                        enabled: !hasFullWeekBlock,
+                        child: GestureDetector(
+                          key: const ValueKey('add-schedule-rule'),
+                          onTap: hasFullWeekBlock
+                              ? null
+                              : () {
+                                  Navigator.push(
+                                    context,
+                                    MaterialPageRoute(
+                                      builder: (_) => ScheduleEditorScreen(
+                                        repository: repository,
+                                        targetApp: currentApp,
+                                        existingRule: null,
+                                      ),
+                                    ),
+                                  );
+                                },
+                          behavior: HitTestBehavior.opaque,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 16,
+                              vertical: 14,
+                            ),
+                            decoration: BoxDecoration(
+                              color: hasFullWeekBlock
+                                  ? Color.alphaBlend(
+                                      textMain.withValues(alpha: 0.12),
+                                      cardBg,
+                                    )
+                                  : cardBg,
+                              borderRadius: BorderRadius.circular(16),
+                              border: Border.all(
+                                color: hasFullWeekBlock
+                                    ? textMain.withValues(alpha: 0.2)
+                                    : primaryCol.withValues(alpha: 0.5),
+                                style: BorderStyle.solid,
+                                width: 1.5,
+                              ),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: Colors.black.withValues(
+                                    alpha: isDark ? 0.2 : 0.03,
+                                  ),
+                                  blurRadius: 4,
+                                  offset: const Offset(0, 1),
+                                ),
+                              ],
+                            ),
+                            child: Row(
+                              children: [
+                                Container(
+                                  width: 40,
+                                  height: 40,
+                                  decoration: BoxDecoration(
+                                    color: hasFullWeekBlock
+                                        ? textMain.withValues(alpha: 0.12)
+                                        : primaryCol.withValues(alpha: 0.15),
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                  child: Icon(
+                                    Icons.add_circle_outline_rounded,
+                                    color: hasFullWeekBlock
+                                        ? textMain.withValues(alpha: 0.6)
+                                        : primaryCol,
+                                    size: 22,
+                                  ),
+                                ),
+                                const SizedBox(width: 14),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        'Add Schedule Rule',
+                                        style: GoogleFonts.plusJakartaSans(
+                                          fontSize: 14.5,
+                                          fontWeight: FontWeight.w700,
+                                          color: hasFullWeekBlock
+                                              ? textMain.withValues(alpha: 0.6)
+                                              : textMain,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        'Define custom quiet hours & focus',
+                                        style: GoogleFonts.plusJakartaSans(
+                                          fontSize: 12,
+                                          color: textMuted,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                Icon(
+                                  Icons.chevron_right_rounded,
+                                  color: textMuted,
+                                  size: 20,
+                                ),
+                              ],
+                            ),
                           ),
                         ),
-                      );
-                    }
-                  },
-                  icon: const Icon(
-                    Icons.delete_sweep_rounded,
-                    size: 18,
-                    color: Color(0xFFEF4444),
-                  ),
-                  label: const Text(
-                    'Remove from Apps Page',
-                    style: TextStyle(color: Color(0xFFEF4444)),
-                  ),
-                  style: OutlinedButton.styleFrom(
-                    side: const BorderSide(
-                      color: Color(0xFFEF4444),
-                      width: 1.0,
-                    ),
-                    padding: const EdgeInsets.symmetric(vertical: 14),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                  ),
-                );
-
-                if (isTablet) {
-                  return ListView(
-                    padding: const EdgeInsets.fromLTRB(28, 16, 28, 96),
-                    children: [
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Expanded(flex: 5, child: leftCardColumn),
-                          const SizedBox(width: 24),
-                          Expanded(flex: 7, child: rightRulesColumn),
-                        ],
                       ),
+                    ],
+                  );
+
+                  // Destructive "Remove from Apps Page" Button
+                  final removeFromRulesButton = OutlinedButton.icon(
+                    onPressed: () async {
+                      await repository.deleteAppsAndRules([currentApp.id]);
+                      if (!context.mounted) return;
+                      AppToast.show(
+                        context,
+                        message:
+                            'Removed "${currentApp.displayName}" from Apps page!',
+                      );
+                      if (Navigator.of(context).canPop()) {
+                        Navigator.of(context).pop();
+                      } else {
+                        Navigator.of(context).pushReplacement(
+                          MaterialPageRoute(
+                            builder: (_) => MainNavigationShell(
+                              repository: repository,
+                              initialIndex: MainNavigationShell.rulesTab,
+                            ),
+                          ),
+                        );
+                      }
+                    },
+                    icon: const Icon(
+                      Icons.delete_sweep_rounded,
+                      size: 18,
+                      color: Color(0xFFEF4444),
+                    ),
+                    label: const Text(
+                      'Remove from Apps Page',
+                      style: TextStyle(color: Color(0xFFEF4444)),
+                    ),
+                    style: OutlinedButton.styleFrom(
+                      side: const BorderSide(
+                        color: Color(0xFFEF4444),
+                        width: 1.0,
+                      ),
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                    ),
+                  );
+
+                  if (isTablet) {
+                    return ListView(
+                      padding: const EdgeInsets.fromLTRB(28, 16, 28, 96),
+                      children: [
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(flex: 5, child: leftCardColumn),
+                            const SizedBox(width: 24),
+                            Expanded(flex: 7, child: rightRulesColumn),
+                          ],
+                        ),
+                        const SizedBox(height: 20),
+                        removeFromRulesButton,
+                      ],
+                    );
+                  }
+
+                  return ListView(
+                    padding: const EdgeInsets.fromLTRB(20, 12, 20, 96),
+                    children: [
+                      leftCardColumn,
+                      const SizedBox(height: 28),
+                      rightRulesColumn,
                       const SizedBox(height: 20),
                       removeFromRulesButton,
                     ],
                   );
-                }
-
-                return ListView(
-                  padding: const EdgeInsets.fromLTRB(20, 12, 20, 96),
-                  children: [
-                    leftCardColumn,
-                    const SizedBox(height: 28),
-                    rightRulesColumn,
-                    const SizedBox(height: 20),
-                    removeFromRulesButton,
-                  ],
-                );
-              },
-            ),
+                },
+              ),
             ),
           ),
         );
@@ -1390,7 +1418,11 @@ class AppDetailsScreen extends StatelessWidget {
                             duration: Duration(hours: selectedHours),
                           );
                           if (!context.mounted) return;
-                          AppToast.show(context, message: 'Muted "${app.displayName}" for $selectedHours hours');
+                          AppToast.show(
+                            context,
+                            message:
+                                'Muted "${app.displayName}" for $selectedHours hours',
+                          );
                         },
                         child: Text(
                           'Mute for $selectedHours hrs',

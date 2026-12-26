@@ -522,6 +522,28 @@ class AndroidNotificationBridge(
                     )
                 )
             }
+            "saveDigestSettings" -> {
+                val enabled = call.argument<Boolean>("enabled")
+                val morningMinutes = call.argument<Number>("morningMinutes")?.toInt()
+                val eveningMinutes = call.argument<Number>("eveningMinutes")?.toInt()
+                val weeklyInsightsEnabled = call.argument<Boolean>("weeklyInsightsEnabled")
+                if (morningMinutes != null || eveningMinutes != null) {
+                    val m = morningMinutes ?: DigestNotifier.getMorningMinutes(context)
+                    val e = eveningMinutes ?: DigestNotifier.getEveningMinutes(context)
+                    if (!DigestPlanner.areValidDailyTimes(m, e)) {
+                        result.error(
+                            "INVALID_ARGUMENT",
+                            "Morning and evening times must be valid minutes of day at least 60 minutes apart.",
+                            null
+                        )
+                        return
+                    }
+                    DigestNotifier.setDigestTimes(context, m, e)
+                }
+                if (enabled != null) DigestNotifier.setEnabled(context, enabled)
+                if (weeklyInsightsEnabled != null) DigestNotifier.setWeeklyInsightsEnabled(context, weeklyInsightsEnabled)
+                result.success(null)
+            }
             "setDigestEnabled" -> {
                 DigestNotifier.setEnabled(context, call.argument<Boolean>("enabled") ?: true)
                 result.success(null)

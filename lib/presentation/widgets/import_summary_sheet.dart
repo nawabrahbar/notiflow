@@ -138,6 +138,8 @@ class _ImportSummarySheetState extends State<ImportSummarySheet> {
         _plural(report.savedRules.length, 'saved rule'),
       if (report.settingsRestored) 'Settings',
       if (report.appCategoriesRestored) 'App categories',
+      if (report.globalVipsRestored != null)
+        _plural(report.globalVipsRestored!, 'global VIP'),
       if (report.activity != null)
         _plural(report.activity!.restored, 'Activity event'),
       if (report.insights != null)
@@ -250,6 +252,21 @@ class _ImportSummarySheetState extends State<ImportSummarySheet> {
           children: [
             for (final name in report.savedRules)
               ImportDetailRow(icon: Icons.bookmark_border_rounded, label: name),
+          ],
+        ),
+      if (report.globalVipsRestored case final count?)
+        _SummarySection(
+          key: const ValueKey('import-summary-global-vips'),
+          palette: palette,
+          icon: Icons.star_rounded,
+          iconColor: primary,
+          title: 'Global VIPs',
+          count: count,
+          children: [
+            _SummaryText(
+              palette: palette,
+              text: 'Selected global VIP list restored.',
+            ),
           ],
         ),
       if (report.settingsRestored)
@@ -872,7 +889,7 @@ class _AppRow extends StatelessWidget {
                   ),
                   iconBytes: app.iconBytes,
                   useCache: !dimmed,
-                    ),
+                ),
                 name: app.displayName,
                 subtitle: subtitle,
                 nameColor: p.textMain,

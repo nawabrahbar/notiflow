@@ -51,6 +51,83 @@ class NotiflowDatabaseTest {
     }
 
     @Test
+    fun notificationPaddingIsCleanedForNewRecordsWithoutRewritingExistingRows() {
+        val now = System.currentTimeMillis()
+        val padding = ("\u200c\u2003 ").repeat(400)
+        val input = event("padded", now).copy(message = "First\n\nLast.\n$padding\u200c")
+        assertTrue(database.recordEvent(input, null, 2000))
+        assertFalse(database.recordEvent(input.copy(postTimeMs = now + 100), null, 2000))
+        database.readableDatabase.rawQuery(
+            "SELECT message FROM notification_events WHERE notification_key = ?",
+            arrayOf("padded")
+        ).use {
+            assertTrue(it.moveToFirst())
+            assertEquals("First\n\nLast.", it.getString(0))
+        }
+
+        assertTrue(database.recordEvent(event("legacy", now + 3000), null, 2000))
+        val legacy = "Previously stored.\n${padding.take(90)}"
+        database.writableDatabase.execSQL(
+            "UPDATE notification_events SET message = ? WHERE notification_key = ?",
+            arrayOf(legacy, "legacy")
+        )
+        assertFalse(
+            database.recordEvent(
+                event("legacy", now + 3100).copy(message = legacy),
+                null,
+                2000
+            )
+        )
+        database.readableDatabase.rawQuery(
+            "SELECT message FROM notification_events WHERE notification_key = ?",
+            arrayOf("legacy")
+        ).use {
+            assertTrue(it.moveToFirst())
+            assertEquals(legacy, it.getString(0))
+        }
+    }
+
+    @Test
+    fun notificationPaddingDoesNotCauseDuplicateDigestUpdates() {
+        val now = System.currentTimeMillis()
+        val window = database.upsertWindow("com.example.chat", "Chat", "Work", now - 1000, now + 60000)
+        val input = event("padded-digest", now).copy(message = "Hello\n${("\u200c\u2003 ").repeat(20)}")
+        assertTrue(database.recordEvent(input, window, 2000))
+        assertFalse(database.recordEvent(input.copy(postTimeMs = now + 100), window, 2000))
+        val rows = JSONArray(database.getEventsJson(now - 1000))
+        assertEquals(1, rows.length())
+        assertEquals("Hello", rows.getJSONObject(0).getString("message"))
+    }
+
+    @Test
+    fun legacyImportanceRemainsStoredWithoutAffectingDigestOrSender() {
+        val now = System.currentTimeMillis()
+        val window = database.upsertWindow("com.example.chat", "Chat", "Work", now - 120000, now - 90000)
+        assertTrue(database.recordEvent(event("legacy-important", now - 100000).copy(senderName = "Mom"), window, 2000))
+        database.writableDatabase.execSQL(
+            "UPDATE notification_events SET is_important = 1, importance_reason = 'Legacy' WHERE notification_key = ?",
+            arrayOf("legacy-important")
+        )
+
+        val digest = JSONArray(database.getDigestJson(now)).getJSONObject(0)
+        val item = digest.getJSONArray("events").getJSONObject(0)
+        assertEquals("Mom", item.getString("senderName"))
+        assertFalse(item.has("isImportant"))
+        assertFalse(item.has("importanceReason"))
+        assertFalse(digest.has("importantCount"))
+        assertEquals(1, database.getUnreviewedEndedWindowsInRange(now - 60000, now, now).single().count)
+
+        database.readableDatabase.rawQuery(
+            "SELECT is_important, importance_reason FROM notification_events WHERE notification_key = ?",
+            arrayOf("legacy-important")
+        ).use {
+            assertTrue(it.moveToFirst())
+            assertEquals(1, it.getInt(0))
+            assertEquals("Legacy", it.getString(1))
+        }
+    }
+
+    @Test
     fun legacyDeletionCleansOrphanSummaryButPreservesOtherProfile() {
         val now = System.currentTimeMillis()
         assertTrue(database.recordEvent(event("summary", now, "Summary").copy(isGroupSummary = true), null, 2000))
@@ -455,6 +532,49 @@ class NotiflowDatabaseTest {
         val digestAfter = JSONArray(database.getDigestJson(100000)).getJSONObject(0).getJSONArray("events")
         assertEquals(1, digestAfter.length())
         assertEquals("Scheduled", digestAfter.getJSONObject(0).getString("title"))
+    }
+
+    @Test
+    fun versionTenPrivacySchemaUpgradesWithoutChangingPrivacyOrEvents() {
+        verifyVersionTenUpgrade(hasPrivacy = true)
+    }
+
+    @Test
+    fun versionTenSenderSchemaUpgradesWithoutLosingImportance() {
+        verifyVersionTenUpgrade(hasPrivacy = false)
+    }
+
+    private fun verifyVersionTenUpgrade(hasPrivacy: Boolean) {
+        database.close()
+        context.deleteDatabase(name)
+        context.deleteDatabase("$name.encrypted")
+        context.openOrCreateDatabase(name, Context.MODE_PRIVATE, null).use { db ->
+            val senderColumns = if (hasPrivacy) "" else
+                ", is_important INTEGER NOT NULL DEFAULT 0, importance_reason TEXT NOT NULL DEFAULT '', sender_name TEXT NOT NULL DEFAULT ''"
+            db.execSQL("CREATE TABLE notification_events (id INTEGER PRIMARY KEY, title TEXT NOT NULL$senderColumns)")
+            if (hasPrivacy) {
+                db.execSQL("CREATE TABLE privacy_settings (id INTEGER PRIMARY KEY, sensitive_content_protection_enabled INTEGER NOT NULL)")
+                db.execSQL("INSERT INTO privacy_settings VALUES(1, 0)")
+                db.execSQL("INSERT INTO notification_events(id, title) VALUES(1, 'Existing')")
+            } else {
+                db.execSQL("INSERT INTO notification_events(id, title, is_important, importance_reason, sender_name) VALUES(1, 'Existing', 1, 'VIP', 'Alice')")
+            }
+            db.version = 10
+        }
+        database = NotiflowDatabase(context, name)
+        val db = database.readableDatabase
+        assertEquals(11, db.version)
+        db.rawQuery("SELECT sensitive_content_protection_enabled FROM privacy_settings WHERE id = 1", null).use {
+            assertTrue(it.moveToFirst())
+            assertEquals(if (hasPrivacy) 0 else 1, it.getInt(0))
+        }
+        db.rawQuery("SELECT title, is_important, importance_reason, sender_name FROM notification_events WHERE id = 1", null).use {
+            assertTrue(it.moveToFirst())
+            assertEquals("Existing", it.getString(0))
+            assertEquals(if (hasPrivacy) 0 else 1, it.getInt(1))
+            assertEquals(if (hasPrivacy) "" else "VIP", it.getString(2))
+            assertEquals(if (hasPrivacy) "" else "Alice", it.getString(3))
+        }
     }
 
     @Test

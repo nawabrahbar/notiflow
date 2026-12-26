@@ -38,6 +38,10 @@ change into an unrelated redesign of every modal.
 - Make long content scrollable rather than clipping or shrinking text.
 - Use the app's light or dark theme surfaces, outline colors, and semantic
   colors. Avoid introducing a separate palette for a single sheet.
+- Include the reference sheet's centered top handle and leave clear spacing
+  before the heading. Check both the list and editor states where applicable.
+  A visual handle must not change the sheet's dismissal or pending-operation
+  behavior.
 - Group related controls into rounded, outlined panels instead of presenting a
   long, undifferentiated list.
 
@@ -85,6 +89,9 @@ change into an unrelated redesign of every modal.
   showing technical placeholders.
 - Give each selectable control an adequate tap target, a clear selected state,
   and accessible semantics. Do not rely on color alone.
+- When a switch sits next to a 24 dp action icon, use `SheetCompactSwitch` so
+  their visual heights are comparable while the switch retains a 48 dp touch
+  target. Apply the same proportion check to other adjacent controls.
 
 ## Must not
 

@@ -8,15 +8,14 @@ import '../domain/models/dual_app_detection.dart';
 import '../domain/models/insights.dart';
 import '../domain/models/managed_app.dart';
 import '../domain/models/schedule_rule.dart';
+import '../domain/models/global_vip.dart';
 import '../domain/models/temporary_override.dart';
 import 'notification_platform_interface.dart';
 import 'quick_mute_platform.dart';
 
 /// Android implementation of [NotificationPlatformInterface] communicating via [MethodChannel].
 class AndroidNotificationPlatform
-    implements
-        NotificationPlatformInterface,
-        QuickMutePlatform {
+    implements NotificationPlatformInterface, QuickMutePlatform {
   static const MethodChannel _channel = MethodChannel(
     'com.notificationhandler/bridge',
   );
@@ -108,10 +107,9 @@ class AndroidNotificationPlatform
   }
 
   static Future<void> setSensitiveContentProtectionEnabled(bool enabled) =>
-      _channel.invokeMethod<void>(
-        'setSensitiveContentProtectionEnabled',
-        {'enabled': enabled},
-      );
+      _channel.invokeMethod<void>('setSensitiveContentProtectionEnabled', {
+        'enabled': enabled,
+      });
 
   static Future<void> clearInsights() =>
       _channel.invokeMethod<void>('clearInsights');
@@ -276,6 +274,7 @@ class AndroidNotificationPlatform
     required List<TemporaryOverride> overrides,
     bool unmanagedAppsUntouched = true,
     bool vipEmergencyBypass = true,
+    List<GlobalVip> globalVips = const [],
   }) async {
     final payload = jsonEncode({
       'managedApps': managedApps.map((a) => a.toJson()).toList(),
@@ -283,6 +282,7 @@ class AndroidNotificationPlatform
       'overrides': overrides.map((o) => o.toJson()).toList(),
       'unmanagedAppsUntouched': unmanagedAppsUntouched,
       'vipEmergencyBypass': vipEmergencyBypass,
+      'globalVips': globalVips.map((vip) => vip.toJson()).toList(),
     });
 
     await _channel.invokeMethod<void>('syncSchedules', {'payload': payload});
@@ -466,6 +466,25 @@ class AndroidNotificationPlatform
       );
     } on Exception {
       return null;
+    }
+  }
+
+  static Future<void> saveDigestSettings({
+    bool? enabled,
+    int? morningMinutes,
+    int? eveningMinutes,
+    bool? weeklyInsightsEnabled,
+  }) async {
+    try {
+      await _channel.invokeMethod<void>('saveDigestSettings', {
+        if (enabled != null) 'enabled': enabled,
+        if (morningMinutes != null) 'morningMinutes': morningMinutes,
+        if (eveningMinutes != null) 'eveningMinutes': eveningMinutes,
+        if (weeklyInsightsEnabled != null)
+          'weeklyInsightsEnabled': weeklyInsightsEnabled,
+      });
+    } on Exception {
+      // Keep the previous native value.
     }
   }
 

@@ -54,6 +54,21 @@ data class NativeOverride(
     val endMs: Long
 )
 
+data class NativeGlobalVip(
+    val id: String,
+    val name: String,
+    val aliases: List<String> = emptyList(),
+    val enabled: Boolean = true
+) {
+    fun matches(title: String, conversationTitle: String, subText: String): Boolean {
+        if (!enabled) return false
+        val names = (listOf(name) + aliases).map { it.trim() }.filter { it.isNotEmpty() }
+        return listOf(title, conversationTitle, subText).any { candidate ->
+            names.any { it.equals(candidate.trim(), ignoreCase = true) }
+        }
+    }
+}
+
 data class NativeEvaluationDecision(
     val shouldBlock: Boolean,
     val isManagedOrOverridden: Boolean,
@@ -90,6 +105,10 @@ class NativeScheduleEvaluator {
         private set
 
     @Volatile
+    var cachedGlobalVips: List<NativeGlobalVip> = emptyList()
+        private set
+
+    @Volatile
     var unmanagedAppsUntouched: Boolean = true
         private set
 
@@ -103,6 +122,7 @@ class NativeScheduleEvaluator {
             cachedApps = emptyMap()
             cachedRules = emptyList()
             cachedOverrides = emptyMap()
+            cachedGlobalVips = emptyList()
             unmanagedAppsUntouched = true
             vipEmergencyBypass = true
             return
@@ -195,9 +215,34 @@ class NativeScheduleEvaluator {
                 }
             }
             cachedOverrides = overridesMap
+
+            val vipArray = root.optJSONArray("globalVips") ?: org.json.JSONArray()
+            cachedGlobalVips = (0 until vipArray.length()).mapNotNull { index ->
+                val obj = vipArray.optJSONObject(index) ?: return@mapNotNull null
+                val id = obj.optString("id", "").trim()
+                val name = obj.optString("name", "").trim()
+                if (id.isEmpty() || name.isEmpty()) return@mapNotNull null
+                NativeGlobalVip(
+                    id = id,
+                    name = name,
+                    aliases = parseStringList(obj.optJSONArray("aliases")),
+                    enabled = obj.optBoolean("enabled", true)
+                )
+            }
+
         } catch (e: Exception) {
             // Gracefully ignore parse error in background
         }
+    }
+
+    private fun parseStringList(arr: org.json.JSONArray?): List<String> {
+        if (arr == null) return emptyList()
+        val list = mutableListOf<String>()
+        for (i in 0 until arr.length()) {
+            val s = arr.optString(i, "").trim()
+            if (s.isNotEmpty()) list.add(s)
+        }
+        return list
     }
 
     private fun parseTimestampMs(obj: JSONObject, keyIso: String, keyMs: String): Long {
@@ -265,12 +310,36 @@ class NativeScheduleEvaluator {
             ?: cachedApps.entries.firstOrNull { it.key.equals(key, ignoreCase = true) }?.value
     }
 
+    fun isVipSender(
+        packageName: String,
+        userId: Int = 0,
+        title: String = "",
+        conversationTitle: String = "",
+        subText: String = ""
+    ): Boolean {
+        return matchesGlobalVip(packageName, userId, title, conversationTitle, subText)
+    }
+
+    private fun matchesGlobalVip(
+        packageName: String,
+        userId: Int,
+        title: String,
+        conversationTitle: String,
+        subText: String
+    ): Boolean {
+        val app = findManagedApp(packageName, userId) ?: return false
+        if (!app.enabled || app.isHistoryOnly) return false
+        return cachedGlobalVips.any { it.matches(title, conversationTitle, subText) }
+    }
+
     fun evaluateNotification(
         packageName: String,
         postTimeMs: Long,
         category: String = "",
         title: String = "",
-        userId: Int = 0
+        userId: Int = 0,
+        conversationTitle: String = "",
+        subText: String = ""
     ): NativeEvaluationDecision {
         // Keep the legacy repeat-caller implementation below dormant for future research.
         if (isCallNotification(category, false)) {
@@ -291,6 +360,22 @@ class NativeScheduleEvaluator {
                 shouldBlock = false,
                 isManagedOrOverridden = true,
                 reason = "Unmanaged or paused app"
+            )
+        }
+
+        val cal = Calendar.getInstance().apply { timeInMillis = postTimeMs }
+        val dayOfWeek = cal.get(Calendar.DAY_OF_WEEK)
+        val todayIso = if (dayOfWeek == Calendar.SUNDAY) 7 else dayOfWeek - 1
+        val yesterdayIso = if (todayIso == 1) 7 else todayIso - 1
+        val currentTime = NativeTimeOfDay(cal.get(Calendar.HOUR_OF_DAY), cal.get(Calendar.MINUTE))
+
+        // Priority 1: Global VIP breakthrough (breaks through schedules and Quick Mute).
+        if (matchesGlobalVip(packageName, userId, title, conversationTitle, subText)) {
+            return NativeEvaluationDecision(
+                shouldBlock = false,
+                isManagedOrOverridden = true,
+                reason = "Allowed: VIP breakthrough",
+                ruleName = "VIP"
             )
         }
 
@@ -364,6 +449,7 @@ class NativeScheduleEvaluator {
             )
         }
 
+        // Priority 2: App-level rules
         val activeRules = cachedRules.filter { it.appId == app.id && it.enabled }
         if (activeRules.isEmpty()) {
             return NativeEvaluationDecision(
@@ -372,12 +458,6 @@ class NativeScheduleEvaluator {
                 reason = "Allowed (no active schedule rules)"
             )
         }
-
-        val cal = Calendar.getInstance().apply { timeInMillis = postTimeMs }
-        val dayOfWeek = cal.get(Calendar.DAY_OF_WEEK)
-        val todayIso = if (dayOfWeek == Calendar.SUNDAY) 7 else dayOfWeek - 1
-        val yesterdayIso = if (todayIso == 1) 7 else todayIso - 1
-        val currentTime = NativeTimeOfDay(cal.get(Calendar.HOUR_OF_DAY), cal.get(Calendar.MINUTE))
 
         val allowRules = activeRules.filter { it.mode == "allowDuring" || it.mode == "allDayAllow" }
         val blockRules = activeRules.filter { it.mode == "blockDuring" || it.mode == "allDayBlock" }
@@ -773,7 +853,10 @@ class NativeScheduleStore(context: Context) {
         category: String = "",
         notificationKey: String = "",
         canSnooze: Boolean = false,
-        userId: Int = 0
+        userId: Int = 0,
+        title: String = "",
+        conversationTitle: String = "",
+        subText: String = ""
     ): FastPathDecision {
         reloadIfChanged()
         val snapshot = lastLoadedPayload
@@ -781,7 +864,10 @@ class NativeScheduleStore(context: Context) {
             packageName = packageName,
             postTimeMs = evaluationTimeMs,
             category = category,
-            userId = userId
+            title = title,
+            userId = userId,
+            conversationTitle = conversationTitle,
+            subText = subText
         )
         val heldRelease = if (notificationKey.isNotBlank()) heldKeys[notificationKey] else null
         val isKnownHeld = heldRelease != null &&
@@ -837,7 +923,9 @@ class NativeScheduleStore(context: Context) {
         fast: FastPathDecision,
         hiddenAction: FastHideOutcome,
         controller: HeldNotificationController? = null,
-        userId: Int = 0
+        userId: Int = 0,
+        conversationTitle: String = "",
+        senderName: String = ""
     ) = synchronized(resetLock) {
         if (fast.resetGeneration != resetGeneration) return@synchronized
         reloadIfChanged()
@@ -859,7 +947,9 @@ class NativeScheduleStore(context: Context) {
                 postTimeMs = nowMs,
                 category = category,
                 title = title,
-                userId = userId
+                userId = userId,
+                conversationTitle = conversationTitle,
+                subText = subText
             )
             if (!latestDecision.shouldBlock) {
                 controller?.snooze(notificationKey, DigestPlanner.RELEASE_NOW_MS)
@@ -947,7 +1037,8 @@ class NativeScheduleStore(context: Context) {
                 notificationKey = notificationKey,
                 conversationKey = conversationKey,
                 isHistoryOnly = evaluator.isHistoryOnlyPackage(packageName, userId),
-                userId = userId
+                userId = userId,
+                senderName = senderName
             )
         }
 
@@ -1323,7 +1414,8 @@ class NativeScheduleStore(context: Context) {
         notificationKey: String = "",
         conversationKey: String = "",
         isHistoryOnly: Boolean = false,
-        userId: Int = 0
+        userId: Int = 0,
+        senderName: String = ""
     ): Long? {
         return try {
             val displayName = if (userId != 0 && appName.isNotBlank() && appName != packageName &&
@@ -1352,7 +1444,8 @@ class NativeScheduleStore(context: Context) {
                     timeWindow = timeWindow,
                     isGroupSummary = isGroupSummary,
                     isHistoryOnly = isHistoryOnly,
-                    userId = userId
+                    userId = userId,
+                    senderName = senderName
                 ),
                 windowId,
                 DEDUP_WINDOW_MS
@@ -1444,7 +1537,7 @@ class NativeScheduleStore(context: Context) {
         check(heldKeysToRelease.isEmpty() || controller != null) {
             "Notification access is needed to release held notifications"
         }
-        val emptyPayload = """{"managedApps":[],"schedules":[],"overrides":[],"unmanagedAppsUntouched":true,"vipEmergencyBypass":true}"""
+        val emptyPayload = """{"managedApps":[],"schedules":[],"overrides":[],"globalVips":[],"unmanagedAppsUntouched":true,"vipEmergencyBypass":true}"""
         check(prefs.edit().putString(KEY_PAYLOAD, emptyPayload)
             .remove(KEY_ACTIVITY_LOG).remove(KEY_LAST_PRUNE_MS).commit()) {
             "Could not reset native schedule settings"

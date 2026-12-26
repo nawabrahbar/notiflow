@@ -8,6 +8,105 @@ import java.util.Calendar
 
 class NativeScheduleEvaluatorTest {
 
+    private fun globalVipEvaluator(): NativeScheduleEvaluator = NativeScheduleEvaluator().apply {
+        parsePayload("""
+            {"managedApps":[
+              {"id":"primary","packageName":"com.example.chat","enabled":true},
+              {"id":"dual","packageName":"com.example.chat","userId":999,"enabled":true},
+              {"id":"history","packageName":"com.example.history","enabled":true,"isHistoryOnly":true},
+              {"id":"paused","packageName":"com.example.paused","enabled":false}],
+             "schedules":[{"id":"block","appId":"primary","enabled":true,"mode":"allDayBlock",
+               "startTime":{"hour":0,"minute":0},"endTime":{"hour":23,"minute":59},
+               "daysOfWeek":[1,2,3,4,5,6,7]}],
+             "overrides":[
+               {"id":"global","appId":"global_mute","mode":"block","startMs":1,"endMs":2000000000000},
+               {"id":"app","appId":"primary","mode":"block","startMs":1,"endMs":2000000000000}],
+             "globalVips":[
+               {"id":"vip","name":" Alice ","aliases":[" Mom ",""],"enabled":true},
+               {"id":"disabled","name":"Bob","aliases":[],"enabled":false}],
+             "signalImportance":{"ignoredSenders":{"com.example.chat":["Alice"]},"ignoredKeywords":["Alice"]}}
+        """.trimIndent())
+    }
+
+    @Test
+    fun globalVipMatchesExactNamesAndAliasesAcrossConfiguredProfilesOnly() {
+        val evaluator = globalVipEvaluator()
+        val now = 1795000000000L
+        for (userId in listOf(0, 999)) {
+            for (fields in listOf(
+                Triple(" aLiCe ", "", ""),
+                Triple("", "MOM", ""),
+                Triple("", "", "Alice")
+            )) {
+                assertTrue(evaluator.isVipSender("com.example.chat", userId, fields.first, fields.second, fields.third))
+                val decision = evaluator.evaluateNotification(
+                    "com.example.chat", now, title = fields.first, userId = userId,
+                    conversationTitle = fields.second, subText = fields.third
+                )
+                assertFalse(decision.shouldBlock)
+                assertEquals("VIP", decision.ruleName)
+            }
+        }
+        for (name in listOf("Alice Smith", "Alice: hello", "Bob", "")) {
+            assertFalse(evaluator.isVipSender("com.example.chat", title = name))
+            assertTrue(evaluator.evaluateNotification("com.example.chat", now, title = name).shouldBlock)
+        }
+        for ((pkg, uid) in listOf(
+            "com.example.history" to 0, "com.unknown" to 0,
+            "com.example.chat" to 10, "com.example.paused" to 0
+        )) {
+            assertFalse(evaluator.isVipSender(pkg, uid, title = "Alice"))
+            assertFalse(evaluator.evaluateNotification(pkg, now, title = "Alice", userId = uid).ruleName == "VIP")
+        }
+        assertEquals("Call notification left untouched", evaluator.evaluateNotification(
+            "com.example.chat", now, category = "call", title = "Alice"
+        ).reason)
+    }
+
+    @Test
+    fun globalVipCacheIgnoresLegacySenderRulesAndClearsAfterReset() {
+        val evaluator = globalVipEvaluator()
+        evaluator.parsePayload("""
+            {"managedApps":[],"schedules":[],"overrides":[],
+             "senderRules":[{"id":"legacy","appKey":"com.legacy","packageName":"com.legacy",
+              "senderPattern":"Alice","isVip":true,"enabled":true,"mode":"allDayAllow",
+              "startTime":{"hour":0,"minute":0},"endTime":{"hour":0,"minute":1},"daysOfWeek":[1]}]}
+        """.trimIndent())
+        assertTrue(evaluator.cachedGlobalVips.isEmpty())
+        assertFalse(evaluator.isVipSender("com.legacy", title = "Alice"))
+        assertFalse(evaluator.evaluateNotification(
+            "com.legacy", System.currentTimeMillis(), title = "Alice"
+        ).ruleName == "VIP")
+        evaluator.parsePayload(null)
+        assertTrue(evaluator.cachedGlobalVips.isEmpty())
+        assertFalse(evaluator.isVipSender("com.legacy", title = "Alice Smith"))
+    }
+
+    @Test
+    fun vipDisableAndReenableChangesDecisionsForNewMatchingPosts() {
+        fun payload(enabled: Boolean, quickMute: Boolean) = """
+            {"managedApps":[{"id":"chat","packageName":"com.example.chat","enabled":true}],
+             "schedules":[{"id":"permanent","appId":"chat","enabled":true,"mode":"allDayBlock",
+               "startTime":{"hour":0,"minute":0},"endTime":{"hour":23,"minute":59},
+               "daysOfWeek":[1,2,3,4,5,6,7]}],
+             "overrides":${if (quickMute) """[{"id":"global","appId":"global_mute","mode":"block",
+               "startMs":1,"endMs":2000000000000}]""" else "[]"},
+             "globalVips":[{"id":"vip","name":"Alice","aliases":["Mom"],"enabled":$enabled}]}
+        """.trimIndent()
+
+        for (quickMute in listOf(false, true)) {
+            val evaluator = NativeScheduleEvaluator()
+            for (enabled in listOf(true, false, true)) {
+                evaluator.parsePayload(payload(enabled, quickMute))
+                val decision = evaluator.evaluateNotification(
+                    "com.example.chat", 1795000000000L, title = "Alice"
+                )
+                assertEquals(!enabled, decision.shouldBlock)
+                if (enabled) assertEquals("VIP", decision.ruleName)
+            }
+        }
+    }
+
     @Test
     fun historyOnlyAllowsAndRemainsEligibleForRecording() {
         val evaluator = NativeScheduleEvaluator()

@@ -22,6 +22,7 @@ import '../widgets/stitch_switch.dart';
 import '../widgets/app_toast.dart';
 import '../widgets/app_category_editor_sheet.dart';
 import '../widgets/app_dialog.dart';
+import '../widgets/global_vip_sheet.dart';
 import '../widgets/app_update_notice.dart';
 import '../widgets/bottom_sheet_constraints.dart';
 import '../widgets/import_summary_sheet.dart';
@@ -601,8 +602,7 @@ class _SettingsScreenState extends State<SettingsScreen>
     final revision = ++_sensitiveContentProtectionRevision;
     try {
       final enabled =
-          await AndroidNotificationPlatform
-              .getSensitiveContentProtectionEnabled();
+          await AndroidNotificationPlatform.getSensitiveContentProtectionEnabled();
       if (!mounted || revision != _sensitiveContentProtectionRevision) return;
       _mutateState(() {
         _sensitiveContentProtectionEnabled = enabled;
@@ -629,8 +629,7 @@ class _SettingsScreenState extends State<SettingsScreen>
         context: ctx,
         builder: (dialogCtx) => AppConfirmationDialog(
           title: 'Turn off sensitive-content protection?',
-          message:
-              'Future OTPs, passwords, and payment details will be saved as plain text in Activity and backups. Previously hidden records cannot be restored.',
+          message: 'Future OTPs, passwords, and payment details will be saved as plain text in Activity and backups. Previously hidden records cannot be restored.',
           icon: Icons.warning_amber_rounded,
           destructive: true,
           confirmLabel: 'Turn Off',
@@ -894,7 +893,7 @@ class _SettingsScreenState extends State<SettingsScreen>
               Text(
                 '• 0 external network packets transmitted (ZERO INTERNET permission).\n'
                 '• New recorded notifications are checked locally for likely sensitive content and hidden when detected. Detection cannot catch everything.\n'
-                '• Existing Activity and imported backups are not changed; they may contain sensitive content.\n'
+                '• Existing Activity and imported backups are not changed. They may contain sensitive content.\n'
                 '• 100% on-device SQLite database stored locally in private storage.\n'
                 '• Zero tracking SDKs, zero telemetry, zero analytics beacons.\n'
                 '• In-App updates handled strictly via official Google Play Core IPC.',
@@ -1048,6 +1047,8 @@ class _SettingsScreenState extends State<SettingsScreen>
       case SettingsCategory.notifications:
         return [
           _buildTriageSection(p),
+          const SizedBox(height: 24),
+          _buildGlobalVipSection(p, ctx),
           if (_digestSettings != null) ...[
             const SizedBox(height: 24),
             _buildDigestSection(p, _digestSettings!, ctx),
@@ -1261,10 +1262,7 @@ class _SettingsScreenState extends State<SettingsScreen>
             final isTablet = constraints.maxWidth >= 600;
             final twoColumns = constraints.maxWidth >= 900;
             _lastLayoutWasSplit = twoColumns;
-            final p = _SettingsPalette.of(
-              isDark: isDark,
-              isTablet: isTablet,
-            );
+            final p = _SettingsPalette.of(isDark: isDark, isTablet: isTablet);
             final directCategory = !twoColumns && widget.openInitialCategory;
             final selectedMeta = _categoryMeta(_selectedCategory, p);
             if (directCategory) {
@@ -1313,70 +1311,69 @@ class _SettingsScreenState extends State<SettingsScreen>
                       )
                     : Row(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            SizedBox(
-                              width: 340,
-                              child: HeaderScrollTransition(
-                                child: ListView(
-                                  padding: const EdgeInsets.fromLTRB(
-                                    24,
-                                    16,
-                                    16,
-                                    32,
-                                  ),
-                                  children: [
-                                    if (widget.updateController == null)
-                                      AppUpdateNotice(controller: _updates),
-                                    _buildEngineSection(p, compact: true),
-                                    const SizedBox(height: 16),
-                                    _buildCategoryCard(
-                                      context,
-                                      p,
-                                      isSplit: true,
-                                    ),
-                                    const SizedBox(height: 16),
-                                    _buildSocialLinks(p, context),
-                                  ],
+                        children: [
+                          SizedBox(
+                            width: 340,
+                            child: HeaderScrollTransition(
+                              child: ListView(
+                                padding: const EdgeInsets.fromLTRB(
+                                  24,
+                                  16,
+                                  16,
+                                  32,
                                 ),
+                                children: [
+                                  if (widget.updateController == null)
+                                    AppUpdateNotice(controller: _updates),
+                                  _buildEngineSection(p, compact: true),
+                                  const SizedBox(height: 16),
+                                  _buildCategoryCard(context, p, isSplit: true),
+                                  const SizedBox(height: 16),
+                                  _buildSocialLinks(p, context),
+                                ],
                               ),
                             ),
-                            Container(width: 1, color: p.divider),
-                            Expanded(
-                              child: HeaderScrollTransition(
-                                child: ListView(
-                                  key: ValueKey(
-                                    'settings-detail-${_selectedCategory.name}',
+                          ),
+                          Container(width: 1, color: p.divider),
+                          Expanded(
+                            child: HeaderScrollTransition(
+                              child: ListView(
+                                key: ValueKey(
+                                  'settings-detail-${_selectedCategory.name}',
+                                ),
+                                padding: const EdgeInsets.fromLTRB(
+                                  28,
+                                  16,
+                                  32,
+                                  40,
+                                ),
+                                children: [
+                                  Text(
+                                    selectedMeta.title,
+                                    style: GoogleFonts.newsreader(
+                                      fontSize: 26,
+                                      fontWeight: FontWeight.w600,
+                                      color: p.textMain,
+                                    ),
                                   ),
-                                  padding: const EdgeInsets.fromLTRB(
-                                    28,
-                                    16,
-                                    32,
-                                    40,
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    selectedMeta.subtitle,
+                                    style: _bodyStyle(p),
                                   ),
-                                  children: [
-                                    Text(
-                              selectedMeta.title,
-                              style: GoogleFonts.newsreader(
-                                fontSize: 26,
-                                fontWeight: FontWeight.w600,
-                                color: p.textMain,
+                                  const SizedBox(height: 20),
+                                  ..._buildCategoryDetailWidgets(
+                                    context,
+                                    p,
+                                    _selectedCategory,
+                                    popSubPage: false,
+                                  ),
+                                ],
                               ),
                             ),
-                            const SizedBox(height: 4),
-                            Text(selectedMeta.subtitle, style: _bodyStyle(p)),
-                            const SizedBox(height: 20),
-                            ..._buildCategoryDetailWidgets(
-                              context,
-                              p,
-                              _selectedCategory,
-                              popSubPage: false,
-                            ),
-                          ],
-                        ),
+                          ),
+                        ],
                       ),
-                    ),
-                  ],
-                ),
               ),
             );
           },
@@ -1624,7 +1621,10 @@ class _SettingsScreenState extends State<SettingsScreen>
                   children: [
                     Text('Privacy Policy', style: _titleStyle(p)),
                     const SizedBox(height: 2),
-                    Text('Read our privacy policy online', style: _bodyStyle(p)),
+                    Text(
+                      'Read our privacy policy online',
+                      style: _bodyStyle(p),
+                    ),
                   ],
                 ),
               ),
@@ -1797,13 +1797,15 @@ class _SettingsScreenState extends State<SettingsScreen>
             ),
             const SizedBox(width: 5),
           ],
-          Text(
-            text,
-            style: GoogleFonts.plusJakartaSans(
-              fontSize: 10.5,
-              fontWeight: FontWeight.w700,
-              letterSpacing: 0.3,
-              color: fg,
+          Flexible(
+            child: Text(
+              text,
+              style: GoogleFonts.plusJakartaSans(
+                fontSize: 10.5,
+                fontWeight: FontWeight.w700,
+                letterSpacing: 0.3,
+                color: fg,
+              ),
             ),
           ),
         ],
@@ -1857,7 +1859,8 @@ class _SettingsScreenState extends State<SettingsScreen>
       debugPrint('Could not update animations: $error\n$stackTrace');
       if (mounted) {
         _mutateState(() {
-          _animationsError = 'Could not save animation setting. Please try again.';
+          _animationsError =
+              'Could not save animation setting. Please try again.';
           _failedAnimationsValue = enabled;
         });
       }
@@ -1978,7 +1981,8 @@ class _SettingsScreenState extends State<SettingsScreen>
                         ? p.textMain
                         : (p.isDark ? p.primaryContainer : p.primary),
                     title: 'Animations',
-                    description: 'Animate counts, charts and visual transitions.',
+                    description:
+                        'Animate counts, charts and visual transitions.',
                     value: enabled,
                     onChanged: _selectAnimations,
                   ),
@@ -2598,10 +2602,8 @@ class _SettingsScreenState extends State<SettingsScreen>
       color: Colors.transparent,
       child: InkWell(
         key: const ValueKey('settings-add-app-category'),
-        onTap: () => showAppCategoryEditorSheet(
-          ctx,
-          repository: widget.repository,
-        ),
+        onTap: () =>
+            showAppCategoryEditorSheet(ctx, repository: widget.repository),
         child: Padding(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
           child: Row(
@@ -2689,11 +2691,7 @@ class _SettingsScreenState extends State<SettingsScreen>
             key: ValueKey('delete-app-category-${category.id}'),
             tooltip: 'Delete',
             style: iconButtonStyle,
-            icon: Icon(
-              Icons.delete_outline_rounded,
-              size: 20,
-              color: p.error,
-            ),
+            icon: Icon(Icons.delete_outline_rounded, size: 20, color: p.error),
             onPressed: () => _showDeleteCategoryDialog(ctx, category),
           ),
         ],
@@ -2724,8 +2722,7 @@ class _SettingsScreenState extends State<SettingsScreen>
       context: ctx,
       builder: (dialogCtx) => AppConfirmationDialog(
         title: 'Restore Default Categories?',
-        message:
-            'Built-in categories will be restored and custom categories will be removed.',
+        message: 'Built-in categories will be restored and custom categories will be removed.',
         confirmLabel: 'Restore',
         destructive: true,
         onCancel: () => Navigator.of(dialogCtx).pop(),
@@ -3309,6 +3306,58 @@ class _SettingsScreenState extends State<SettingsScreen>
     );
   }
 
+  Widget _buildGlobalVipSection(_SettingsPalette p, BuildContext ctx) {
+    final count = widget.repository.globalVips.length;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _sectionLabel(p, 'VIP People'),
+        InkWell(
+          key: const ValueKey('settings-global-vip-card'),
+          onTap: () => showGlobalVipSheet(ctx, repository: widget.repository),
+          borderRadius: BorderRadius.circular(16),
+          child: Container(
+            padding: EdgeInsets.all(p.isTablet ? 20 : 16),
+            decoration: _cardDecoration(p),
+            child: Row(
+              children: [
+                _iconBox(
+                  Icons.star_outline_rounded,
+                  bg: p.isTablet ? p.inner : p.lowest,
+                  fg: p.isTablet
+                      ? p.textMain
+                      : (p.isDark ? p.primaryContainer : p.primary),
+                  circle: p.isTablet,
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('VIP People', style: _titleStyle(p)),
+                      const SizedBox(height: 2),
+                      Text(
+                        'Let notifications from selected people and groups through, even during quiet time.',
+                        style: _bodyStyle(p),
+                      ),
+                      if (count > 0)
+                        Text(
+                          '$count ${count == 1 ? 'VIP' : 'VIPs'}',
+                          style: _bodyStyle(p),
+                        ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Icon(Icons.chevron_right_rounded, color: p.textMuted, size: 20),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
   // ---------------------------------------------------------------------------
   // Section: Overnight Quick Mute
   // ---------------------------------------------------------------------------
@@ -3859,10 +3908,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                   ),
                   const SizedBox(height: 3),
                   Text(body, style: _bodyStyle(p)),
-                  if (action != null) ...[
-                    const SizedBox(height: 8),
-                    action,
-                  ],
+                  if (action != null) ...[const SizedBox(height: 8), action],
                 ],
               ),
             ),
@@ -3896,8 +3942,8 @@ class _SettingsScreenState extends State<SettingsScreen>
                 )
               : Text('Loading setting…', style: _bodyStyle(p)));
     final sensitiveBody = sensitiveEnabled == false
-        ? 'Sensitive-content protection is off. Future OTPs, passwords, and payment details will be saved as plain text in Activity and backups; previously hidden records cannot be restored.'
-        : 'Detected sensitive content is hidden in newly recorded notifications. Detection can miss some content; older records and imports are not changed.';
+        ? 'Sensitive-content protection is off. Future OTPs, passwords, and payment details will be saved as plain text in Activity and backups. Previously hidden records cannot be restored.'
+        : 'Detected sensitive content is hidden in newly recorded notifications. Detection can miss some content. Older records and imports are not changed.';
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -3915,8 +3961,7 @@ class _SettingsScreenState extends State<SettingsScreen>
           key: const ValueKey('settings-activity-retention-card'),
           icon: Icons.history_rounded,
           title: 'Activity retention',
-          body:
-              'Activity older than 30 days is removed during cleanup. Clear Log removes selected details; Insights and backups are separate.',
+          body: 'Activity older than 30 days is removed during cleanup. Clear Log removes selected details. Insights and backups are separate.',
           action: TextButton.icon(
             key: const ValueKey('settings-open-activity'),
             onPressed: () => _openActivity(ctx, popSubPage: popSubPage),
@@ -3929,8 +3974,7 @@ class _SettingsScreenState extends State<SettingsScreen>
           key: const ValueKey('settings-backup-privacy-card'),
           icon: Icons.backup_outlined,
           title: 'Backup privacy',
-          body:
-              'Backups can include notification details if selected. Backup files are not encrypted, and a chosen cloud provider may upload them.',
+          body: 'Backups can include notification details if selected. Backup files are not encrypted, and a chosen cloud provider may upload them.',
         ),
       ],
     );
@@ -4707,3 +4751,4 @@ class _SettingsPalette {
     );
   }
 }
+

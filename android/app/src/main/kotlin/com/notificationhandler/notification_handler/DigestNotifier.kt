@@ -45,6 +45,7 @@ object DigestNotifier {
     private const val KEY_LAST_POSTED_SLOT_ID = "last_posted_digest_slot_id"
     private const val KEY_WEEKLY_INSIGHTS_ENABLED = "weekly_insights_notifications_enabled"
     private const val KEY_LAST_POSTED_INSIGHTS_WEEK_ID = "last_posted_insights_week_id"
+    private const val KEY_ONLY_IF_IMPORTANT = "digest_only_if_important"
 
     private const val REQUEST_OPEN_DIGEST = 0
     private const val REQUEST_DISMISS_DIGEST = 1
@@ -111,6 +112,7 @@ object DigestNotifier {
                     .remove(KEY_LAST_POSTED_SLOT_ID)
                     .remove(KEY_WEEKLY_INSIGHTS_ENABLED)
                     .remove(KEY_LAST_POSTED_INSIGHTS_WEEK_ID)
+                    .remove(KEY_ONLY_IF_IMPORTANT)
                     .commit()
             ) { "Could not reset digest settings" }
             val nm = NotificationManagerCompat.from(context)

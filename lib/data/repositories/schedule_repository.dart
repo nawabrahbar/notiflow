@@ -18,6 +18,7 @@ import '../../domain/models/import_report.dart';
 import '../../domain/models/managed_app.dart';
 import '../../domain/models/schedule_decision.dart';
 import '../../domain/models/schedule_rule.dart';
+import '../../domain/models/global_vip.dart';
 import '../../domain/models/temporary_override.dart';
 import '../../domain/models/rule_preset.dart';
 import '../../domain/models/rule_template.dart';
@@ -36,6 +37,28 @@ class NativeSyncException implements Exception {
   String toString() => 'NativeSyncException: $cause';
 }
 
+class _MutationQueue {
+  Future<void>? _pending;
+
+  Future<T> run<T>(Future<T> Function() action) async {
+    final previous = _pending;
+    final completed = Completer<void>();
+    final pending = completed.future;
+    _pending = pending;
+    try {
+      if (previous != null) {
+        await previous;
+      }
+      return await action();
+    } finally {
+      if (identical(_pending, pending)) {
+        _pending = null;
+      }
+      completed.complete();
+    }
+  }
+}
+
 /// Central repository managing active applications, schedules, saved templates, and overrides.
 /// Extends [ChangeNotifier] for reactive Flutter UI state updates.
 class ScheduleRepository extends ChangeNotifier {
@@ -49,6 +72,9 @@ class ScheduleRepository extends ChangeNotifier {
   static const String _keyUse24HourFormat = 'pref_use_24_hour_format';
   static const String _keyAppCategories = 'pref_app_categories';
   static const String _keyManagedAppCategories = 'pref_managed_app_categories';
+  static const String _keySenderRules = 'pref_sender_rules';
+  // One atomic record keeps explicit legacy imports crash-safe.
+  static const String _keyVipState = 'pref_vip_state';
 
   final NotificationPlatformInterface _platformService;
   final ScheduleEvaluator _evaluator;
@@ -62,6 +88,9 @@ class ScheduleRepository extends ChangeNotifier {
   List<AppCategoryItem> _managedCategories = List.of(
     defaultAssignableAppCategories,
   );
+  List<GlobalVip> _globalVips = [];
+  final _vipMutations = _MutationQueue();
+  final _configurationWrites = _MutationQueue();
 
   bool _unmanagedAppsUntouched = true;
   bool _vipEmergencyBypass = true;
@@ -212,6 +241,64 @@ class ScheduleRepository extends ChangeNotifier {
   List<ScheduleRule> get schedules => List.unmodifiable(_schedules);
   List<RuleTemplate> get ruleTemplates => List.unmodifiable(_ruleTemplates);
   List<RuleTemplate> get savedTemplates => ruleTemplates;
+  List<GlobalVip> get globalVips => List.unmodifiable(_globalVips);
+
+  Future<T> _queueVipMutation<T>(Future<T> Function() mutation) =>
+      _vipMutations.run(mutation);
+
+  Future<T> _serializeConfigurationWrite<T>(Future<T> Function() write) =>
+      _configurationWrites.run(write);
+
+  Future<void> saveGlobalVip(GlobalVip vip) => _queueVipMutation(() async {
+    if (vip.id.trim().isEmpty || vip.name.trim().isEmpty) {
+      throw ArgumentError('A VIP must have an ID and a name.');
+    }
+    final next = [
+      for (final existing in _globalVips)
+        if (existing.id != vip.id) existing,
+      vip.copyWith(aliases: List<String>.unmodifiable(vip.aliases)),
+    ];
+    await _commitVipState(next);
+  });
+
+  Future<void> deleteGlobalVip(String id) => _queueVipMutation(() async {
+    await _commitVipState(_globalVips.where((vip) => vip.id != id).toList());
+  });
+
+  String _encodeVipState(List<GlobalVip> vips) =>
+      jsonEncode({'globalVips': vips.map((vip) => vip.toJson()).toList()});
+
+  Future<void> _discardLegacySenderRules(SharedPreferences prefs) async {
+    if (prefs.containsKey(_keySenderRules) &&
+        !await prefs.remove(_keySenderRules)) {
+      throw StateError('Could not clear obsolete sender rules.');
+    }
+  }
+
+  Future<void> _commitVipState(
+    List<GlobalVip> vips,
+  ) => _serializeConfigurationWrite(() async {
+    final prefs = await SharedPreferences.getInstance();
+    try {
+      await _discardLegacySenderRules(prefs);
+      await _syncToNativeUnlocked(globalVips: vips);
+      if (!await prefs.setString(_keyVipState, _encodeVipState(vips))) {
+        throw StateError('Could not save VIP data.');
+      }
+    } catch (error) {
+      try {
+        await prefs.reload();
+        await _syncToNativeUnlocked();
+      } catch (rollbackError) {
+        throw StateError(
+          'VIP save failed ($error); native rollback failed ($rollbackError).',
+        );
+      }
+      rethrow;
+    }
+    _globalVips = List.of(vips);
+    notifyListeners();
+  });
 
   List<AppCategoryItem> get allAppCategories =>
       List.unmodifiable([allAppsCategoryItem, ..._managedCategories]);
@@ -534,6 +621,37 @@ class ScheduleRepository extends ChangeNotifier {
       };
     }
 
+    final vipStateJson = prefs.getString(_keyVipState);
+    var hadLegacyVipState = false;
+    if (vipStateJson != null) {
+      try {
+        final state = jsonDecode(vipStateJson) as Map<String, dynamic>;
+        final rawVips = state['globalVips'];
+        if (rawVips != null && rawVips is! List) {
+          throw const FormatException('VIP list is invalid.');
+        }
+        if (rawVips is List) {
+          _globalVips = rawVips
+              .map(
+                (item) =>
+                    GlobalVip.fromJson(Map<String, dynamic>.from(item as Map)),
+              )
+              .toList();
+        }
+        hadLegacyVipState = state.containsKey('senderRules');
+      } catch (error) {
+        throw FormatException('Could not read VIP data: $error');
+      }
+    }
+    await _discardLegacySenderRules(prefs);
+    if (hadLegacyVipState) {
+      if (!await prefs.setString(_keyVipState, _encodeVipState(_globalVips))) {
+        throw StateError(
+          'Could not remove obsolete sender rules from VIP data.',
+        );
+      }
+    }
+
     _unmanagedAppsUntouched = prefs.getBool(_keyUnmanagedUntouched) ?? true;
     _vipEmergencyBypass = prefs.getBool(_keyVipBypass) ?? true;
     _defaultScheduleMode = prefs.getString(_keyDefaultScheduleMode) ?? 'allow';
@@ -632,50 +750,57 @@ class ScheduleRepository extends ChangeNotifier {
   }
 
   /// Resets all managed apps, rules, overrides, and native activity logs.
-  Future<void> resetAllRules() async {
-    await _changeNativeGlobal(action: 'end');
-    _managedApps.clear();
-    _schedules.clear();
-    _overrides.clear();
-    _ruleTemplates = [RuleTemplate.defaultWorkFocus];
-    await AndroidNotificationPlatform.clearNativeActivityLog();
-    await _persist();
-  }
+  Future<void> resetAllRules() => _queueVipMutation(
+    () => _serializeConfigurationWrite(() async {
+      await _changeNativeGlobal(action: 'end');
+      _managedApps.clear();
+      _schedules.clear();
+      _globalVips.clear();
+      _overrides.clear();
+      _ruleTemplates = [RuleTemplate.defaultWorkFocus];
+      await AndroidNotificationPlatform.clearNativeActivityLog();
+      await _persistUnlocked();
+    }),
+  );
 
   /// Clears local configuration after the native reset has completed.
-  Future<void> resetAllData() async {
-    ++_resetGeneration;
-    ++_globalRequest;
-    _globalOverrideError = null;
-    _managedApps.clear();
-    _schedules.clear();
-    _overrides.clear();
-    _ruleTemplates.clear();
-    _unmanagedAppsUntouched = true;
-    _vipEmergencyBypass = true;
-    _defaultScheduleMode = 'allow';
-    _use24HourFormat = _defaultUse24HourFormat();
-    _overnightStartMinutes = defaultOvernightStartMinutes;
-    _overnightEndMinutes = defaultOvernightEndMinutes;
-    _appCategories.clear();
-    _managedCategories = List.of(defaultAssignableAppCategories);
-    notifyListeners();
+  Future<void> resetAllData() => _queueVipMutation(
+    () => _serializeConfigurationWrite(() async {
+      ++_resetGeneration;
+      ++_globalRequest;
+      _globalOverrideError = null;
+      _managedApps.clear();
+      _schedules.clear();
+      _globalVips.clear();
+      _overrides.clear();
+      _ruleTemplates.clear();
+      _unmanagedAppsUntouched = true;
+      _vipEmergencyBypass = true;
+      _defaultScheduleMode = 'allow';
+      _use24HourFormat = _defaultUse24HourFormat();
+      _overnightStartMinutes = defaultOvernightStartMinutes;
+      _overnightEndMinutes = defaultOvernightEndMinutes;
+      _appCategories.clear();
+      _managedCategories = List.of(defaultAssignableAppCategories);
+      notifyListeners();
 
-    final prefs = await SharedPreferences.getInstance();
-    if (!await prefs.setString(_keyRuleTemplates, '[]')) {
-      throw StateError('Could not clear saved rules');
-    }
-    for (final key in prefs.getKeys()) {
-      if (key == 'pref_onboarding_completed' ||
-          key == 'pref_whats_new_seen_version' ||
-          key == _keyRuleTemplates) {
-        continue;
+      await _syncToNativeUnlocked();
+      final prefs = await SharedPreferences.getInstance();
+      if (!await prefs.setString(_keyRuleTemplates, '[]')) {
+        throw StateError('Could not clear saved rules');
       }
-      if (!await prefs.remove(key)) {
-        throw StateError('Could not clear app preferences');
+      for (final key in prefs.getKeys()) {
+        if (key == 'pref_onboarding_completed' ||
+            key == 'pref_whats_new_seen_version' ||
+            key == _keyRuleTemplates) {
+          continue;
+        }
+        if (!await prefs.remove(key)) {
+          throw StateError('Could not clear app preferences');
+        }
       }
-    }
-  }
+    }),
+  );
 
   /// Adds a new managed application.
   Future<void> addApp(ManagedApp app) async {
@@ -1544,6 +1669,7 @@ class ScheduleRepository extends ChangeNotifier {
       'managedApps': _managedApps.map((a) => a.toJson()).toList(),
       'schedules': _schedules.map((r) => r.toJson()).toList(),
       'ruleTemplates': _ruleTemplates.map((t) => t.toJson()).toList(),
+      'globalVips': _globalVips.map((vip) => vip.toJson()).toList(),
       'unmanagedAppsUntouched': _unmanagedAppsUntouched,
       'vipEmergencyBypass': _vipEmergencyBypass,
       'defaultScheduleMode': _defaultScheduleMode,
@@ -1575,6 +1701,7 @@ class ScheduleRepository extends ChangeNotifier {
       'managedApps': _managedApps.map((a) => a.toJson()).toList(),
       'schedules': _schedules.map((r) => r.toJson()).toList(),
       'ruleTemplates': _ruleTemplates.map((t) => t.toJson()).toList(),
+      'globalVips': _globalVips.map((vip) => vip.toJson()).toList(),
     };
     if (selection.includeSettings) {
       payload['settings'] = {
@@ -1635,6 +1762,7 @@ class ScheduleRepository extends ChangeNotifier {
       discoveryFailed = true;
       debugPrint('Backup Dual profile discovery failed: $error\n$stack');
     }
+
     try {
       detected = await AndroidNotificationPlatform.getDetectedDualApps(
         includeDismissed: true,
@@ -1701,7 +1829,7 @@ class ScheduleRepository extends ChangeNotifier {
         payload.remove('activity');
         unavailable['activity'] =
             'Activity contains an unmatched Dual copy. Its linked events and '
-            'coverage cannot be safely restored; other sections remain available.';
+            'coverage cannot be safely restored. Other sections remain available.';
       } else {
         payload['activity'] = {
           ...activity,
@@ -1735,9 +1863,17 @@ class ScheduleRepository extends ChangeNotifier {
   Future<SelectiveBackupResult> importSelectiveBackup(
     String rawContent,
     BackupImportSelection selection,
+  ) => _queueVipMutation(() => _importSelectiveBackup(rawContent, selection));
+
+  Future<SelectiveBackupResult> _importSelectiveBackup(
+    String rawContent,
+    BackupImportSelection selection,
   ) async {
     final backup = await inspectBackupForImport(rawContent);
     final payload = backup.payload;
+    if (selection.importGlobalVips && payload['globalVips'] is! List) {
+      throw const FormatException('Selected global VIPs are unavailable.');
+    }
     final incomingByPackage = {
       for (final app in backup.apps) backupAppKey(app): app,
     };
@@ -1839,6 +1975,7 @@ class ScheduleRepository extends ChangeNotifier {
     final oldAssignments = _appCategories;
     final oldRules = _schedules;
     final oldTemplates = _ruleTemplates;
+    final oldGlobalVips = _globalVips;
     final oldOverrides = _overrides;
     final oldUnmanagedAppsUntouched = _unmanagedAppsUntouched;
     final oldVipEmergencyBypass = _vipEmergencyBypass;
@@ -1901,6 +2038,20 @@ class ScheduleRepository extends ChangeNotifier {
       _managedApps = [...plan.apps];
       _schedules = [...plan.rules];
       _ruleTemplates = [...plan.templates];
+      if (selection.importGlobalVips) {
+        final incoming = (payload['globalVips'] as List)
+            .map(
+              (item) =>
+                  GlobalVip.fromJson(Map<String, dynamic>.from(item as Map)),
+            )
+            .toList();
+        final byId = {
+          if (selection.ruleMode == BackupDataMode.merge)
+            for (final vip in _globalVips) vip.id: vip,
+          for (final vip in incoming) vip.id: vip,
+        };
+        _globalVips = byId.values.toList();
+      }
       if (selection.importSettings && payload['settings'] is Map) {
         final settings = Map<String, dynamic>.from(payload['settings'] as Map);
         _unmanagedAppsUntouched =
@@ -2013,6 +2164,7 @@ class ScheduleRepository extends ChangeNotifier {
       _appCategories = oldAssignments;
       _schedules = oldRules;
       _ruleTemplates = oldTemplates;
+      _globalVips = oldGlobalVips;
       _overrides = oldOverrides;
       _unmanagedAppsUntouched = oldUnmanagedAppsUntouched;
       _vipEmergencyBypass = oldVipEmergencyBypass;
@@ -2456,8 +2608,11 @@ class ScheduleRepository extends ChangeNotifier {
     await _persist();
   }
 
-  Future<void> _persist() async {
+  Future<void> _persist() => _serializeConfigurationWrite(_persistUnlocked);
+
+  Future<void> _persistUnlocked() async {
     final prefs = await SharedPreferences.getInstance();
+    await _discardLegacySenderRules(prefs);
 
     final appsJson = jsonEncode(_managedApps.map((a) => a.toJson()).toList());
     await prefs.setString(_keyManagedApps, appsJson);
@@ -2483,22 +2638,43 @@ class ScheduleRepository extends ChangeNotifier {
     );
     await prefs.setString(_keyOverrides, overridesJson);
 
+    if (!await prefs.setString(_keyVipState, _encodeVipState(_globalVips))) {
+      throw StateError('Could not save VIP data.');
+    }
+
     notifyListeners();
     try {
-      await _syncToNative();
+      await _syncToNativeUnlocked();
     } catch (error) {
       throw NativeSyncException(error);
     }
   }
 
-  Future<void> _syncToNative() async {
-    await _platformService.syncSchedules(
-      managedApps: _managedApps.where((a) => !a.isDormantVault).toList(),
-      schedules: _schedules,
-      overrides: _overrides.values.toList(),
-      unmanagedAppsUntouched: _unmanagedAppsUntouched,
-      vipEmergencyBypass: _vipEmergencyBypass,
-    );
+  Future<void> _syncToNative({List<GlobalVip>? globalVips}) =>
+      _serializeConfigurationWrite(
+        () => _syncToNativeUnlocked(globalVips: globalVips),
+      );
+
+  Future<void> _syncToNativeUnlocked({List<GlobalVip>? globalVips}) async {
+    final platform = _platformService;
+    if (platform is AndroidNotificationPlatform) {
+      await platform.syncSchedules(
+        managedApps: _managedApps.where((a) => !a.isDormantVault).toList(),
+        schedules: _schedules,
+        overrides: _overrides.values.toList(),
+        unmanagedAppsUntouched: _unmanagedAppsUntouched,
+        vipEmergencyBypass: _vipEmergencyBypass,
+        globalVips: globalVips ?? _globalVips,
+      );
+    } else {
+      await platform.syncSchedules(
+        managedApps: _managedApps.where((a) => !a.isDormantVault).toList(),
+        schedules: _schedules,
+        overrides: _overrides.values.toList(),
+        unmanagedAppsUntouched: _unmanagedAppsUntouched,
+        vipEmergencyBypass: _vipEmergencyBypass,
+      );
+    }
     await refreshGlobalOverrides();
   }
 

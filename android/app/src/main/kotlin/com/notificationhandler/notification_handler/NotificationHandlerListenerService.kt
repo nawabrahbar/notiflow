@@ -87,22 +87,43 @@ class NotificationHandlerListenerService : NotificationListenerService(), HeldNo
         }
     }
 
+    private data class SenderFields(
+        val title: String,
+        val conversationTitle: String,
+        val subText: String,
+        val senderName: String
+    )
+
+    private fun extractSenderFields(extras: android.os.Bundle?): SenderFields {
+        val rawTitle = extras?.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim()
+            ?: extras?.getCharSequence(Notification.EXTRA_TITLE_BIG)?.toString()?.trim()
+            ?: ""
+        val conversationTitle = extras?.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE)?.toString()?.trim()
+            ?: ""
+        val extraSubText = extras?.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString()?.trim()
+            ?: extras?.getCharSequence(Notification.EXTRA_INFO_TEXT)?.toString()?.trim()
+            ?: ""
+        val title = rawTitle.ifEmpty { conversationTitle }
+        val subText = when {
+            conversationTitle.isNotEmpty() && conversationTitle != title -> conversationTitle
+            extraSubText.isNotEmpty() -> extraSubText
+            else -> ""
+        }
+        val senderName = rawTitle.ifEmpty { conversationTitle }.ifEmpty { extraSubText }
+        return SenderFields(
+            title = title,
+            conversationTitle = conversationTitle,
+            subText = subText,
+            senderName = senderName
+        )
+    }
+
     private fun extractNotificationText(
         extras: android.os.Bundle?,
         tickerText: String
     ): Triple<String, String, String> {
-        val rawTitle = extras?.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim()
-            ?: extras?.getCharSequence(Notification.EXTRA_TITLE_BIG)?.toString()?.trim()
-            ?: ""
-
-        val conversationTitle = extras?.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE)?.toString()?.trim()
-            ?: ""
-
-        val title = when {
-            rawTitle.isNotEmpty() -> rawTitle
-            conversationTitle.isNotEmpty() -> conversationTitle
-            else -> ""
-        }
+        val senderFields = extractSenderFields(extras)
+        val title = senderFields.title
 
         val bigText = extras?.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString()?.trim() ?: ""
         val standardText = extras?.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.trim() ?: ""
@@ -122,16 +143,7 @@ class NotificationHandlerListenerService : NotificationListenerService(), HeldNo
             else -> ""
         }
 
-        val extraSubText = extras?.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString()?.trim()
-            ?: extras?.getCharSequence(Notification.EXTRA_INFO_TEXT)?.toString()?.trim()
-            ?: ""
-        val subText = when {
-            conversationTitle.isNotEmpty() && conversationTitle != title -> conversationTitle
-            extraSubText.isNotEmpty() -> extraSubText
-            else -> ""
-        }
-
-        return Triple(title, message, subText)
+        return Triple(title, message, senderFields.subText)
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
@@ -161,6 +173,7 @@ class NotificationHandlerListenerService : NotificationListenerService(), HeldNo
         val userId = DualAppDetector.extractUserId(sbn.user)
         val evaluationTimeMs = System.currentTimeMillis()
         val postTime = if (sbn.postTime > 0) sbn.postTime else evaluationTimeMs
+        val senderFields = extractSenderFields(extras)
 
         // Keep the hide and its pending hold visible to Reset All as one operation.
         synchronized(NativeScheduleStore.resetLock) {
@@ -170,7 +183,10 @@ class NotificationHandlerListenerService : NotificationListenerService(), HeldNo
                 category = category,
                 notificationKey = key,
                 canSnooze = canSnooze,
-                userId = userId
+                userId = userId,
+                title = senderFields.title,
+                conversationTitle = senderFields.conversationTitle,
+                subText = senderFields.subText
             )
 
             if (fast.decision.shouldBlock || fast.decision.isManagedOrOverridden) {
@@ -236,7 +252,9 @@ class NotificationHandlerListenerService : NotificationListenerService(), HeldNo
                             fast = fast,
                             hiddenAction = hiddenAction,
                             controller = this,
-                            userId = userId
+                            userId = userId,
+                            conversationTitle = senderFields.conversationTitle,
+                            senderName = senderFields.senderName
                         )
                         NativeScheduleStore.pendingHeldKeys.remove(key, fast.resetGeneration)
                     }

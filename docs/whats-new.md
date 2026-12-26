@@ -38,7 +38,8 @@ safe areas, larger text sizes and reduced motion.
 - Actionable cards include a visible, specific action such as **Explore
   History**. Make the action accessible by screen reader and keyboard.
 - An expandable **Previous highlights** section contains the last Play
-  release's feature cards without presenting them as new. Its expanded
+  release's feature cards without presenting them as new or displaying its
+  version number in the section heading. Its expanded
   content has no bottom divider above the **Done** button.
 - Provide a clear **Done** or close control; tapping outside or system Back
   should also dismiss the sheet consistently with the app's other sheets.
@@ -57,7 +58,7 @@ The two sections below are the maintenance reference for the 1.6.10 sheet.
 | Change | Explanation | Action |
 | --- | --- | --- |
 | Permanent block mode | Mute an app all day, every day without setting time pickers; cancelled immediately and saved in Activity. | **Open Apps** → Apps. |
-| Overnight Quick Mute | One tap on Dashboard mutes overnight (default 9 PM – 6 AM) or schedules tonight's window; hold to customize hours. | **Open Dashboard** → Dashboard. |
+| Overnight Quick Mute | One tap on Dashboard mutes overnight (default 9 PM – 6 AM) or schedules tonight's window. Hold the button to customize your hours. | **Open Dashboard** → Dashboard. |
 | Dual Apps & exact-open | Manage cloned apps separately with their own rules, and tap recent Activity/Digest entries to open the original notification directly. | Informational. |
 | Privacy information in Settings | Read about sensitive content, Activity retention and backup privacy, and open the Privacy Policy from About & Updates. | Informational. |
 | Encrypted local database | Activity, Digest and Insights database records are encrypted on this device; existing records migrate automatically. | Informational. |
@@ -91,7 +92,7 @@ release highlights other than the privacy information card.
 
 | Change | Explanation | Action |
 | --- | --- | --- |
-| Sensitive content protection | Detected codes, passwords, and financial details are hidden in newly recorded notifications. Detection is not guaranteed; existing records and imported backups stay unchanged. | Informational. |
+| Sensitive content protection | Detected codes, passwords, and financial details are hidden in newly recorded notifications. Detection is not guaranteed. Existing records and imported backups stay unchanged. | Informational. |
 | Digest that keeps up | Active and ended rule windows can be reviewed; Catch-up counts unread notifications, including later arrivals or updates. | **Open Digest** → Activity → Digest. |
 | Clear active Digest entries | Clear matching Digest records from Activity while keeping Insights and held notifications. | Informational. |
 | Follow Notiflow | Instagram and Threads links appear at the bottom of Settings. | Informational. |
