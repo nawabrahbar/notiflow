@@ -217,6 +217,133 @@ class _GreetingIconState extends State<_GreetingIcon>
   }
 }
 
+class _InsightsEntranceIcon extends StatefulWidget {
+  const _InsightsEntranceIcon({required this.active, required this.color});
+
+  final bool active;
+  final Color color;
+
+  @override
+  State<_InsightsEntranceIcon> createState() => _InsightsEntranceIconState();
+}
+
+class _InsightsEntranceIconState extends State<_InsightsEntranceIcon>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _animation = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 450),
+  );
+  bool? _reduced;
+
+  void _start() {
+    if (widget.active && _reduced == false) {
+      _animation.forward(from: 0);
+    } else {
+      _animation.value = 1;
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final reduced = PresentationMotion.reduce(context);
+    if (_reduced != reduced) {
+      _reduced = reduced;
+      _start();
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant _InsightsEntranceIcon oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.active != widget.active) _start();
+  }
+
+  @override
+  void dispose() {
+    _animation.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(
+    animation: _animation,
+    builder: (context, child) => Transform.translate(
+      key: const ValueKey('dashboard-insights-icon-motion'),
+      offset: Offset(0, 4 * (1 - Curves.easeOut.transform(_animation.value))),
+      child: child,
+    ),
+    child: Icon(Icons.insights_rounded, size: 20, color: widget.color),
+  );
+}
+
+class _DigestHighlight extends StatefulWidget {
+  const _DigestHighlight({
+    required this.count,
+    required this.active,
+    required this.color,
+    required this.child,
+  });
+
+  final int? count;
+  final bool active;
+  final Color color;
+  final Widget child;
+
+  @override
+  State<_DigestHighlight> createState() => _DigestHighlightState();
+}
+
+class _DigestHighlightState extends State<_DigestHighlight>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _animation = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 500),
+  );
+  bool _reduced = true;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _reduced = PresentationMotion.reduce(context);
+    if (_reduced) _animation.value = 0;
+  }
+
+  @override
+  void didUpdateWidget(covariant _DigestHighlight oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!widget.active || widget.count == null) {
+      _animation.value = 0;
+    } else if (!_reduced &&
+        oldWidget.count != null &&
+        widget.count! > oldWidget.count!) {
+      _animation.forward(from: 0);
+    }
+  }
+
+  @override
+  void dispose() {
+    _animation.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(
+    animation: _animation,
+    child: widget.child,
+    builder: (context, child) => DecoratedBox(
+      key: const ValueKey('dashboard-digest-icon-highlight'),
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        color: widget.color.withValues(
+          alpha: 0.18 * math.sin(math.pi * _animation.value),
+        ),
+      ),
+      child: child,
+    ),
+  );
+}
+
 class DashboardScreenState extends State<DashboardScreen>
     with WidgetsBindingObserver {
   late final NotificationPlatformInterface _platform;
@@ -224,6 +351,7 @@ class DashboardScreenState extends State<DashboardScreen>
   late bool _showRestorationBanner;
   final Set<String> _selectedAppIds = <String>{};
   int _unreviewedDigestCount = 0;
+  bool _digestHasLoaded = false;
   bool _digestUnavailable = false;
   int _digestLoadVersion = 0;
   int? _silencedCount;
@@ -338,6 +466,7 @@ class DashboardScreenState extends State<DashboardScreen>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _isForeground = state == AppLifecycleState.resumed;
+    if (_isHome && mounted) setState(() {});
     _scheduleRulesRefresh();
     if (state == AppLifecycleState.resumed) {
       _checkPermission();
@@ -450,9 +579,8 @@ class DashboardScreenState extends State<DashboardScreen>
                       color: primary.withValues(alpha: isDark ? 0.2 : 0.12),
                       shape: BoxShape.circle,
                     ),
-                    child: Icon(
-                      Icons.insights_rounded,
-                      size: 20,
+                    child: _InsightsEntranceIcon(
+                      active: widget.isActive && _isForeground,
                       color: primary,
                     ),
                   ),
@@ -506,6 +634,7 @@ class DashboardScreenState extends State<DashboardScreen>
       final count = windows.fold<int>(0, (sum, w) => sum + w.unreadCount);
       setState(() {
         _digestUnavailable = false;
+        _digestHasLoaded = true;
         _unreviewedDigestCount = count;
       });
     } on Exception catch (error) {
@@ -528,6 +657,14 @@ class DashboardScreenState extends State<DashboardScreen>
   }) {
     final count = _unreviewedDigestCount;
     final hasNew = count > 0;
+    final title = _digestUnavailable
+        ? 'Digest unavailable'
+        : hasNew
+        ? '$count silenced ${count == 1 ? 'notification' : 'notifications'}'
+        : 'All caught up';
+    final animate = widget.isActive &&
+        _isForeground &&
+        !PresentationMotion.reduce(context);
     return Material(
       color: Colors.transparent,
       child: InkWell(
@@ -568,14 +705,21 @@ class DashboardScreenState extends State<DashboardScreen>
                           : secContainer,
                       shape: BoxShape.circle,
                     ),
-                    child: Icon(
-                      _digestUnavailable
-                          ? Icons.error_outline
-                          : hasNew
-                          ? Icons.mark_email_unread_outlined
-                          : Icons.done_all_rounded,
-                      size: 20,
-                      color: hasNew ? primary : onSecContainer,
+                    child: _DigestHighlight(
+                      count: _digestUnavailable || !_digestHasLoaded
+                          ? null
+                          : count,
+                      active: widget.isActive && _isForeground,
+                      color: primary,
+                      child: Icon(
+                        _digestUnavailable
+                            ? Icons.error_outline
+                            : hasNew
+                            ? Icons.mark_email_unread_outlined
+                            : Icons.done_all_rounded,
+                        size: 20,
+                        color: hasNew ? primary : onSecContainer,
+                      ),
                     ),
                   ),
                   const SizedBox(width: 12),
@@ -583,16 +727,28 @@ class DashboardScreenState extends State<DashboardScreen>
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
-                          _digestUnavailable
-                              ? 'Digest unavailable'
-                              : hasNew
-                              ? '$count silenced ${count == 1 ? 'notification' : 'notifications'}'
-                              : 'All caught up',
-                          style: GoogleFonts.plusJakartaSans(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w700,
-                            color: textMain,
+                        Semantics(
+                          label: title,
+                          child: ExcludeSemantics(
+                            child: AnimatedSwitcher(
+                              key: ValueKey(animate),
+                              duration: animate
+                                  ? const Duration(milliseconds: 220)
+                                  : Duration.zero,
+                              layoutBuilder: (current, previous) => Stack(
+                                alignment: Alignment.centerLeft,
+                                children: [...previous, ?current],
+                              ),
+                              child: Text(
+                                title,
+                                key: ValueKey(title),
+                                style: GoogleFonts.plusJakartaSans(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w700,
+                                  color: textMain,
+                                ),
+                              ),
+                            ),
                           ),
                         ),
                         const SizedBox(height: 2),
@@ -1763,6 +1919,7 @@ class DashboardScreenState extends State<DashboardScreen>
 
                       QuickMuteAllCard(
                         repository: widget.repository,
+                        isActive: widget.isActive && _isForeground,
                         overnightStartMinutes:
                             widget.repository.overnightStartMinutes,
                         overnightEndMinutes:

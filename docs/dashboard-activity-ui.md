@@ -45,6 +45,25 @@ effect settles when Dashboard is inactive and is skipped when the platform
 requests reduced motion or Appearance → Animations is Off. The existing greeting text and time ranges remain
 unchanged. See the [animation protocol](animation-protocol.md).
 
+## Quick Mute and summary motion
+
+Quick Mute flips the active card forward like a calendar page over 400 ms,
+covering the duration choices. Ending or expiry flips it back. The motion
+follows confirmed mute state, and interrupted transitions reverse from their
+current position.
+Its remaining-progress bar eases to a changed value over 250 ms, including
+after an extension. The countdown and progress continue to update when
+decorative animations are disabled.
+
+The Digest title crossfades over 220 ms when its count or state changes. A
+500 ms, one-time icon highlight marks an increase after a successful initial
+load. Errors and recovery do not imply new notifications. The accessibility
+label always exposes the current title, not an outgoing value. The Weekly
+Insights icon rises 4 dp over 450 ms when the Dashboard becomes active.
+These effects settle immediately when Dashboard is inactive, the platform
+requests reduced motion, or Appearance → Animations is Off. They do not
+change card navigation or the underlying data.
+
 ## Navigation and details
 
 Phone and tablet navigation is **Dashboard | Apps | Activity | Settings**.
@@ -242,6 +261,8 @@ truncate). During an active global mute they are replaced by a green status
 panel with **All apps muted**, an ACTIVE badge, remaining time, end time and a
 remaining-duration progress indicator. **+15m** extends the existing mute;
 **End now** ends it. Buttons stack on narrow layouts or with large text.
+The active panel uses compact vertical padding and progress-bar spacing to
+reduce the height difference from the presets, without enforcing a fixed height.
 Existing global-mute behavior and call limitations remain unchanged.
 
 Tapping **Overnight** during the configured window (default `9:00 PM` –
