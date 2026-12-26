@@ -284,7 +284,7 @@ flowchart TD
     - Active: the presets become a status card *"All apps muted · N min left · until HH:MM"* (refreshed every 15 s) with **+15m** (extends the end time, `ScheduleRepository.extendTemporaryMute`) and **End now** (clears it).
     - Recognized call notifications are left untouched. Call ringing and repeat callers are not controlled; not all calling apps provide recognizable metadata.
   * **Active Monitoring Cards (Managed Apps List)**:
-    - Lists all apps currently monitored, including separately configured Dual/Cloned apps (`(packageName, userId)` keying). When a detected clone's original app is managed, a bottom sheet checked at startup, resume, and return to Dashboard offers **Apply same rules** or **Not now** while keeping unconfigured clones unmanaged by default.
+    - Lists separately configured Dual/Cloned apps (`(packageName, userId)` keying). Add Apps offers to copy an original app's rules when adding its clone; detection never opens an unsolicited sheet. Unconfigured clones remain unmanaged by default.
     - App icon, display name, and current status chip (`SCHEDULED`, `MUTED`, or `ALWAYS ALLOWED`).
     - **Master Switch**: Custom toggle switch to pause/resume monitoring per app.
     - Tap card to open `AppDetailsScreen`.

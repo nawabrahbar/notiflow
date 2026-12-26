@@ -150,7 +150,7 @@ void main() {
       required DetectedDualApp dualApp,
       required List<ScheduleRule> rules,
       required bool use24HourFormat,
-      required void Function(bool? result) onResult,
+      required void Function(DualAppRulesChoice? result) onResult,
       double textScale = 1.0,
     }) async {
       tester.view.physicalSize = size;
@@ -166,9 +166,8 @@ void main() {
           darkTheme: AppTheme.darkTheme,
           themeMode: themeMode,
           builder: (context, child) => MediaQuery(
-            data: MediaQuery.of(context).copyWith(
-              textScaler: TextScaler.linear(textScale),
-            ),
+            data: MediaQuery.of(context)
+                .copyWith(textScaler: TextScaler.linear(textScale)),
             child: child!,
           ),
           home: Builder(
@@ -201,7 +200,7 @@ void main() {
         testWidgets(
           'renders rules, hides package IDs, respects constraints, and returns action results ($mode, ${size.width.toInt()}x${size.height.toInt()})',
           (tester) async {
-            bool? sheetResult = false;
+            DualAppRulesChoice? sheetResult;
             final originalApp = buildOriginalApp();
             final dualApp = buildDualApp();
             final rules = buildSampleRules();
@@ -221,11 +220,10 @@ void main() {
             await flushFontsAndSettle(tester);
             expect(tester.takeException(), isNull);
 
-            expect(find.text('Cloned app detected'), findsOneWidget);
+            expect(find.text('Copy existing rules?'), findsOneWidget);
             expect(
               find.text(
-                'You have a cloned copy of WhatsApp (WhatsApp (Dual)). '
-                'Would you like to apply the same rules from WhatsApp?',
+                'Would you like to copy the rules from WhatsApp to WhatsApp (Dual)?',
               ),
               findsOneWidget,
             );
@@ -241,7 +239,7 @@ void main() {
             expect(find.text('All day · Every day'), findsOneWidget);
             expect(
               find.text(
-                'You can edit or separate rules for WhatsApp (Dual) anytime in Apps.',
+                'Rules can be edited independently. Existing Activity history is kept.',
               ),
               findsOneWidget,
             );
@@ -254,28 +252,41 @@ void main() {
             final innerSheetRect = tester.getRect(
               find.byKey(const ValueKey('dual-app-sheet')),
             );
-            expect(outerSheetRect.height, lessThanOrEqualTo(size.height * 0.85 + 0.5));
+            expect(
+              outerSheetRect.height,
+              lessThanOrEqualTo(size.height * 0.85 + 0.5),
+            );
             if (size.width > 640) {
               expect(innerSheetRect.width, lessThanOrEqualTo(640.5));
             }
 
-            // Tap Apply same rules -> returns true.
             await tester.tap(find.byKey(const ValueKey('dual-app-apply')));
             await flushFontsAndSettle(tester);
-            expect(sheetResult, isTrue);
-            expect(find.text('Cloned app detected'), findsNothing);
+            expect(sheetResult, DualAppRulesChoice.copy);
+            expect(find.text('Copy existing rules?'), findsNothing);
 
-            // Re-open and tap Not now -> returns false.
             await tester.tap(find.byKey(const ValueKey('open-dual-sheet')));
             await flushFontsAndSettle(tester);
-            await tester.tap(find.byKey(const ValueKey('dual-app-not-now')));
+            await tester.tap(find.byKey(const ValueKey('dual-app-create')));
             await flushFontsAndSettle(tester);
-            expect(sheetResult, isFalse);
+            expect(sheetResult, DualAppRulesChoice.create);
+
+            await tester.tap(find.byKey(const ValueKey('open-dual-sheet')));
+            await flushFontsAndSettle(tester);
+            await tester.tap(find.byKey(const ValueKey('dual-app-cancel')));
+            await flushFontsAndSettle(tester);
+            expect(sheetResult, isNull);
 
             // Re-open and dismiss via barrier -> returns null.
             await tester.tap(find.byKey(const ValueKey('open-dual-sheet')));
             await flushFontsAndSettle(tester);
             await tester.tapAt(const Offset(10, 10));
+            await flushFontsAndSettle(tester);
+            expect(sheetResult, isNull);
+
+            await tester.tap(find.byKey(const ValueKey('open-dual-sheet')));
+            await flushFontsAndSettle(tester);
+            await tester.binding.handlePopRoute();
             await flushFontsAndSettle(tester);
             expect(sheetResult, isNull);
             expect(tester.takeException(), isNull);
@@ -284,51 +295,30 @@ void main() {
       }
     }
 
-    testWidgets('formats times in 24-hour format and handles large text scale', (
-      tester,
-    ) async {
-      await pumpSheetHost(
-        tester,
-        size: const Size(390, 844),
-        themeMode: ThemeMode.light,
-        originalApp: buildOriginalApp(),
-        dualApp: buildDualApp(),
-        rules: buildSampleRules(),
-        use24HourFormat: true,
-        textScale: 1.4,
-        onResult: (_) {},
-      );
+    testWidgets(
+      'formats times in 24-hour format and handles large text scale',
+      (tester) async {
+        await pumpSheetHost(
+          tester,
+          size: const Size(390, 844),
+          themeMode: ThemeMode.light,
+          originalApp: buildOriginalApp(),
+          dualApp: buildDualApp(),
+          rules: buildSampleRules(),
+          use24HourFormat: true,
+          textScale: 1.4,
+          onResult: (_) {},
+        );
 
-      await tester.tap(find.byKey(const ValueKey('open-dual-sheet')));
-      await flushFontsAndSettle(tester);
-      expect(tester.takeException(), isNull);
+        await tester.tap(find.byKey(const ValueKey('open-dual-sheet')));
+        await flushFontsAndSettle(tester);
+        expect(tester.takeException(), isNull);
 
-      expect(find.text('22:00 – 07:00 · Every day'), findsOneWidget);
-      expect(find.text('09:30 – 17:15 · Mon–Fri'), findsOneWidget);
-      expect(find.text('All day · Every day'), findsOneWidget);
-      expect(find.textContaining('com.whatsapp'), findsNothing);
-    });
-
-    testWidgets('shows history-only explanation when original app is history-only', (
-      tester,
-    ) async {
-      await pumpSheetHost(
-        tester,
-        size: const Size(390, 844),
-        themeMode: ThemeMode.dark,
-        originalApp: buildOriginalApp(isHistoryOnly: true),
-        dualApp: buildDualApp(),
-        rules: const [],
-        use24HourFormat: false,
-        onResult: (_) {},
-      );
-
-      await tester.tap(find.byKey(const ValueKey('open-dual-sheet')));
-      await flushFontsAndSettle(tester);
-      expect(tester.takeException(), isNull);
-
-      expect(find.text('History-only recording will be enabled'), findsOneWidget);
-      expect(find.textContaining('com.whatsapp'), findsNothing);
-    });
+        expect(find.text('22:00 – 07:00 · Every day'), findsOneWidget);
+        expect(find.text('09:30 – 17:15 · Mon–Fri'), findsOneWidget);
+        expect(find.text('All day · Every day'), findsOneWidget);
+        expect(find.textContaining('com.whatsapp'), findsNothing);
+      },
+    );
   });
 }

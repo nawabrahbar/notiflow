@@ -651,17 +651,20 @@ TalkBack and manual device interaction were not exercised in this pass.
   default for backwards compatibility. Detect accessible cloned apps via
   `LauncherApps.getProfiles()` and non-zero `sbn.user`. Unconfigured cloned
   apps remain unmanaged (allowed) by default and are listed separately in
-  Add Apps. Inform users of detected clones on any app page; where the
-  original has rules or History recording, offer to copy them.
+  Add Apps. Detection does not interrupt users. When Add or Add rules is
+  selected for a clone whose original has rules, preview those rules and offer
+  **Copy rules**, **Create different rules**, or **Cancel**. Existing
+  History-only clones can be promoted this way without deleting Activity.
+  If the original has no rules, open the editor directly. History-only
+  recording remains separately selectable in Manage history apps.
 - **Implementation:** Added `DualAppDetector.kt` (profile + `sbn.user`
   detection, prompt-count persistence, Reset All clearing), `(packageName, userId)`
   app-key routing in `NativeScheduleStore.kt` and `ScheduleRepository`, bridge
   methods, and the
-  `showDualAppRulesSheet` prompt (`dual_app_sheet.dart`) in
-  `main_navigation_shell.dart`. While foregrounded, profile scans recur and
-  notification-detected clones trigger a check. A clone's prompt appears at
-  most three times, at most once per foreground session; configured clones are
-  not prompted. Previous Not now dismissals count as one appearance. Known
+  `showDualAppRulesSheet` (`dual_app_sheet.dart`) in Add Apps. Copying creates
+  independent rules; changes to the original rules while the sheet is open
+  prevent applying a stale preview. Previously dismissed clones remain visible
+  in Add Apps. Known
   removals clear discovery/prompt state but retain saved rules; inaccessible
   profiles remain unknown rather than being treated as removed. Android and
   OEM profile visibility limits what can be detected and confirmed; a visible

@@ -66,7 +66,7 @@ Things that make it worse:
 - The list of names appears instantly from the shared list.
 - Detected secondary-profile clones are listed separately by app and profile;
   configured clones remain available even when a profile cannot be scanned.
-  Clone discovery refreshes while the app runs and when it resumes. If it
+  Clone discovery refreshes while Add Apps is open and when it resumes. If it
   fails, existing results remain visible with a warning and Retry. A confirmed
   unavailable clone is removed from discovery; saved rules are not deleted.
 - Icons load in batches as the user scrolls, sized from the **actual screen** so one rule works for phone and tablet:

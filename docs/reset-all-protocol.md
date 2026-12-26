@@ -101,6 +101,7 @@ persist past a reset.
 Detected Dual/Cloned app records, legacy dismissals and prompt counts are
 cleared natively via `DualAppDetector.reset(context)` during Reset All. Stale
 pre-reset scans and prompt claims must not recreate this state afterward.
+An Add Apps copy-rules preview opened before reset cannot apply after reset.
 
 Notification work queued before Reset All must not restore cleared Activity,
 Digest, clone detection or cached intents afterward. A snoozed notification
