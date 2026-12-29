@@ -38,6 +38,20 @@ final _trailingNotificationPadding = RegExp(
 String _displayNotificationMessage(String message) =>
     message.replaceFirst(_trailingNotificationPadding, '').trim();
 
+String _activityDisplayTitle(Map<String, dynamic> event) {
+  final title = (event['notifTitle'] as String? ?? '').trim();
+  if (!isHiddenSensitiveActivityEvent(event)) return title;
+  final appName = (event['appName'] as String? ?? '').trim().toLowerCase();
+  bool useful(String value) =>
+      value.isNotEmpty &&
+      value.toLowerCase() != appName &&
+      value != 'Sensitive content hidden' &&
+      value != 'Sensitive notification content hidden';
+  if (useful(title)) return title;
+  final sender = (event['senderName'] as String? ?? '').trim();
+  return useful(sender) ? sender : 'Sender unavailable';
+}
+
 class ActivityFilterButton extends StatefulWidget {
   const ActivityFilterButton({
     super.key,
@@ -1568,7 +1582,7 @@ class ActivityScreenState extends State<ActivityScreen>
   }
 
   String _vipSender(Map<String, dynamic> evt) {
-    if (evt['notifMessage'] == 'Sensitive content hidden') return '';
+    if (isHiddenSensitiveActivityEvent(evt)) return '';
     final sender = (evt['senderName'] as String? ?? '').trim();
     final title = (evt['notifTitle'] as String? ?? '').trim();
     final name = sender.isNotEmpty ? sender : title;
@@ -1682,7 +1696,7 @@ class ActivityScreenState extends State<ActivityScreen>
     final Uint8List? iconBytes = evt['iconBytes'] as Uint8List?;
     final IconData fallbackIcon =
         evt['icon'] as IconData? ?? Icons.notifications_paused_rounded;
-    final String notifTitle = evt['notifTitle'] as String? ?? '';
+    final String notifTitle = _activityDisplayTitle(evt);
     final String notifMessage = evt['notifMessage'] as String? ?? '';
     final String subText = evt['subText'] as String? ?? '';
     final String fullDateTime =
@@ -2582,12 +2596,10 @@ class ActivityScreenState extends State<ActivityScreen>
                                                                                 textMain,
                                                                           ),
                                                                         ),
-                                                                        if ((evt['notifTitle'] as String? ??
-                                                                                '')
-                                                                            .isNotEmpty) ...[
+                                                                        if (_activityDisplayTitle(evt).isNotEmpty) ...[
                                                                           Flexible(
                                                                             child: Text(
-                                                                              ' · ${evt['notifTitle']}',
+                                                                              ' · ${_activityDisplayTitle(evt)}',
                                                                               style: GoogleFonts.plusJakartaSans(
                                                                                 fontSize: 12.5,
                                                                                 fontWeight: FontWeight.w600,
@@ -3012,7 +3024,7 @@ class ActivityScreenState extends State<ActivityScreen>
     final accent = isDark ? AppTheme.darkPrimary : AppTheme.lightPrimary;
     final cardBg = isDark
         ? const Color(0xFF1A211D)
-        : AppTheme.lightSurfaceContainerLow;
+        : AppTheme.lightSurfaceContainer;
     final cardBorder = unreviewed
         ? accent.withValues(alpha: isDark ? 0.5 : 0.35)
         : (isDark ? const Color(0xFF2A362F) : Colors.transparent);
@@ -3201,18 +3213,44 @@ class ActivityScreenState extends State<ActivityScreen>
                                 alpha: 0.5,
                               ),
                       ),
-                      for (final evt in events)
-                        _buildDigestEventRow(window, evt, textMain, textMuted),
-                      if (activityFilters.value.unreadOnly &&
-                          _pinnedDigestVersions.containsKey(window.id))
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-                          child: Text(
-                            'Read items stay visible until you close this card.',
-                            style: Theme.of(context).textTheme.bodySmall,
+                      Stack(
+                        children: [
+                          if (!isDark)
+                            Positioned.fill(
+                              left: 14,
+                              right: 8,
+                              child: DecoratedBox(
+                                key: ValueKey('digest-message-panel-${window.id}'),
+                                decoration: BoxDecoration(
+                                  color: AppTheme.lightSurfaceContainerHigh,
+                                  borderRadius: BorderRadius.circular(8),
+                                ),
+                              ),
+                            ),
+                          Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              for (final evt in events)
+                                _buildDigestEventRow(
+                                  window,
+                                  evt,
+                                  textMain,
+                                  textMuted,
+                                ),
+                              if (activityFilters.value.unreadOnly &&
+                                  _pinnedDigestVersions.containsKey(window.id))
+                                Padding(
+                                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+                                  child: Text(
+                                    'Read items stay visible until you close this card.',
+                                    style: Theme.of(context).textTheme.bodySmall,
+                                  ),
+                                ),
+                              const SizedBox(height: 6),
+                            ],
                           ),
-                        ),
-                      const SizedBox(height: 6),
+                        ],
+                      ),
                     ],
                   )
                 : const SizedBox.shrink(),
@@ -3231,7 +3269,7 @@ class ActivityScreenState extends State<ActivityScreen>
     Color textMuted,
   ) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final title = (evt['notifTitle'] as String? ?? '').trim();
+    final title = _activityDisplayTitle(evt);
     final message = (evt['notifMessage'] as String? ?? '').trim();
     final notificationKey = (evt['notificationKey'] as String? ?? '').trim();
     final isVip = _isVipBreakthrough(evt);
@@ -3419,7 +3457,7 @@ class ActivityScreenState extends State<ActivityScreen>
     final isBlocked = evt['isBlocked'] as bool? ?? false;
     final isHistoryOnly = evt['isHistoryOnly'] == true;
     final iconBytes = evt['iconBytes'] as Uint8List?;
-    final title = (evt['notifTitle'] as String? ?? '').trim();
+    final title = _activityDisplayTitle(evt);
     final message = (evt['notifMessage'] as String? ?? '').trim();
     final reason = (evt['reason'] as String? ?? '').trim();
     final group =
@@ -3463,10 +3501,11 @@ class ActivityScreenState extends State<ActivityScreen>
         child: Opacity(
           opacity: uninstalled ? _uninstalledOpacity : 1,
           child: Container(
+            key: const ValueKey('activity-record-card'),
             decoration: BoxDecoration(
               color: isDark
                   ? const Color(0xFF1A211D)
-                  : AppTheme.lightSurfaceContainerLow,
+                  : AppTheme.lightSurfaceContainer,
               borderRadius: BorderRadius.circular(12),
               border: Border.all(
                 color: isDark ? const Color(0xFF2A362F) : Colors.transparent,
@@ -3574,7 +3613,7 @@ class ActivityScreenState extends State<ActivityScreen>
                   decoration: BoxDecoration(
                     color: isDark
                         ? const Color(0xFF222B25)
-                        : AppTheme.lightSurfaceContainer,
+                        : AppTheme.lightSurfaceContainerHigh,
                     borderRadius: BorderRadius.circular(8),
                     border: Border.all(
                       color: isDark
@@ -3637,7 +3676,7 @@ class ActivityScreenState extends State<ActivityScreen>
                                               color: isDark
                                                   ? const Color(0xFF2D3831)
                                                   : AppTheme
-                                                        .lightSurfaceContainerHigh,
+                                                        .lightSurfaceContainerHighest,
                                               borderRadius:
                                                   BorderRadius.circular(999),
                                             ),

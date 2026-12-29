@@ -333,6 +333,18 @@ class NotiflowDatabase private constructor(context: Context, prepared: PreparedD
         return outcome.recorded
     }
 
+    @Synchronized
+    fun recordInsightOnly(input: EventInput) {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            recordInsight(db, input)
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
     private data class RecordOutcome(
         val recorded: Boolean,
         val insertedId: Long? = null,
@@ -375,7 +387,13 @@ class NotiflowDatabase private constructor(context: Context, prepared: PreparedD
             if (windowId != null) put("window_id", windowId) else putNull("window_id")
             put("is_group_summary", if (input.isGroupSummary) 1 else 0)
             put("history_only", if (input.isHistoryOnly) 1 else 0)
-            put("sender_name", if (sensitive) "" else input.senderName.take(MAX_TEXT_LENGTH))
+            put(
+                "sender_name",
+                (if (sensitive && input.senderName.isNotBlank() &&
+                    input.senderName == input.subText && input.senderName != input.title
+                ) "" else if (sensitive) SensitiveContent.redactTitle(input.senderName) else input.senderName)
+                    .take(MAX_TEXT_LENGTH)
+            )
         }
 
         if (input.isGroupSummary && hasMessageSibling(db, input.packageName, input.userId, input.postTimeMs)) return RecordOutcome(false)

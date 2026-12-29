@@ -151,7 +151,8 @@ fields. Priorities marked **Unconfirmed** need a user decision.
 - **Confirmed behavior:** Protection is on by default: detected sensitive
   content is redacted before recording (safe sender names/context in titles
   remain readable while matched OTP/code/password/financial tokens are masked;
-  message and sub-text are stored as `Sensitive content hidden`). When the user
+  message and sub-text are stored as `Sensitive content hidden`, and the
+  extracted sender is masked before storage). When the user
   turns it off after confirming the warning dialog, newly recorded sensitive
   content is stored unredacted.
 - **Implementation:** Added `SensitiveContent.redactTitle`, persisted

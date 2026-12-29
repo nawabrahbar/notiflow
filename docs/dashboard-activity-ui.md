@@ -166,6 +166,25 @@ invisible-padding sequence removed before the 1,000-character storage limit.
 Activity and Digest display apply the same padding cleanup to previously stored
 messages without changing their database rows or backup contents. Internal
 line breaks, joiners and text following a similar sequence are preserved.
+When sensitive notification content is hidden, Activity and Digest show an
+available masked title or sender. If neither identifies the sender beyond the
+app name, they show **Sender unavailable**. The existing details **Open**
+action can open the original target when available or the app otherwise.
+Hidden entries remain separate and do not offer the VIP shortcut. This cannot
+recover information that was not provided or saved.
+For newly posted notifications, Activity and Digest exclude a narrow set of
+background-status candidates from Gmail, Snapchat, Instagram and WhatsApp.
+The notification must contain an exact app-specific sync, message-update,
+upload or backup phrase, active Android progress, and no conflicting message
+content, conversation metadata or non-status category. Classification is
+conservative and imperfect. Wording and metadata vary across app versions and
+languages, and the current phrases have not been verified against live
+notifications. Unrecognized or ambiguous posts remain eligible for recording.
+This filter does not change the existing delivery or snoozing rules. Existing
+records are not deleted. Eligible excluded posts continue to count in Insights.
+In light mode, Activity record and Digest cards use a light surface distinct
+from the page, with a slightly deeper light surface behind their messages.
+Group counts retain a separate tint. Dark-mode colors are unchanged.
 Activity cards offer a compact VIP shortcut for eligible sender names.
 Grouped cards place it below the expand control, aligned with the first message
 preview, and single-message cards place it alongside the preview. Phone card

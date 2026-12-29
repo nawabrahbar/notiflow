@@ -227,6 +227,157 @@ void main() {
     );
   });
 
+  for (final scenario in [
+    (size: const Size(390, 844), dark: false),
+    (size: const Size(1024, 1100), dark: true),
+  ]) {
+    testWidgets('Hidden notification identifies an unavailable sender $scenario', (
+      tester,
+    ) async {
+      events.single.addAll({
+        'appName': 'Gmail',
+        'title': 'Gmail',
+        'senderName': 'Gmail',
+        'message': 'Sensitive notification content hidden',
+      });
+      tester.view.physicalSize = scenario.size;
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: scenario.dark ? AppTheme.darkTheme : AppTheme.lightTheme,
+          home: ActivityScreen(repository: repository),
+        ),
+      );
+      await flushFontsAndSettle(tester);
+      expect(find.textContaining('Sender unavailable'), findsOneWidget);
+      expect(find.byKey(const ValueKey('activity-vip-pill')), findsNothing);
+      await tester.tap(find.textContaining('Sender unavailable'));
+      await flushFontsAndSettle(tester);
+      expect(find.text('Sender unavailable'), findsWidgets);
+      final open = find.byKey(const ValueKey('activity-detail-open-button'));
+      await tester.ensureVisible(open);
+      await tester.tap(open);
+      await flushFontsAndSettle(tester);
+      expect(openCalls.single['notificationKey'], 'original-notification');
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  testWidgets('Hidden notification shows an available sender', (tester) async {
+    events.single.addAll({
+      'appName': 'Gmail',
+      'title': 'Gmail',
+      'senderName': 'alice@example.com',
+      'message': 'Sensitive content hidden',
+    });
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(
+      MaterialApp(home: ActivityScreen(repository: repository)),
+    );
+    await flushFontsAndSettle(tester);
+    expect(find.text('alice@example.com'), findsOneWidget);
+    expect(find.text('Sender unavailable'), findsNothing);
+    expect(find.byKey(const ValueKey('activity-vip-pill')), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  for (final isDark in [false, true]) {
+    testWidgets('Activity record surfaces stay distinct (dark: $isDark)', (
+      tester,
+    ) async {
+      events.add({
+        ...events.single,
+        'id': '102',
+        'timestampMs': (events.single['timestampMs'] as int) - 1000,
+      });
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: isDark ? AppTheme.darkTheme : AppTheme.lightTheme,
+          home: ActivityScreen(repository: repository),
+        ),
+      );
+      await flushFontsAndSettle(tester);
+      BoxDecoration decoration(String key) =>
+          tester
+                  .widget<Container>(find.byKey(ValueKey(key)))
+                  .decoration!
+              as BoxDecoration;
+      final card = decoration('activity-record-card');
+      final panel = decoration('activity-message-panel');
+      final count = decoration('activity-group-count-pill');
+      if (isDark) {
+        expect(card.color, const Color(0xFF1A211D));
+        expect(panel.color, const Color(0xFF222B25));
+        expect(count.color, const Color(0xFF2D3831));
+      } else {
+        expect(card.color, AppTheme.lightSurfaceContainer);
+        expect(panel.color, AppTheme.lightSurfaceContainerHigh);
+        expect(count.color, AppTheme.lightSurfaceContainerHighest);
+        expect(
+          AppTheme.lightBackground.computeLuminance(),
+          greaterThan(card.color!.computeLuminance()),
+        );
+        expect(
+          card.color!.computeLuminance(),
+          greaterThan(panel.color!.computeLuminance()),
+        );
+        expect(panel.color!.computeLuminance(), greaterThan(0.75));
+        expect(card.border!.top.color, Colors.transparent);
+      }
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('Digest surfaces match Activity (dark: $isDark)', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: isDark ? AppTheme.darkTheme : AppTheme.lightTheme,
+          home: ActivityScreen(repository: repository),
+        ),
+      );
+      await flushFontsAndSettle(tester);
+      await tester.tap(find.byKey(const ValueKey('activity-filter-digest')));
+      await flushFontsAndSettle(tester);
+      final window = find.byKey(const ValueKey('digest_window_11'));
+      final card = tester.widget<Container>(window).decoration! as BoxDecoration;
+      expect(
+        card.color,
+        isDark ? const Color(0xFF1A211D) : AppTheme.lightSurfaceContainer,
+      );
+      expect(find.byKey(const ValueKey('digest_unreviewed_11')), findsOneWidget);
+      await tester.tap(window);
+      await flushFontsAndSettle(tester);
+      final panel = find.byKey(const ValueKey('digest-message-panel-11'));
+      if (isDark) {
+        expect(panel, findsNothing);
+      } else {
+        final decoration = tester.widget<DecoratedBox>(panel).decoration
+            as BoxDecoration;
+        expect(decoration.color, AppTheme.lightSurfaceContainerHigh);
+        expect(
+          card.color!.computeLuminance(),
+          greaterThan(decoration.color!.computeLuminance()),
+        );
+      }
+      expect(find.text('Call me back'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   testWidgets('grouped Activity places the VIP pill below the expand arrow', (
     tester,
   ) async {

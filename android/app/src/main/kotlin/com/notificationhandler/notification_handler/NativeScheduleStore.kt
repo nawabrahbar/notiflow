@@ -925,7 +925,8 @@ class NativeScheduleStore(context: Context) {
         controller: HeldNotificationController? = null,
         userId: Int = 0,
         conversationTitle: String = "",
-        senderName: String = ""
+        senderName: String = "",
+        excludeFromActivity: Boolean = false
     ) = synchronized(resetLock) {
         if (fast.resetGeneration != resetGeneration) return@synchronized
         reloadIfChanged()
@@ -1016,11 +1017,11 @@ class NativeScheduleStore(context: Context) {
         }
 
         val hasContent = title.isNotBlank() || message.isNotBlank()
-        val shouldRecord = (effectiveDecision.shouldBlock || effectiveDecision.isManagedOrOverridden) &&
+        val eligible = (effectiveDecision.shouldBlock || effectiveDecision.isManagedOrOverridden) &&
             (!isGroupSummary || hasContent) && !isSelfMessage
 
         var windowId: Long? = null
-        if (shouldRecord) {
+        if (eligible && !excludeFromActivity) {
             windowId = recordTriageEvent(
                 packageName = packageName,
                 appName = appName,
@@ -1040,6 +1041,8 @@ class NativeScheduleStore(context: Context) {
                 userId = userId,
                 senderName = senderName
             )
+        } else if (eligible && excludeFromActivity) {
+            recordStatusInsight(packageName, appName, postTimeMs, notificationKey, effectiveDecision.shouldBlock, userId)
         }
 
         if (effectiveDecision.shouldBlock && effectiveHiddenAction == FastHideOutcome.SNOOZED &&
@@ -1075,7 +1078,8 @@ class NativeScheduleStore(context: Context) {
         conversationKey: String,
         isSelfMessage: Boolean,
         controller: HeldNotificationController?,
-        userId: Int = 0
+        userId: Int = 0,
+        excludeFromActivity: Boolean = false
     ) = synchronized(resetLock) {
         if (notificationKey.isBlank()) return@synchronized
         if (database.getHeld(notificationKey) != null) return@synchronized
@@ -1099,9 +1103,9 @@ class NativeScheduleStore(context: Context) {
         if (action !is DigestPlanner.HoldAction.Snooze) return@synchronized
 
         val hasContent = title.isNotBlank() || message.isNotBlank()
-        val shouldRecord = (!isGroupSummary || hasContent) && !isSelfMessage
+        val eligible = (!isGroupSummary || hasContent) && !isSelfMessage
         var windowId: Long? = null
-        if (shouldRecord) {
+        if (eligible && !excludeFromActivity) {
             windowId = recordTriageEvent(
                 packageName = packageName,
                 appName = appName,
@@ -1120,6 +1124,8 @@ class NativeScheduleStore(context: Context) {
                 isHistoryOnly = evaluator.isHistoryOnlyPackage(packageName, userId),
                 userId = userId
             )
+        } else if (eligible && excludeFromActivity) {
+            recordStatusInsight(packageName, appName, postTimeMs, notificationKey, true, userId)
         }
         try {
             val evicted = database.holdNotification(notificationKey, packageName, windowId, action.releaseAtMs, userId)
@@ -1395,6 +1401,29 @@ class NativeScheduleStore(context: Context) {
         val window = evaluator.findSilencedWindow(packageName, timeMs, userId = userId) ?: return null
         windowCache[cacheKey] = window
         return window
+    }
+
+    @Synchronized
+    private fun recordStatusInsight(
+        packageName: String,
+        appName: String,
+        postTimeMs: Long,
+        notificationKey: String,
+        isBlocked: Boolean,
+        userId: Int
+    ) {
+        val displayName = if (userId != 0 && appName.isNotBlank() && appName != packageName &&
+            !appName.endsWith("(Dual)", ignoreCase = true)) "$appName (Dual)" else appName
+        try {
+            database.recordInsightOnly(
+                NotiflowDatabase.EventInput(
+                    packageName, displayName, "", "", "", "", postTimeMs,
+                    notificationKey, "", isBlocked, "", null, null, false, userId = userId
+                )
+            )
+        } catch (e: Exception) {
+            android.util.Log.e("NativeScheduleStore", "Could not record notification Insights", e)
+        }
     }
 
     @Synchronized

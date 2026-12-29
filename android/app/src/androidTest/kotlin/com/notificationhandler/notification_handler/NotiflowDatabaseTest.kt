@@ -404,6 +404,55 @@ class NotiflowDatabaseTest {
     }
 
     @Test
+    fun sensitiveEventsKeepMaskedSenderAndResetRemovesIt() {
+        val now = System.currentTimeMillis()
+        val first = event("safe-sender", now, "Alice").copy(
+            senderName = "alice@example.com", message = "Your OTP 3454"
+        )
+        val second = event("sensitive-sender", now + 3000, "Your OTP 3454").copy(
+            senderName = "Your OTP 3454", message = "Your OTP 3454"
+        )
+        val third = event("subtext-sender", now + 6000, "").copy(
+            senderName = "private details", subText = "private details", message = "Your OTP 3454"
+        )
+        assertTrue(database.recordEvent(first, null, 2000))
+        assertTrue(database.recordEvent(second, null, 2000))
+        assertTrue(database.recordEvent(third, null, 2000))
+        val events = JSONArray(database.getEventsJson(0))
+        assertEquals(3, events.length())
+        val rows = (0 until events.length()).map { events.getJSONObject(it) }
+        val safe = rows.single { it.getString("notificationKey") == "safe-sender" }
+        val masked = rows.single { it.getString("notificationKey") == "sensitive-sender" }
+        assertEquals("alice@example.com", safe.getString("senderName"))
+        assertEquals("Your OTP ****", masked.getString("senderName"))
+        assertEquals("Your OTP ****", masked.getString("title"))
+        assertEquals("", rows.single { it.getString("notificationKey") == "subtext-sender" }.getString("senderName"))
+        assertEquals(SensitiveContent.HIDDEN, safe.getString("message"))
+        assertEquals(SensitiveContent.HIDDEN, masked.getString("message"))
+        database.resetAllData()
+        assertEquals(0, JSONArray(database.getEventsJson(0)).length())
+    }
+
+    @Test
+    fun insightsOnlyEventsLeaveActivityEmptyAndResetClearsCounts() {
+        val now = System.currentTimeMillis()
+        val input = event("status", now)
+        database.recordInsightOnly(input)
+        database.recordInsightOnly(input)
+        database.holdNotification("status", "com.example.chat", null, now + 60000)
+        assertNotNull(database.getHeld("status"))
+        assertEquals(0, JSONArray(database.getEventsJson(0)).length())
+        assertEquals(0, JSONArray(database.getDigestJson(now)).length())
+        assertEquals(1, org.json.JSONObject(database.getInsightsJson()).getJSONArray("buckets").getJSONObject(0).getInt("silenced"))
+        database.resetAllData()
+        assertNull(database.getHeld("status"))
+        assertEquals(0, org.json.JSONObject(database.getInsightsJson()).getJSONArray("buckets").length())
+        database.setInsightsEnabled(false)
+        database.recordInsightOnly(input)
+        assertEquals(0, org.json.JSONObject(database.getInsightsJson()).getJSONArray("buckets").length())
+    }
+
+    @Test
     fun sensitiveRapidRepeatsRequireSameKeyAndCompleteContentAndDoNotSurviveRestart() {
         val first = event("same", 10000).copy(message = "Verification code is 123 456")
         assertTrue(database.recordEvent(first, null, 2000))
