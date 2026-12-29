@@ -82,7 +82,7 @@ the current navigation and metric UI are described in
 
 ## 2. Page Hierarchy & Total Page Count
 
-Notiflow consists of **11 dedicated screens/pages** structured across a startup sequence, an onboarding/recovery layer, a primary Dashboard / Rules / Apps / Activity navigation shell (plus Settings), and contextual sub-screens, supplemented by modal sheets:
+The **12 screens and entry points** below cover startup, onboarding and recovery, the main navigation shell, Settings and contextual sub-screens:
 
 | # | Page / Screen Name | Type | Primary Role |
 |---|---|---|---|
@@ -97,6 +97,7 @@ Notiflow consists of **11 dedicated screens/pages** structured across a startup 
 | **9** | **Schedule Rule Editor** (`ScheduleEditorScreen`) | Sub-Screen | BLOCK vs ALLOW modes, time pickers with overnight math, 7-day selector pills |
 | **10** | **Activity / History Screen** (`ActivityScreen`) | Tab 3 | Chronological 30-day triage feed with All / Digest / History / Silenced / Allowed filters |
 | **11** | **Settings Screen** (`SettingsScreen`) | Tab 4 | Categorized Hub (`< 900 dp`) / Split View (`>= 900 dp`): Focus Shield, Saved Rules, App Categories, Notifications & Behavior, Appearance, Backup & Data, Privacy & Security, About & Updates |
+| **12** | **VIP People** (`VipPeopleScreen`) | Settings → Notifications & Behavior | Manage people and groups whose matching notifications can bypass quiet time in enabled Rules apps |
 
 ### Key Interactive Modals
 * **Android 13+ Restricted Settings Sheet (`RestrictedSettingsSheet`)**: 2-step guide modal for sideloaded APK unlocking.
@@ -400,6 +401,7 @@ flowchart TD
   2. **[App Categories](docs/app-categories.md)**: Add category stays first. Each category shows its app count and a three-dot menu with icons for Move In, Edit and Delete. Sort by default order, name or app count, or choose Custom order to drag rows in place.
   3. **Notifications & Behavior** (shows a live summary subtitle and an error-colored attention dot when either summary notification toggle is active without `POST_NOTIFICATIONS` permission):
      - **Triage & Automation Preferences**: **Keep Unmanaged Apps Untouched** and **24-Hour Time Format** toggles.
+     - **VIP People**: Opens a dedicated management page with a live count, name and alias search, and an explanation of notification matching.
      - **Catch-up Digest**: **Daily Catch-up Summary** toggle (shows `NEEDS PERMISSION` only when permission is missing), customizable **Morning** (default `7:00 AM`) and **Evening** (default `7:00 PM`) time pickers (`>= 1 hour` apart, formatted in 12h/24h), one reset control that restores both defaults, and **Allow Notiflow Notifications** when needed.
      - **Overnight Quick Mute**: Customizable **Start** (default `9:00 PM`) and **End** (default `6:00 AM`) time pickers (`>= 1 hour` apart, formatted in 12h/24h) with one reset control restoring defaults; directly reachable by long-pressing **Overnight** on the Dashboard.
      - **Weekly Insights**: **Collect Insights** toggle and **Sunday Insights Summary** toggle (Sunday `9:00 AM` / `09:00` weekly recap; disabled when **Collect Insights** is off; shows `NEEDS PERMISSION` and **Allow Notiflow Notifications** only when permission is missing and Daily Catch-up Summary is off; no `ALLOWED` badge).
@@ -414,6 +416,17 @@ flowchart TD
      - **What's new** (opens the interactive What's New sheet) and **Rate Notiflow** (opens Google Play via native intent).
      - On phone (`< 600 dp`): **Open-source Licenses** entry; version checks use the Root Hub footer (`Notiflow vX.Y.Z`, showing status text only while checking/downloading/installing).
      - On tablet (`>= 600 dp`): **Diagnostics & System Metrics** plus the **Notiflow** version card with **Check for updates** (or active update action), conditional **Open Google Play**, and **Licenses**.
+
+---
+
+### Page 12: VIP People (`VipPeopleScreen`)
+
+The [VIP People page](docs/sender-rules-and-signal-digest.md) shows a star
+empty state or a list with **Add VIP** first, initials, names, aliases, toggles
+and Edit/Delete menus. The header's info button opens the **How VIPs work**
+bottom sheet explaining exact matching and its limitations. At five entries,
+animated search filters names and aliases.
+Add and Edit use the same bottom sheet as Activity's direct VIP shortcuts.
 
 ---
 

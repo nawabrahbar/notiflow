@@ -32,7 +32,7 @@ import '../widgets/sheet_elements.dart';
 import '../widgets/app_icon_fallback.dart';
 import '../widgets/activity_filter_sheet.dart';
 import '../widgets/global_vip_sheet.dart';
-import '../widgets/activity_search_header.dart';
+import '../widgets/animated_search_header.dart';
 import 'add_apps_screen.dart';
 
 final _trailingNotificationPadding = RegExp(
@@ -260,7 +260,7 @@ class ActivityScreen extends StatefulWidget {
   final bool isEmbedded;
   final bool isActive;
   final ValueNotifier<bool>? filterActiveNotifier;
-  final ActivitySearchController? searchController;
+  final HeaderSearchController? searchController;
 
   const ActivityScreen({
     super.key,
@@ -305,7 +305,7 @@ class ActivityScreenState extends State<ActivityScreen>
   final InstalledAppsCache _appsCache = InstalledAppsCache.instance;
   late int _resetGeneration;
   late final ValueNotifier<bool> _filterActive;
-  late final ActivitySearchController _search;
+  late final HeaderSearchController _search;
   bool _deferFilterIndicator = false;
   late final AnimationController _entranceController;
   bool _disableAnimations = false;
@@ -322,7 +322,7 @@ class ActivityScreenState extends State<ActivityScreen>
     );
     _resetGeneration = widget.repository.resetGeneration;
     _filterActive = widget.filterActiveNotifier ?? ValueNotifier<bool>(false);
-    _search = widget.searchController ?? ActivitySearchController();
+    _search = widget.searchController ?? HeaderSearchController();
     _query = _search.text.text.trim().toLowerCase();
     _search.text.addListener(_onSearchChanged);
     WidgetsBinding.instance.addObserver(this);
@@ -2246,9 +2246,9 @@ class ActivityScreenState extends State<ActivityScreen>
           ? null
           : StitchHeader(
               title: 'Activity Log',
-              content: ActivitySearchHeader(
+              content: AnimatedSearchHeader.activity(
                 controller: _search,
-                filterButton: _filterButton(),
+                trailing: _filterButton(),
               ),
             ),
       floatingActionButton: _buildHistoryAction(),

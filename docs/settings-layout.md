@@ -115,9 +115,12 @@ Device reduced-motion settings remain in effect independently.
 - **Saved Rules:** **Add rule** and **Edit** push `ScheduleEditorScreen`; **Delete** opens `AppConfirmationDialog` (**Delete Saved Rule?**) anchored to the active `BuildContext`.
 - **Notifications & Behavior:**
   - Toggling `toggle-unmanaged` or `toggle-24h` updates `ScheduleRepository` immediately; `toggle-24h` also live-updates formatted times on the **Daily Catch-up Summary** cards, **Overnight Quick Mute** cards, **Sunday Insights Summary** description, and Hub subtitle.
-  - **VIP People** opens central VIP management for person or group names and
-    aliases. Its three-dot menu uses the same pencil for Edit and red trash
-    icon for Delete as App Categories. Delete still requires confirmation. Global
+  - **VIP People** pushes a dedicated page from both the phone sub-page and
+    the tablet detail pane. It shares the App Categories header, count badge
+    and first-row Add pattern. The info button opens a dismissible **How VIPs
+    work** bottom sheet. Lists of five or more offer name and alias search.
+    Add and Edit open the editor sheet. Row menus use the same pencil for Edit and red
+    trash icon for Delete as App Categories. Delete requires confirmation. Global
     entries apply to Rules-managed app profiles, not History-only or
     unconfigured apps. See [VIP breakthrough](sender-rules-and-signal-digest.md)
     for matching and breakthrough details.

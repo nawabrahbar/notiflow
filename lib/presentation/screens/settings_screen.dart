@@ -27,7 +27,6 @@ import '../widgets/move_apps_sheet.dart';
 import '../widgets/app_dialog.dart';
 import '../widgets/app_overflow_menu.dart';
 import '../widgets/app_time_picker.dart';
-import '../widgets/global_vip_sheet.dart';
 import '../widgets/app_update_notice.dart';
 import '../widgets/bottom_sheet_constraints.dart';
 import '../widgets/import_summary_sheet.dart';
@@ -37,6 +36,7 @@ import '../widgets/whats_new_sheet.dart';
 import 'import_rules_screen.dart';
 import 'main_navigation_shell.dart';
 import 'schedule_editor_screen.dart';
+import 'vip_people_screen.dart';
 
 /// Top-level categories shown on [SettingsScreen].
 enum SettingsCategory {
@@ -1825,38 +1825,12 @@ class _SettingsScreenState extends State<SettingsScreen>
     _SettingsPalette p,
     String text, {
     Color? color,
-    Widget? badge,
     Widget? trailing,
-  }) {
-    return Padding(
-      padding: const EdgeInsets.only(left: 2, bottom: 10),
-      child: Row(
-        children: [
-          Expanded(
-            child: Row(
-              children: [
-                Flexible(
-                  child: Text(
-                    text.toUpperCase(),
-                    maxLines: badge == null ? 1 : null,
-                    overflow: TextOverflow.ellipsis,
-                    style: GoogleFonts.plusJakartaSans(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: 1.0,
-                      color: color ?? p.textMuted,
-                    ),
-                  ),
-                ),
-                if (badge != null) ...[const SizedBox(width: 8), badge],
-              ],
-            ),
-          ),
-          if (trailing != null) ...[const SizedBox(width: 8), trailing],
-        ],
-      ),
-    );
-  }
+  }) => SettingsSectionLabel(
+    title: text,
+    color: color ?? p.textMuted,
+    trailing: trailing,
+  );
 
   BoxDecoration _cardDecoration(
     _SettingsPalette p, {
@@ -2820,17 +2794,12 @@ class _SettingsScreenState extends State<SettingsScreen>
         SliverList.list(
           children: [
             ...header,
-            _sectionLabel(
-              p,
-              'App Categories',
-              badge: KeyedSubtree(
-                key: const ValueKey('app-category-count'),
-                child: _pill(
-                  '${categories.length}',
-                  bg: p.high,
-                  fg: p.textMuted,
-                ),
-              ),
+            SettingsSectionLabel(
+              title: 'App Categories',
+              color: p.textMuted,
+              countKey: const ValueKey('app-category-count'),
+              count: '${categories.length}',
+              countBackground: p.high,
               trailing: stackActions ? null : sort,
             ),
             if (stackActions)
@@ -3661,7 +3630,11 @@ class _SettingsScreenState extends State<SettingsScreen>
         _sectionLabel(p, 'VIP People'),
         InkWell(
           key: const ValueKey('settings-global-vip-card'),
-          onTap: () => showGlobalVipSheet(ctx, repository: widget.repository),
+          onTap: () => Navigator.of(ctx).push(
+            AppPageRoute<void>(
+              builder: (_) => VipPeopleScreen(repository: widget.repository),
+            ),
+          ),
           borderRadius: BorderRadius.circular(16),
           child: Container(
             padding: EdgeInsets.all(p.isTablet ? 20 : 16),
@@ -4916,43 +4889,11 @@ class _SettingsCategoryPage extends StatelessWidget {
           builder: (layoutContext, constraints) {
             final isTablet = constraints.maxWidth >= 600;
             final p = _SettingsPalette.of(isDark: isDark, isTablet: isTablet);
-            final topPadding = MediaQuery.of(layoutContext).padding.top;
-
             return Scaffold(
               backgroundColor: bg,
-              appBar: PreferredSize(
-                preferredSize: const Size.fromHeight(60),
-                child: Container(
-                  height: 60 + topPadding,
-                  padding: EdgeInsets.only(top: topPadding, left: 8, right: 16),
-                  color: bg,
-                  child: Row(
-                    children: [
-                      TactilePress(
-                        pressedScale: 0.96,
-                        enabled: true,
-                        child: IconButton(
-                          key: const ValueKey('settings-subpage-back'),
-                          icon: Icon(Icons.arrow_back_rounded, color: p.textMain),
-                          tooltip: 'Back',
-                          onPressed: () => Navigator.of(layoutContext).pop(),
-                        ),
-                      ),
-                      Expanded(
-                        child: Text(
-                          title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: GoogleFonts.newsreader(
-                            fontSize: 22,
-                            fontWeight: FontWeight.w600,
-                            color: p.textMain,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
+              appBar: SettingsPageHeader(
+                title: title,
+                backKey: const ValueKey('settings-subpage-back'),
               ),
               body: HeaderScrollTransition(
                 child: bodyBuilder(layoutContext, p),

@@ -39,17 +39,31 @@ the whole app.
 ## 3. Entry points and controls
 
 - **Settings → Notifications & Behavior → VIP People:** Add, edit, enable, disable and delete global person or group names and aliases. Names are not verified identities; a different sender with the same name can match, and some apps may not expose a matching name. Enabled original and Dual app profiles participate separately when configured under Rules. Calls remain outside notification-rule scope.
-- The VIP sheet explains the matching limitations in separate sentences.
-- Each VIP has a compact, separated row with labeled aliases, an enable switch
-  and an actions menu for editing or deleting. Names use the sheet's body
-  typography and truncate on one line. The full name remains available by
-  long-pressing it, to screen readers and in the editor. Controls move below
-  the text when space is tight, and deletion still requires confirmation.
-- The VIP list and editor use the category sheet's themed surface and
-  centered top handle, with spacing above the title. The handle is decorative:
-  swiping it does not dismiss the sheet, including while a save is pending.
-  The list's Close and Add VIP actions share a right-aligned footer, with Close
-  first; actions wrap when space is insufficient.
+- **VIP People page:** Tapping the Settings card opens a dedicated page on
+  phones and tablets. Back returns to Notifications & Behavior. The info
+  button opens the **How VIPs work** bottom sheet. Three icon-led sections
+  explain what gets through, how names are matched and why an identical or
+  missing name can affect delivery. **Got it**, Back, tapping outside or
+  swiping down dismisses the sheet without changing VIPs. Delete VIP still
+  requires a confirmation dialog.
+- **No VIPs yet** shows an outlined star and an **Add VIP** button. With
+  entries, the page shows a count badge and **Add VIP** as the first row.
+  Each VIP has an initials avatar, name, labeled aliases, enable switch and
+  Edit/Delete menu. Initials use the first and last words without splitting
+  emoji. The full name is available by long press, to screen readers and in
+  the editor. Controls stack under the name on narrow screens or with
+  enlarged text. Deletion requires confirmation. Failed changes show an error.
+- **Search:** Five or more entries reveal the same animated search control
+  as Activity. The list filters by case-insensitive substring of a name or
+  alias, including disabled VIPs. The badge shows matches out of the total.
+  This does not change exact matching for notification delivery. No matches
+  and an empty saved list are distinct. Back clears an active search before
+  leaving the page. The query is not saved. A search remains usable if a
+  deletion takes the list below five entries.
+- **Add/Edit:** The page and Activity share one editor bottom sheet.
+  Cancel, Back or tapping outside discards a draft. The handle is decorative.
+  While saving, actions and dismissal are blocked. A failed save keeps the
+  draft for retry. Saving or cancelling returns to the originating screen.
 - **App Details (`AppDetailsScreen`):** App-level schedules remain available; there are no per-app contact, group or VIP controls.
 - **Sender or group name:** Add and edit sheets use the same filled,
   rounded outlined input component as the category editor. The field is not
@@ -93,7 +107,8 @@ Following [`docs/reset-all-protocol.md`](reset-all-protocol.md):
 ## 5. Verification status
 
 Focused Flutter tests cover global VIP matching, persistence, removed-rule cleanup,
-Reset All, selective backup, Activity details and responsive sheets. Focused
+Reset All, selective backup, Activity details, Settings navigation, initials,
+search, responsive VIP rows and the editor sheet. Focused
 native JVM tests cover notification priority. A full test suite
 was not run. Live Android listener delivery, Quick Mute / Strict Mode, real
 notification sender formats, Digest alarms and TalkBack still require manual

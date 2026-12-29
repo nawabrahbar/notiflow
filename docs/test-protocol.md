@@ -93,6 +93,7 @@ Verified against the repository's existing test files:
 | `test/platform/android_activity_deletion_test.dart` | Versioned Activity deletion bridge payload and failures |
 | `test/presentation/quick_mute_widget_sync_test.dart` | Dashboard Quick Mute setup/failure/retry, expiry without a repository notification and responsive rendering |
 | `test/presentation/app_dialog_test.dart` | Shared themed dialogs (`AppConfirmationDialog`) layout, actions, themes |
+| `test/presentation/global_vip_sheet_test.dart` | VIP People navigation, initials and search, row actions, errors, responsive layout and shared Add/Edit VIP sheet |
 | `test/presentation/activity_filter_sheet_test.dart` | Filter-sheet selection, drafts, accessibility and layout |
 | `test/presentation/activity_filters_integration_test.dart` | Activity filtering, Digest review and version-safe scoped deletion |
 | `test/presentation/appearance_settings_test.dart` | Appearance selection, native synchronization, failure and reset |

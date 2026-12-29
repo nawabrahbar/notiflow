@@ -50,7 +50,7 @@ focus border and clear-button transitions, `AppConfirmationDialog` and
 `RateAppDialog`'s scale/fade entrance and action press feedback,
 `PermissionScreen`'s OEM accordion sizing and action press feedback, the Rules/History
 selector, Apps floating-action repositioning and navigation entry/exit, Activity
-History's Manage apps entry/exit, Activity's search capsule and icon transition,
+History's Manage apps entry/exit, the shared Activity and VIP People search capsule and icon transition,
 and the Activity filter/clear-icon transition.
 Final values and states must remain visible.
 

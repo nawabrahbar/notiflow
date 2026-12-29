@@ -5,6 +5,7 @@ import 'package:google_fonts/google_fonts.dart';
 
 import '../../main.dart';
 import '../theme/app_theme.dart';
+import 'tactile_press.dart';
 
 /// Top App Bar faithfully adhering to Botanical design specifications:
 /// - Strictly displays the Notiflow brand emblem and page title
@@ -101,6 +102,126 @@ class StitchHeader extends StatelessWidget implements PreferredSizeWidget {
       ),
     );
   }
+}
+
+class SettingsPageHeader extends StatelessWidget implements PreferredSizeWidget {
+  const SettingsPageHeader({
+    super.key,
+    required this.title,
+    this.backKey,
+    this.contentBuilder,
+  });
+
+  final String title;
+  final Key? backKey;
+  final Widget Function(Widget title)? contentBuilder;
+
+  @override
+  Size get preferredSize => const Size.fromHeight(60);
+
+  @override
+  Widget build(BuildContext context) {
+    final top = MediaQuery.paddingOf(context).top;
+    final colors = Theme.of(context).colorScheme;
+    final heading = Text(
+      title,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: GoogleFonts.newsreader(
+        fontSize: 22,
+        fontWeight: FontWeight.w600,
+        color: colors.onSurface,
+      ),
+    );
+    return SizedBox(
+      height: preferredSize.height + top,
+      child: Padding(
+        padding: EdgeInsets.only(top: top, left: 8, right: 16),
+        child: Row(
+          children: [
+            TactilePress(
+              pressedScale: 0.96,
+              child: IconButton(
+                key: backKey,
+                icon: Icon(Icons.arrow_back_rounded, color: colors.onSurface),
+                tooltip: 'Back',
+                onPressed: () => Navigator.of(context).maybePop(),
+              ),
+            ),
+            Expanded(child: contentBuilder?.call(heading) ?? heading),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class SettingsSectionLabel extends StatelessWidget {
+  const SettingsSectionLabel({
+    super.key,
+    required this.title,
+    required this.color,
+    this.count,
+    this.countKey,
+    this.countBackground,
+    this.trailing,
+  });
+
+  final String title;
+  final Color color;
+  final String? count;
+  final Key? countKey;
+  final Color? countBackground;
+  final Widget? trailing;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(left: 2, bottom: 10),
+    child: Row(
+      children: [
+        Expanded(
+          child: Row(
+            children: [
+              Flexible(
+                child: Text(
+                  title.toUpperCase(),
+                  maxLines: count == null ? 1 : null,
+                  overflow: TextOverflow.ellipsis,
+                  style: GoogleFonts.plusJakartaSans(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 1,
+                    color: color,
+                  ),
+                ),
+              ),
+              if (count case final label?) ...[
+                const SizedBox(width: 8),
+                Container(
+                  key: countKey,
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: countBackground,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Text(
+                    label,
+                    style: GoogleFonts.plusJakartaSans(
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 0.3,
+                      color: color,
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+        if (trailing case final action?) ...[const SizedBox(width: 8), action],
+      ],
+    ),
+  );
 }
 
 /// Softens content at the top of its scroll viewport without blurring the header.
