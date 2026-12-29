@@ -213,7 +213,7 @@ void main() {
     expect(tester.getSize(toggle), const Size(48, 48));
     final icon = find.descendant(
       of: find.byKey(const ValueKey('global-vip-actions-long')),
-      matching: find.byIcon(Icons.more_vert),
+      matching: find.byIcon(Icons.more_vert_rounded),
     );
     expect(tester.getSize(icon).height, 24);
     await tester.tapAt(tester.getTopLeft(toggle) + const Offset(4, 4));
@@ -599,7 +599,29 @@ void main() {
         );
       }
       expect(tester.takeException(), isNull);
-      await selectVipAction(tester, 'group', 'edit');
+      final menu = find.byKey(const ValueKey('global-vip-actions-group'));
+      expect(tester.getSize(menu), const Size.square(48));
+      await tapVisible(tester, menu);
+      expect(find.text('Move In'), findsNothing);
+      final colors = Theme.of(tester.element(menu)).colorScheme;
+      for (final entry in [
+        (label: 'Edit', icon: Icons.edit_outlined, color: colors.onSurface),
+        (
+          label: 'Delete',
+          icon: Icons.delete_outline_rounded,
+          color: colors.error,
+        ),
+      ]) {
+        final icon = find.byIcon(entry.icon);
+        final label = find.text(entry.label);
+        expect(tester.getRect(label).left - tester.getRect(icon).right, 12);
+        expect(tester.widget<Icon>(icon).color, entry.color);
+        expect(tester.widget<Text>(label).style?.color, entry.color);
+      }
+      await tapVisible(
+        tester,
+        find.byKey(const ValueKey('global-vip-edit-group')),
+      );
       expect(find.text('Edit VIP'), findsOneWidget);
       await tapVisible(tester, find.text('Cancel'));
       await tapVisible(tester, find.byKey(const ValueKey('global-vip-add')));

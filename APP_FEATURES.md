@@ -96,7 +96,7 @@ Notiflow consists of **11 dedicated screens/pages** structured across a startup 
 | **8** | **App Details Screen** (`AppDetailsScreen`) | Sub-Screen | App master toggle, quick mute pills, schedule list |
 | **9** | **Schedule Rule Editor** (`ScheduleEditorScreen`) | Sub-Screen | BLOCK vs ALLOW modes, time pickers with overnight math, 7-day selector pills |
 | **10** | **Activity / History Screen** (`ActivityScreen`) | Tab 3 | Chronological 30-day triage feed with All / Digest / History / Silenced / Allowed filters |
-| **11** | **Settings Screen** (`SettingsScreen`) | Tab 4 | Categorized Hub (`< 900 dp`) / Split View (`>= 900 dp`): Focus Shield, Saved Rules, Notifications & Behavior, Backup & Data, Privacy & Security, About & Updates |
+| **11** | **Settings Screen** (`SettingsScreen`) | Tab 4 | Categorized Hub (`< 900 dp`) / Split View (`>= 900 dp`): Focus Shield, Saved Rules, App Categories, Notifications & Behavior, Appearance, Backup & Data, Privacy & Security, About & Updates |
 
 ### Key Interactive Modals
 * **Android 13+ Restricted Settings Sheet (`RestrictedSettingsSheet`)**: 2-step guide modal for sideloaded APK unlocking.
@@ -308,8 +308,8 @@ flowchart TD
 * **Visual & Functional Elements**:
   * **Search bar (bottom, phone and tablet)**: Pill-shaped bar at the bottom of the page with the hint "Search" and a search icon, like the launcher app drawer. Live substring filtering by app label or package name. The bar floats over the list with a frosted blur, the list scrolls underneath it, and the list fades out at its top and bottom edges instead of being cut. Extra space at the end of the list lets the last app scroll fully above the bar.
   * **Category Filter Chips**:
-    - `All Apps`, `Messaging`, `Social`, `Productivity`, `Other`, `System`. The label under each app name shows the same category.
-    - Category is picked in `lib/domain/engine/app_category.dart` (`appCategoryFor`), in this order: messaging keywords (WhatsApp, Telegram, chat, SMS…) → Android's own app category (`ApplicationInfo.category`, Social or Productivity, sent by the native app list) → social/productivity keywords → **System** only if Android flags the app as a system (preinstalled) app → everything else is **Other**. Preinstalled apps with a known category (e.g. Gmail, Messages) stay in their category rather than System.
+    - **All apps** stays first. Settings → App Categories controls the order of built-in and custom categories in Add Apps, History management and Apply Rules, including the **More** grid. The active filter remains visible.
+    - **Move In** overrides automatic classification without changing rules or recording. Unmatched apps remain in All apps as **Uncategorized**. See [App Categories](docs/app-categories.md).
   * **App Discovery List**:
     - Uses the shared installed-apps list (loaded in the background when the dashboard opens), so the list appears instantly.
     - Icons load in screen-sized batches: about two screens first (computed from the real viewport, so a tablet's 2-column grid loads more), then the next batch when the user scrolls about halfway through what's loaded. Fast flings skip fetching; search or category changes fetch the visible matches first.
@@ -393,23 +393,24 @@ flowchart TD
 
 * **Purpose**: Categorized central controls for Notification Access (Focus Shield), Saved Rules, notification & triage behavior, Appearance, selective `.notiflow` backups, Dormant Vault, on-device privacy & audit, What's new, Rate Notiflow, updates, licenses, Reset All, and icon-only links to Notiflow's Instagram and Threads profiles. Full layout and responsive spec: [`docs/settings-layout.md`](docs/settings-layout.md).
 * **Responsive Navigation**:
-  * **Phone & Portrait Tablet (`< 900 dp`) — Root Hub → Sub-Pages**: Shows the conditional `AppUpdateNotice`, the **Focus Shield** status card (`Manage Notification Access`), six categories (each pushing a sub-page with a borderless header, Back button and category title), and social links.
-  * **Wide Tablet (`>= 900 dp`) — Master-Detail Split View**: `340 dp` left master pane with `AppUpdateNotice`, a compact **Focus Shield** card (`ENGINE & BACKGROUND SERVICES`), the six-category selector, and the icon-only social links at the bottom; `Expanded` right detail pane displaying the selected category's sections.
+  * **Phone & Portrait Tablet (`< 900 dp`) — Root Hub → Sub-Pages**: Shows the conditional `AppUpdateNotice`, the **Focus Shield** status card (`Manage Notification Access`), seven categories (each pushing a sub-page with a borderless header, Back button and category title), and social links.
+  * **Wide Tablet (`>= 900 dp`) — Master-Detail Split View**: `340 dp` left master pane with `AppUpdateNotice`, a compact **Focus Shield** card (`ENGINE & BACKGROUND SERVICES`), the seven-category selector, and the icon-only social links at the bottom; `Expanded` right detail pane displaying the selected category's sections.
 * **Settings Categories**:
   1. **Saved Rules**: Fixed *Focus Hours* default rule (`DEFAULT`), custom saved rule templates (Edit / Delete), and **Add rule**.
-  2. **Notifications & Behavior** (shows a live summary subtitle and an error-colored attention dot when either summary notification toggle is active without `POST_NOTIFICATIONS` permission):
+  2. **[App Categories](docs/app-categories.md)**: Add category stays first. Each category shows its app count and a three-dot menu with icons for Move In, Edit and Delete. Sort by default order, name or app count, or choose Custom order to drag rows in place.
+  3. **Notifications & Behavior** (shows a live summary subtitle and an error-colored attention dot when either summary notification toggle is active without `POST_NOTIFICATIONS` permission):
      - **Triage & Automation Preferences**: **Keep Unmanaged Apps Untouched** and **24-Hour Time Format** toggles.
      - **Catch-up Digest**: **Daily Catch-up Summary** toggle (shows `NEEDS PERMISSION` only when permission is missing), customizable **Morning** (default `7:00 AM`) and **Evening** (default `7:00 PM`) time pickers (`>= 1 hour` apart, formatted in 12h/24h), one reset control that restores both defaults, and **Allow Notiflow Notifications** when needed.
      - **Overnight Quick Mute**: Customizable **Start** (default `9:00 PM`) and **End** (default `6:00 AM`) time pickers (`>= 1 hour` apart, formatted in 12h/24h) with one reset control restoring defaults; directly reachable by long-pressing **Overnight** on the Dashboard.
      - **Weekly Insights**: **Collect Insights** toggle and **Sunday Insights Summary** toggle (Sunday `9:00 AM` / `09:00` weekly recap; disabled when **Collect Insights** is off; shows `NEEDS PERMISSION` and **Allow Notiflow Notifications** only when permission is missing and Daily Catch-up Summary is off; no `ALLOWED` badge).
-  3. **Appearance**: System, Light or Dark theme, applied immediately.
-  4. **Backup & Data**:
+  4. **Appearance**: System, Light or Dark theme, applied immediately.
+  5. **Backup & Data**:
      - **Rules Backup & Portability**: **Export Rules** / **Export Rules Backup** (opens selective export sheet before the system save picker), **Import Rules** / **Import Rules Backup** (opens system file picker and selective restore flow, then **Import complete** summary sheet), and **Dormant Vault** (`N APPS` / `N APP` pill opening the vaulted uninstalled-apps sheet).
      - **Insights Data**: **Weekly Insights Data** card and **Clear Insights data** action (clears 30-day aggregate counts while keeping Activity and settings).
      - **Danger Zone**: **Reset All** button opening a confirmation dialog to clear local apps, schedules, saved rules, overrides, Activity, Digest, and Insights while restoring default settings.
-  5. **Privacy & Security**:
+  6. **Privacy & Security**:
      - **On-Device Integrity & Storage**: **Encrypted Locally** (phone) / **Encrypted Local Storage** (tablet) with `AES-256` badge, **Zero Telemetry Guarantee** (*"No internet needed. Your data stays on this phone."* / *"this device"*), and **View Security & Privacy Audit Report** modal sheet.
-  6. **About & Updates**:
+  7. **About & Updates**:
      - **What's new** (opens the interactive What's New sheet) and **Rate Notiflow** (opens Google Play via native intent).
      - On phone (`< 600 dp`): **Open-source Licenses** entry; version checks use the Root Hub footer (`Notiflow vX.Y.Z`, showing status text only while checking/downloading/installing).
      - On tablet (`>= 600 dp`): **Diagnostics & System Metrics** plus the **Notiflow** version card with **Check for updates** (or active update action), conditional **Open Google Play**, and **Licenses**.

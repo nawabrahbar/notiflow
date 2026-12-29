@@ -12,6 +12,7 @@ import '../../domain/engine/backup_rule_planner.dart';
 import '../../domain/engine/overnight_schedule.dart';
 import '../services/backup_codec.dart';
 import '../services/backup_inspection.dart';
+import '../services/installed_apps_cache.dart';
 import '../../domain/models/bulk_apply.dart';
 import '../../domain/models/dual_app_detection.dart';
 import '../../domain/models/import_report.dart';
@@ -72,6 +73,7 @@ class ScheduleRepository extends ChangeNotifier {
   static const String _keyUse24HourFormat = 'pref_use_24_hour_format';
   static const String _keyAppCategories = 'pref_app_categories';
   static const String _keyManagedAppCategories = 'pref_managed_app_categories';
+  static const String _keyCategorySort = 'pref_app_category_sort';
   static const String _keySenderRules = 'pref_sender_rules';
   // One atomic record keeps explicit legacy imports crash-safe.
   static const String _keyVipState = 'pref_vip_state';
@@ -127,6 +129,11 @@ class ScheduleRepository extends ChangeNotifier {
   List<AppCategoryItem> _managedCategories = List.of(
     defaultAssignableAppCategories,
   );
+  AppCategorySort _categorySort = AppCategorySort.defaultOrder;
+  List<String> _customCategoryOrder = const [];
+  (List<DiscoveredAppInfo>, Map<String, String>, List<AppCategoryItem>)?
+  _countInputs;
+  Map<String, int> _categoryCounts = const {};
   List<GlobalVip> _globalVips = [];
   final _vipMutations = _MutationQueue();
   final _configurationWrites = _MutationQueue();
@@ -339,11 +346,98 @@ class ScheduleRepository extends ChangeNotifier {
     notifyListeners();
   });
 
+  AppCategorySort get categorySort => _categorySort;
+
+  // Use the same installed apps for ranking even when a screen also lists
+  // dormant apps or multiple profiles of one app.
+  Map<String, int> get installedCategoryCounts {
+    // Discovery, assignment and definition updates replace these collections.
+    // Icon loads and search keystrokes should not reclassify the full app list.
+    final apps = InstalledAppsCache.instance.apps;
+    final inputs = (apps, _appCategories, _managedCategories);
+    if (_countInputs == inputs) return _categoryCounts;
+    final counts = <String, int>{};
+    final seen = <String>{};
+    for (final app in apps) {
+      if (!seen.add(app.packageName)) continue;
+      final category = categoryForApp(app);
+      counts[category] = (counts[category] ?? 0) + 1;
+    }
+    _countInputs = inputs;
+    _categoryCounts = Map.unmodifiable(counts);
+    return _categoryCounts;
+  }
+
+  int get appCategoryCount => _managedCategories.length;
+
   List<AppCategoryItem> get allAppCategories =>
-      List.unmodifiable([allAppsCategoryItem, ..._managedCategories]);
+      List.unmodifiable([allAppsCategoryItem, ...editableAppCategories]);
 
   List<AppCategoryItem> get editableAppCategories =>
-      List.unmodifiable(_managedCategories);
+      _orderedCategories(_categorySort);
+
+  List<AppCategoryItem> get customAppCategories => _orderedCategories(
+    _customCategoryOrder.isEmpty ? _categorySort : AppCategorySort.custom,
+  );
+
+  List<AppCategoryItem> _orderedCategories(AppCategorySort sort) {
+    final items = List.of(_managedCategories);
+    int byName(AppCategoryItem a, AppCategoryItem b) =>
+        a.label.toLowerCase().compareTo(b.label.toLowerCase());
+    switch (sort) {
+      case AppCategorySort.nameAscending:
+        items.sort(byName);
+      case AppCategorySort.nameDescending:
+        items.sort((a, b) => byName(b, a));
+      case AppCategorySort.mostApps:
+      case AppCategorySort.fewestApps:
+        final counts = installedCategoryCounts;
+        items.sort((a, b) {
+          final diff = (counts[a.id] ?? 0).compareTo(counts[b.id] ?? 0);
+          if (diff == 0) return byName(a, b);
+          return sort == AppCategorySort.mostApps ? -diff : diff;
+        });
+      case AppCategorySort.defaultOrder:
+        break;
+      case AppCategorySort.custom:
+        final remaining = {for (final item in items) item.id: item};
+        return List.unmodifiable([
+          for (final id in _customCategoryOrder)
+            if (remaining.remove(id) case final item?) item,
+          ...remaining.values,
+        ]);
+    }
+    return List.unmodifiable(items);
+  }
+
+  Future<void> setCategorySort(AppCategorySort sort, {List<String>? order}) =>
+      _serializeConfigurationWrite(() async {
+        if (sort == AppCategorySort.custom) {
+          final ids = _managedCategories.map((c) => c.id).toSet();
+          if (order == null ||
+              order.length != ids.length ||
+              !order.toSet().containsAll(ids)) {
+            throw ArgumentError(
+              'Category order must include each category once',
+            );
+          }
+        } else if (order != null) {
+          throw ArgumentError('Only custom sorting accepts a category order');
+        }
+        final savedOrder = List<String>.unmodifiable(
+          order ?? _customCategoryOrder,
+        );
+        final prefs = await SharedPreferences.getInstance();
+        if (!await prefs.setString(
+          _keyCategorySort,
+          jsonEncode({'sort': sort.name, 'order': savedOrder}),
+        )) {
+          throw StateError('Could not save category order');
+        }
+        _categorySort = sort;
+        _customCategoryOrder = savedOrder;
+        notifyListeners();
+      });
 
   bool isAssignableCategory(String id) =>
       isAssignableAppCategory(id, categories: _managedCategories);
@@ -522,6 +616,11 @@ class ScheduleRepository extends ChangeNotifier {
     )) {
       throw StateError('Could not update app category assignments');
     }
+    if (!await prefs.remove(_keyCategorySort)) {
+      throw StateError('Could not restore default category order');
+    }
+    _categorySort = AppCategorySort.defaultOrder;
+    _customCategoryOrder = const [];
     _managedCategories = defaults;
     _appCategories = updatedAssignments;
     notifyListeners();
@@ -571,6 +670,29 @@ class ScheduleRepository extends ChangeNotifier {
       _managedCategories = loaded;
     } else {
       _managedCategories = List.of(defaultAssignableAppCategories);
+    }
+
+    final sortJson = prefs.getString(_keyCategorySort);
+    _categorySort = AppCategorySort.defaultOrder;
+    _customCategoryOrder = const [];
+    if (sortJson != null) {
+      try {
+        final saved = jsonDecode(sortJson);
+        if (saved is! Map ||
+            saved['order'] is! List ||
+            saved['sort'] is! String) {
+          throw const FormatException('Invalid saved category order');
+        }
+        final sort = AppCategorySort.values.asNameMap()[saved['sort']];
+        final order = saved['order'] as List;
+        if (sort == null || order.any((id) => id is! String)) {
+          throw const FormatException('Unknown category sort or invalid IDs');
+        }
+        _categorySort = sort;
+        _customCategoryOrder = order.cast<String>();
+      } on FormatException catch (error) {
+        debugPrint('Could not load category order, using default: $error');
+      }
     }
 
     final categoriesJson = prefs.getString(_keyAppCategories);
@@ -820,7 +942,11 @@ class ScheduleRepository extends ChangeNotifier {
       _overnightStartMinutes = defaultOvernightStartMinutes;
       _overnightEndMinutes = defaultOvernightEndMinutes;
       _appCategories.clear();
+      _countInputs = null;
+      _categoryCounts = const {};
       _managedCategories = List.of(defaultAssignableAppCategories);
+      _categorySort = AppCategorySort.defaultOrder;
+      _customCategoryOrder = const [];
       notifyListeners();
 
       await _syncToNativeUnlocked();

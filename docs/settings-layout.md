@@ -28,7 +28,7 @@ The Settings tab previously rendered all sections (Focus Shield, Saved Rules, Ru
 - **Seven top-level categories (`enum SettingsCategory`):**
   `savedRules`, `appCategories`, `notifications`, `appearance`, `backupAndData`, `privacy`, `about`.
 - **`initialCategory` parameter:** `SettingsScreen` accepts `SettingsCategory initialCategory = SettingsCategory.savedRules` (and `openInitialCategory`), initializing `_selectedCategory` in `_SettingsScreenState` for wide-tablet initial selection or opening the category sub-page directly on phone.
-- **App Categories management:** All Categories → Manage opens the same category page and header used by Settings → App Categories below 900 dp, or selects it in the existing wide-tablet split view. Add and Edit use a shared keyboard-aware bottom sheet; All Categories itself has no creation button. See [App Categories](app-categories.md).
+- **App Categories management:** All Categories → Manage opens the same category page and header used by Settings → App Categories below 900 dp, or selects it in the existing wide-tablet split view. The count sits beside the heading, with an anchored Sort dropdown on the right. Add category stays first. Each category's menu shows icons before Move In, Edit and Delete. Custom order swaps the menus for drag handles and Sort for Cancel and Save. See [App Categories](app-categories.md).
 - **Focus Shield pinned on the root/master surface:** Notification Access status (`Focus Shield Active` / `Focus Shield Paused`) and `Manage Notification Access` remain visible immediately upon opening Settings rather than buried inside a category.
 - **Social links at the root/master bottom:** A centered, single-line row of Instagram and Threads brand icons appears after the category selector on phones, portrait tablets, and the wide-tablet master pane, with **Follow for updates!** centered below. Each icon sits in a 36 dp tile with a 48 dp touch target. The icons have accessible names/tooltips and open their corresponding allowlisted profiles through the Android bridge; a launch failure is reported with a warning toast. No profile URLs are shown, and the icons do not appear on category sub-pages.
 - **Privacy audit:** The audit sheet explains that new recorded content is checked locally, detection cannot catch everything, and existing Activity and imported backups are not changed.
@@ -61,23 +61,23 @@ Top-to-bottom `ListView` inside `HeaderScrollTransition` (padding `20, 12, 20, 3
 2. Focus Shield card (`_buildEngineSection(p)`):
    - Phone (`< 600 dp`): compact card with shield status icon, `Focus Shield Active` / `Focus Shield Paused`, `ACTIVE` / `NEEDS ACCESS` pill, explanatory text, and `Manage Notification Access` (`settings-manage-access`).
    - Portrait tablet (`600–899 dp`): labeled `ENGINE & BACKGROUND SERVICES`, full-width card with `System IPC connection nominal` / `offline` indicator and `Manage Notification Access` (`settings-manage-access`).
-3. Grouped Category Card (`_cardDecoration(p)`, `clipBehavior: Clip.antiAlias`) containing the 6 category rows separated by `16 dp` inset horizontal dividers.
+3. Grouped Category Card (`_cardDecoration(p)`, `clipBehavior: Clip.antiAlias`) containing the 7 category rows separated by `16 dp` inset horizontal dividers.
 4. Centered Instagram and Threads brand buttons on one line, with **Follow for updates!** below. Their accessible labels identify the platform; tapping opens the profile.
 ### Layout 2: Pushed Category Sub-Page (`_SettingsCategoryPage`, `< 900 dp`)
 Pushed via `Navigator.of(ctx).push(MaterialPageRoute<void>(...))` when tapping any category row on `< 900 dp`:
 - Borderless `60 dp` app bar (plus status-bar top padding) matching the screen background:
   - Back `IconButton` (`ValueKey('settings-subpage-back')`, tooltip `'Back'`)
   - Category title (`GoogleFonts.newsreader`, `22`, `FontWeight.w600`)
-- `HeaderScrollTransition` wrapping a `ListView` (`20, 12, 20, 32` on phone; `32, 16, 32, 40` on portrait tablet) containing the selected category's sections.
+- `HeaderScrollTransition` wrapping the selected category's scroll view (`20, 12, 20, 32` on phone; `32, 16, 32, 40` on portrait tablet). App Categories uses one `CustomScrollView` in both modes so dragging a row scrolls the page rather than a smaller list inside the card. Other categories use `ListView`.
 
 ### Layout 3: Wide Tablet Master-Detail Split View (`constraints.maxWidth >= 900`)
 Horizontal `Row` with two independent scrolling panes separated by a `1 dp` vertical divider (`p.divider`):
 - **Left Master Pane (`width: 340`, padding `24, 16, 16, 32`):**
   1. Conditional `AppUpdateNotice(controller: _updates)` (when `widget.updateController == null`).
   2. Compact Focus Shield (`_buildEngineSection(p, compact: true)`): `ENGINE & BACKGROUND SERVICES` label, status icon + title + pill, explanatory body, and full-width `Manage Notification Access` (`settings-manage-access`) button stacked to fit `340 dp` without overflow.
-  3. Grouped 6-category card (`isSplit: true`). The active category (`_selectedCategory`) is highlighted with `p.secContainer.withValues(alpha: p.isDark ? 0.45 : 0.7)` and matching accent icon/chevron colors.
+  3. Grouped 7-category card (`isSplit: true`). The active category (`_selectedCategory`) is highlighted with `p.secContainer.withValues(alpha: p.isDark ? 0.45 : 0.7)` and matching accent icon/chevron colors.
   4. Centered Instagram and Threads brand buttons on one line, with **Follow for updates!** below, after the category selector.
-- **Right Detail Pane (`Expanded`, `ListView` keyed `ValueKey('settings-detail-${_selectedCategory.name}')`, padding `28, 16, 32, 40`):**
+- **Right Detail Pane (`Expanded`, scroll view keyed `ValueKey('settings-detail-${_selectedCategory.name}')`, padding `28, 16, 32, 40`):**
   - Category title (`GoogleFonts.newsreader`, `26`, `FontWeight.w600`) and subtitle, followed by that category's sections.
 
 ### Theme support
@@ -116,7 +116,8 @@ Device reduced-motion settings remain in effect independently.
 - **Notifications & Behavior:**
   - Toggling `toggle-unmanaged` or `toggle-24h` updates `ScheduleRepository` immediately; `toggle-24h` also live-updates formatted times on the **Daily Catch-up Summary** cards, **Overnight Quick Mute** cards, **Sunday Insights Summary** description, and Hub subtitle.
   - **VIP People** opens central VIP management for person or group names and
-    aliases, including enabled states and deletion. Global
+    aliases. Its three-dot menu uses the same pencil for Edit and red trash
+    icon for Delete as App Categories. Delete still requires confirmation. Global
     entries apply to Rules-managed app profiles, not History-only or
     unconfigured apps. See [VIP breakthrough](sender-rules-and-signal-digest.md)
     for matching and breakthrough details.

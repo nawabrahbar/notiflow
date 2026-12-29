@@ -4,11 +4,10 @@ import '../../data/repositories/schedule_repository.dart';
 import '../../domain/models/global_vip.dart';
 import '../theme/app_theme.dart';
 import 'app_dialog.dart';
+import 'app_overflow_menu.dart';
 import 'bottom_sheet_constraints.dart';
 import 'sheet_elements.dart';
 import 'tactile_press.dart';
-
-enum _VipAction { edit, delete }
 
 Future<void> showGlobalVipSheet(
   BuildContext context, {
@@ -452,34 +451,14 @@ class _GlobalVipSheetState extends State<_GlobalVipSheet> {
                     'Could not change this VIP. Please try again.',
                   ),
           ),
-          TactilePress(
-            pressedScale: 0.96,
+          AppOverflowMenu(
+            key: ValueKey('global-vip-actions-${vip.id}'),
+            itemName: vip.name,
             enabled: !_busy,
-            child: PopupMenuButton<_VipAction>(
-              key: ValueKey('global-vip-actions-${vip.id}'),
-              tooltip: 'Actions for ${vip.name}',
-              enabled: !_busy,
-              onSelected: (action) {
-                switch (action) {
-                  case _VipAction.edit:
-                    _openEditor(vip);
-                  case _VipAction.delete:
-                    _delete(vip);
-                }
-              },
-              itemBuilder: (context) => [
-                PopupMenuItem(
-                  key: ValueKey('global-vip-edit-${vip.id}'),
-                  value: _VipAction.edit,
-                  child: const Text('Edit'),
-                ),
-                PopupMenuItem(
-                  key: ValueKey('global-vip-delete-${vip.id}'),
-                  value: _VipAction.delete,
-                  child: const Text('Delete'),
-                ),
-              ],
-            ),
+            editKey: ValueKey('global-vip-edit-${vip.id}'),
+            deleteKey: ValueKey('global-vip-delete-${vip.id}'),
+            onEdit: () => _openEditor(vip),
+            onDelete: () => _delete(vip),
           ),
         ];
         return stacked

@@ -21,6 +21,11 @@ Future<bool?> showMoveAppsSheet(
   required String category,
   required List<DiscoveredAppInfo> apps,
 }) {
+  // Manual assignments are shared between the primary and Dual copies.
+  final uniqueApps = <String, DiscoveredAppInfo>{};
+  for (final app in apps) {
+    uniqueApps.putIfAbsent(app.packageName, () => app);
+  }
   return showModalBottomSheet<bool>(
     context: context,
     isScrollControlled: true,
@@ -30,8 +35,11 @@ Future<bool?> showMoveAppsSheet(
         ? AppTheme.darkSurfaceContainerLow
         : AppTheme.lightSurfaceContainerLow,
     constraints: bottomSheetConstraints(context, maxWidth: 640),
-    builder: (_) =>
-        _MoveAppsSheet(repository: repository, category: category, apps: apps),
+    builder: (_) => _MoveAppsSheet(
+      repository: repository,
+      category: category,
+      apps: uniqueApps.values.toList(),
+    ),
   );
 }
 
@@ -189,7 +197,12 @@ class _MoveAppsSheetState extends State<_MoveAppsSheet> {
                                   itemBuilder: (context, index) {
                                     final app = available[index];
                                     _requestIcon(app);
-                                    final name = app.displayName.trim();
+                                    final display = app.displayName.trim();
+                                    final name =
+                                        display.isEmpty ||
+                                            display == app.packageName
+                                        ? 'App name unavailable'
+                                        : display;
                                     return CheckboxListTile(
                                       key: ValueKey(
                                         'move-app-${app.packageName}',
@@ -204,9 +217,7 @@ class _MoveAppsSheetState extends State<_MoveAppsSheet> {
                                         iconBytes: app.iconBytes,
                                       ),
                                       title: Text(
-                                        name.isEmpty
-                                            ? 'App name unavailable'
-                                            : name,
+                                        name,
                                         style: GoogleFonts.plusJakartaSans(
                                           fontSize: importAppNameFontSize,
                                           fontWeight: FontWeight.w600,
@@ -280,6 +291,9 @@ class _MoveAppsSheetState extends State<_MoveAppsSheet> {
 
   Widget _buildActions(BuildContext context, double availableWidth) {
     final theme = Theme.of(context);
+    final moveLabel = _selected.isEmpty
+        ? 'Move In'
+        : 'Move In (${_selected.length})';
     final textStyle = theme.textTheme.labelLarge?.copyWith(
       fontWeight: FontWeight.w700,
     );
@@ -318,11 +332,11 @@ class _MoveAppsSheetState extends State<_MoveAppsSheet> {
                 }
               },
         style: sheetPrimaryStyle(context, minimumSize: const Size(0, 48)),
-        child: Text(_saving ? 'Moving...' : 'Move In'),
+        child: Text(_saving ? 'Moving...' : moveLabel),
       ),
     );
     final painter = TextPainter(
-      text: TextSpan(text: 'Moving...', style: textStyle),
+      text: TextSpan(text: '$moveLabel\nMoving...', style: textStyle),
       textDirection: Directionality.of(context),
       textScaler: MediaQuery.textScalerOf(context),
     )..layout();

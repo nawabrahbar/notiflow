@@ -522,6 +522,22 @@ TalkBack and manual device interaction were not exercised in this pass.
   - **Persistence & Safety:** Stored custom/edited categories in `pref_managed_app_categories`, cleaned up orphaned `pref_app_categories` assignments on delete and startup (`initialize()`), and reset both on **Reset All**. Pending real-device verification.
   - **Specification:** See [App Categories](app-categories.md).
 
+### NF-035: Move apps and sort categories across Notiflow
+
+- **Status:** Done
+- **Priority:** Unconfirmed
+- **Request:** Manage app assignments and the global category display order
+  from Settings → App Categories. See [App Categories](app-categories.md).
+- **Checklist:**
+  - [x] Keep Add category first, group the count with the header and show installed-app counts with icon-led Move In, Edit and Delete menus.
+  - [x] Reuse Move In from Settings, including search, multi-select and the selected count.
+  - [x] Anchor the Sort dropdown to its button with Default, Name A–Z, Name Z–A, Most apps, Fewest apps and inline Custom order with Cancel and Save.
+  - [x] Apply the saved order in Settings, Add Apps, History management, Apply Rules and More, keeping All apps first.
+  - [x] Document and verify persistence, Reset All, affected screens and the in-place phone update.
+- **Verification:** 47 focused Flutter tests passed, including restart and
+  Reset All with isolated preferences. The verified debug APK was installed
+  in place and launched. No real phone data was reset.
+
 ## Rules, editor and time format
 
 ### NF-019: Fix app disappearing after deleting last rule and adding a new one

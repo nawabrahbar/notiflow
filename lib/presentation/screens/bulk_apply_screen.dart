@@ -100,7 +100,12 @@ class _BulkApplyScreenState extends State<BulkApplyScreen> {
   }
 
   void _onChanged() {
-    if (mounted) setState(() {});
+    if (!mounted) return;
+    setState(() {
+      if (!widget.repository.isAssignableCategory(_category)) {
+        _category = 'all';
+      }
+    });
   }
 
   List<RuleTemplate> get _selectedTemplates => [
@@ -543,15 +548,12 @@ class _BulkApplyScreenState extends State<BulkApplyScreen> {
           Builder(
             builder: (context) {
               final allCats = widget.repository.allAppCategories;
-              final activeSelected = allCats.any((c) => c.id == _category)
-                  ? _category
-                  : 'all';
               final counts = <String, int>{'all': all.length};
               for (final item in all) {
                 counts[item.category] = (counts[item.category] ?? 0) + 1;
               }
               return AppCategoryChips(
-                selected: activeSelected,
+                selected: _category,
                 categories: allCats,
                 counts: counts,
                 onSelected: (key) => setState(() => _category = key),
