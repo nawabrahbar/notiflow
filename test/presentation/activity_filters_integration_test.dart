@@ -216,6 +216,281 @@ void main() {
     await flushFontsAndSettle(tester);
   }
 
+  testWidgets(
+    'Activity search animates and composes with filters across tabs',
+    (tester) async {
+      await showActivity(tester);
+      final search = find.byKey(const ValueKey('activity-open-search'));
+      final filter = find.byKey(const ValueKey('activity-open-filters'));
+      final initialX = tester.getCenter(search).dx;
+      expect(
+        tester.getCenter(search).dx,
+        lessThan(tester.getCenter(filter).dx),
+      );
+      await tester.tap(search);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+      final capsule = find.byKey(const ValueKey('activity-search-capsule'));
+      final initialWidth = tester.getSize(capsule).width;
+      final filterX = tester.getCenter(filter).dx;
+      expect(tester.widget<Opacity>(
+        find.byKey(const ValueKey('activity-search-field-opacity')),
+      ).opacity, 0);
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(tester.getSize(capsule).width, greaterThan(initialWidth));
+      expect(tester.getCenter(search).dx, lessThan(initialX));
+      expect(tester.getCenter(filter).dx, filterX);
+      await tester.pumpAndSettle();
+      expect(find.text('Activity Log'), findsNothing);
+      final field = find.byKey(const ValueKey('activity-search-field'));
+      await tester.enterText(field, 'TODAY');
+      await tester.pumpAndSettle();
+      expect(find.text('Today message'), findsOneWidget);
+      expect(find.text('Yesterday message'), findsNothing);
+
+      activityFilters.value = ActivityFilters(
+        datePreset: ActivityDatePreset.today,
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('activity-clear-filters')),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(const ValueKey('activity-clear-filters')));
+      await tester.pumpAndSettle();
+      expect(tester.widget<TextField>(field).controller!.text, 'TODAY');
+      expect(find.text('Today message'), findsOneWidget);
+
+      await tester.ensureVisible(find.byKey(const ValueKey('activity-filter-allowed')));
+      await tester.tap(find.byKey(const ValueKey('activity-filter-allowed')));
+      await tester.pumpAndSettle();
+      expect(find.text('No search results'), findsOneWidget);
+      await tester.ensureVisible(find.byKey(const ValueKey('activity-filter-digest')));
+      await tester.tap(find.byKey(const ValueKey('activity-filter-digest')));
+      await tester.pumpAndSettle();
+      expect(find.text('No search results'), findsNothing);
+      expect(tester.widget<TextField>(field).controller!.text, 'TODAY');
+      await tester.tap(find.byKey(const ValueKey('clear-visible')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('activity-search-field')), findsNothing);
+      await tester.tap(filter);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('activity-search-field')), findsNothing);
+    },
+  );
+
+  testWidgets('Activity search capsule reverses open and interrupted states', (
+    tester,
+  ) async {
+    await showActivity(tester);
+    await tester.tap(find.byKey(const ValueKey('activity-open-search')));
+    await tester.pumpAndSettle();
+    final openedField = tester.widget<TextField>(
+      find.byKey(const ValueKey('activity-search-field')),
+    );
+    expect(openedField.focusNode!.hasFocus, isTrue);
+    openedField.focusNode!.unfocus();
+    await tester.pump();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    final capsule = find.byKey(const ValueKey('activity-search-capsule'));
+    final wideWidth = tester.getSize(capsule).width;
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(tester.getSize(capsule).width, lessThan(wideWidth));
+    await tester.pumpAndSettle();
+    expect(find.text('Activity Log'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('activity-open-search')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 150));
+    final expandedWidth = tester.getSize(capsule).width;
+    final field = tester.widget<TextField>(
+      find.byKey(const ValueKey('activity-search-field')),
+    );
+    field.focusNode!.unfocus();
+    await tester.pump();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 60));
+    expect(tester.getSize(capsule).width, lessThan(expandedWidth));
+    await tester.pumpAndSettle();
+    expect(capsule, findsNothing);
+    expect(find.text('Activity Log'), findsOneWidget);
+    expect(find.byKey(const ValueKey('activity-open-search')), findsOneWidget);
+  });
+
+  testWidgets('Embedded Activity search persists when changing tabs', (
+    tester,
+  ) async {
+    await showActivity(tester, embedded: true, size: const Size(1024, 1100));
+    await tester.tap(find.byKey(const ValueKey('activity-open-search')));
+    await tester.pumpAndSettle();
+    final field = find.byKey(const ValueKey('activity-search-field'));
+    await tester.enterText(field, 'Mail');
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Allowed message'), findsOneWidget);
+    expect(find.textContaining('Today message'), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('activity-filter-silenced')));
+    await tester.pumpAndSettle();
+    expect(find.text('No search results'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('activity-filter-allowed')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Allowed message'), findsOneWidget);
+    expect(tester.widget<TextField>(field).controller!.text, 'Mail');
+  });
+
+  testWidgets('Activity search honors reduced motion and empty focus loss', (
+    tester,
+  ) async {
+    await showActivity(tester, disableAnimations: true, dark: true, scale: 1.3);
+    await tester.tap(find.byKey(const ValueKey('activity-open-search')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('activity-search-capsule')), findsNothing);
+    expect(find.byKey(const ValueKey('activity-search-field')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('activity-open-filters')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('activity-search-field')), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Search waits for the latest text and guards stale results', (
+    tester,
+  ) async {
+    await showActivity(tester);
+    await tester.tap(find.byKey(const ValueKey('activity-open-search')));
+    await tester.pumpAndSettle();
+    final field = find.byKey(const ValueKey('activity-search-field'));
+    await tester.enterText(field, 'yesterday');
+    await tester.pump(const Duration(milliseconds: 150));
+    await tester.enterText(field, 'today');
+    await tester.pump(const Duration(milliseconds: 150));
+    expect(find.text('Today message'), findsOneWidget);
+    expect(find.text('Yesterday message'), findsOneWidget);
+    await tester.tap(find.text('Clear Log'));
+    await tester.pump();
+    expect(find.byType(BottomSheet), findsNothing);
+    await tester.pump(const Duration(milliseconds: 51));
+    await tester.pumpAndSettle();
+    expect(find.text('Yesterday message'), findsNothing);
+    expect(find.text('Today message'), findsOneWidget);
+    await tester.enterText(field, 'no match');
+    await tester.pump();
+    await tester.enterText(field, '');
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(find.text('Yesterday message'), findsOneWidget);
+    expect(find.text('No search results'), findsNothing);
+  });
+
+  testWidgets('Search limits Clear Log to matching records', (tester) async {
+    await showActivity(tester);
+    await tester.tap(find.byKey(const ValueKey('activity-open-search')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey('activity-search-field')),
+      'Today',
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Clear Log'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Only search results are included.'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('clear-activity-all-button')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Only search results are included.'), findsWidgets);
+    await tester.tap(find.byKey(const ValueKey('confirm-clear-all-activity')));
+    await tester.pumpAndSettle();
+    expect(deletes.single['events'], hasLength(1));
+    expect((deletes.single['events'] as List).single['id'].toString(), '1');
+  });
+
+  testWidgets('Applying filter through the sheet keeps the search query', (
+    tester,
+  ) async {
+    await showActivity(tester);
+    await tester.tap(find.byKey(const ValueKey('activity-open-search')));
+    await tester.pumpAndSettle();
+    final field = find.byKey(const ValueKey('activity-search-field'));
+    await tester.enterText(field, 'message');
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('activity-open-filters')));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Today'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Today'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Apply filters'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(field).controller!.text, 'message');
+    expect(find.text('Yesterday message'), findsNothing);
+    expect(find.text('Today message'), findsOneWidget);
+    expect(find.byKey(const ValueKey('activity-clear-filters')), findsOneWidget);
+  });
+
+  testWidgets('Search applies to History and matches sender and subtext', (
+    tester,
+  ) async {
+    events[2]['isHistoryOnly'] = true;
+    events[2]['senderName'] = 'Samantha';
+    events[2]['subText'] = 'Project notes';
+    await showActivity(tester, size: const Size(800, 1200));
+    await tester.tap(find.byKey(const ValueKey('activity-open-search')));
+    await tester.pumpAndSettle();
+    final field = find.byKey(const ValueKey('activity-search-field'));
+    await tester.enterText(field, 'samantha');
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('activity-filter-history')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Cloned message'), findsOneWidget);
+    await tester.enterText(field, 'project notes');
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Cloned message'), findsOneWidget);
+  });
+
+  for (final config in [
+    (size: const Size(390, 844), dark: false, scale: 1.0),
+    (size: const Size(360, 800), dark: false, scale: 2.0),
+    (size: const Size(800, 1200), dark: true, scale: 1.3),
+    (size: const Size(1024, 1100), dark: false, scale: 1.3),
+  ]) {
+    testWidgets('Search header fits with active filters at $config', (
+      tester,
+    ) async {
+      activityFilters.value = ActivityFilters(datePreset: ActivityDatePreset.today);
+      await showActivity(
+        tester,
+        size: config.size,
+        dark: config.dark,
+        scale: config.scale,
+      );
+      await tester.tap(find.byKey(const ValueKey('activity-open-search')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('activity-search-field')), findsOneWidget);
+      expect(find.byKey(const ValueKey('activity-clear-filters')), findsOneWidget);
+      final surface = find.byKey(const ValueKey('frosted-search-compact-surface'));
+      final filterOutline = find.byKey(const ValueKey('activity-filter-outline'));
+      expect(tester.getSize(surface).height, tester.getSize(filterOutline).height);
+      expect(tester.getCenter(surface).dy, tester.getCenter(filterOutline).dy);
+      expect(
+        tester.getCenter(find.text('Search Activity')).dy,
+        closeTo(tester.getCenter(surface).dy, 1),
+      );
+      expect(
+        tester.getCenter(find.byIcon(Icons.search_rounded)).dy,
+        closeTo(tester.getCenter(surface).dy, 1),
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('activity-search-field')),
+        'mail',
+      );
+      await tester.pumpAndSettle();
+      expect(tester.getSize(surface).height, tester.getSize(filterOutline).height);
+      expect(
+        tester.getCenter(find.byType(EditableText)).dy,
+        closeTo(tester.getCenter(surface).dy, 1),
+      );
+      expect(tester.getSize(find.byKey(const ValueKey('clear-visible'))).height, greaterThanOrEqualTo(48));
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   for (final blocked in [false, true]) {
     testWidgets(
       'Activity ${blocked ? 'Silenced' : 'Allowed'} groups respect intervening activity',
@@ -286,7 +561,9 @@ void main() {
       apps: {const ActivityAppKey(packageName: 'example.chat')},
     );
     await showActivity(tester);
-    await tester.ensureVisible(find.byKey(const ValueKey('activity-filter-allowed')));
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('activity-filter-allowed')),
+    );
     await tester.tap(find.byKey(const ValueKey('activity-filter-allowed')));
     await flushFontsAndSettle(tester);
     expect(find.textContaining('2 messages'), findsOneWidget);
@@ -426,9 +703,9 @@ void main() {
     );
   }
 
-  testWidgets('Applying filters updates the header immediately with reduced motion', (
-    tester,
-  ) async {
+  testWidgets(
+    'Applying filters updates the header immediately with reduced motion',
+    (tester) async {
     await showActivity(tester, disableAnimations: true);
     final filter = find.byKey(const ValueKey('activity-open-filters'));
     final initial = tester.getTopLeft(filter);
@@ -444,7 +721,8 @@ void main() {
     expect(tester.getTopLeft(filter).dx, initial.dx - 48);
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
-  });
+    },
+  );
 
   testWidgets('Header animates filter and clear in stages and reverses', (
     tester,
@@ -584,10 +862,8 @@ void main() {
     addTearDown(enabled.dispose);
     await tester.pumpWidget(
       MaterialApp(
-        builder: (_, child) => PresentationMotion(
-          notifier: enabled,
-          child: child!,
-        ),
+        builder: (_, child) =>
+            PresentationMotion(notifier: enabled, child: child!),
         home: Scaffold(
           appBar: StitchHeader(
             title: 'Activity',
@@ -738,6 +1014,30 @@ void main() {
       events.firstWhere((event) => event['id'] == '2')['digestRead'],
       false,
     );
+  });
+
+  testWidgets('Clearing search does not revive a closed read Digest window', (
+    tester,
+  ) async {
+    activityFilters.value = ActivityFilters(unreadOnly: true);
+    await showActivity(tester);
+    await tester.tap(find.byKey(const ValueKey('activity-filter-digest')));
+    await flushFontsAndSettle(tester);
+    final window = find.byKey(const ValueKey('digest_window_7'));
+    await tester.tap(window);
+    await flushFontsAndSettle(tester);
+    expect(window, findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('activity-open-search')));
+    await tester.pumpAndSettle();
+    final field = find.byKey(const ValueKey('activity-search-field'));
+    await tester.enterText(field, 'cloned');
+    await tester.pump(const Duration(milliseconds: 200));
+    await tester.pumpAndSettle();
+    expect(window, findsNothing);
+    await tester.enterText(field, '');
+    await tester.pumpAndSettle();
+    expect(window, findsNothing);
+    expect(find.byKey(const ValueKey('digest_window_8')), findsOneWidget);
   });
 
   testWidgets('Filtered Digest swipe deletes only matching Activity records', (

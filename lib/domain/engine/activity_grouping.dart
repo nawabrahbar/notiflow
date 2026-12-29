@@ -18,11 +18,15 @@ List<Map<String, dynamic>> groupActivityEvents(
   Duration maxGap = const Duration(minutes: 30),
 }) {
   final cards = <Map<String, dynamic>>[];
-  List<Map<String, dynamic>>? current;
-  String? currentKey;
-
-  void close(List<Map<String, dynamic>>? group) {
-    if (group == null) return;
+  final starts = activityGroupStarts(
+    events.length,
+    (i) => activityGroupKey(events[i]),
+    (i) => _timestampMs(events[i]),
+    maxGap: maxGap,
+  );
+  for (var i = 0; i < starts.length; i++) {
+    final end = i + 1 < starts.length ? starts[i + 1] : events.length;
+    final group = events.getRange(starts[i], end);
     cards.add({
       ...group.first,
       'groupCount': group.length,
@@ -30,34 +34,39 @@ List<Map<String, dynamic>> groupActivityEvents(
     });
   }
 
-  for (final event in events) {
-    final key = _conversationKey(event);
-    final previous = current?.last;
-    final withinGap =
-        previous != null &&
-        (_timestampMs(previous) - _timestampMs(event)).abs() <=
-            maxGap.inMilliseconds;
-    final hidden = _isHiddenSensitiveEvent(event);
-    if (current != null &&
-        key == currentKey &&
-        withinGap &&
-        !hidden &&
-        !_isHiddenSensitiveEvent(current.last)) {
-      current.add(event);
-    } else {
-      close(current);
-      current = [event];
-      currentKey = key;
-    }
-  }
-  close(current);
   return cards;
 }
 
-bool _isHiddenSensitiveEvent(Map<String, dynamic> event) =>
-    event['notifMessage'] == 'Sensitive content hidden';
+List<int> activityGroupStarts(
+  int length,
+  String? Function(int) keyAt,
+  int Function(int) timeAt, {
+  Duration maxGap = const Duration(minutes: 30),
+}) {
+  final starts = <int>[];
+  String? previousKey;
+  var previousTime = 0;
+  for (var i = 0; i < length; i++) {
+    final key = keyAt(i);
+    final time = timeAt(i);
+    if (key == null ||
+        key != previousKey ||
+        (previousTime - time).abs() > maxGap.inMilliseconds) {
+      starts.add(i);
+    }
+    previousKey = key;
+    previousTime = time;
+  }
+  return starts;
+}
 
-String _conversationKey(Map<String, dynamic> event) {
+bool isHiddenSensitiveActivityEvent(Map<String, dynamic> event) =>
+    event['notifMessage'] == 'Sensitive content hidden' ||
+    event['notifMessage'] == 'Sensitive notification content hidden';
+
+/// A hidden event must never join another group, even another hidden event.
+String? activityGroupKey(Map<String, dynamic> event) {
+  if (isHiddenSensitiveActivityEvent(event)) return null;
   final conversation = (event['conversationKey'] as String? ?? '').trim();
   final title = (event['notifTitle'] as String? ?? '').trim();
   final who = conversation.isNotEmpty ? 'c:$conversation' : 't:$title';

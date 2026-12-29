@@ -72,7 +72,9 @@ global VIPs.
 VIPs added through Activity use this same record and follow the same reset path.
 `NativeScheduleStore.resetAllData(...)` also clears synced `globalVips` and
 deletes notification events, including any retained legacy importance values
-and sender names.
+and masked or unmasked sender names.
+Reset All also clears Insights counts for background-status notifications that
+were excluded from Activity and Digest.
 
 Global matching uses trimmed,
 case-insensitive exact title/conversation-title/subtext names on enabled

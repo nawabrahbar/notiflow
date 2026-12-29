@@ -69,6 +69,30 @@
         </receiver>
 
         <receiver
+            android:name=".MediumOverviewWidgetProvider"
+            android:label="@string/widget_quick_overview"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/medium_overview_widget_info" />
+        </receiver>
+
+        <receiver
+            android:name=".LargeOverviewWidgetProvider"
+            android:label="@string/widget_live_dashboard"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/large_overview_widget_info" />
+        </receiver>
+
+        <receiver
             android:name=".DigestBootReceiver"
             android:exported="true">
             <intent-filter>

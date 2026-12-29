@@ -428,7 +428,7 @@ object DigestNotifier {
                     .map { NotiflowDatabase.DigestEventVersion(ids[it], revisions[it]) }
                 db.markDigestEventsReviewed(window, events)
             }
-            NativeScheduleStore.onActivityUpdatedListener?.invoke()
+            NativeScheduleStore.notifyActivityUpdated(context)
         } catch (e: Exception) {
             Log.w(TAG, "Could not mark summary events reviewed", e)
         }
@@ -478,7 +478,7 @@ class DigestBootReceiver : BroadcastReceiver() {
                     try {
                         DigestNotifier.postDueIfScheduled(context.applicationContext)
                         NativeScheduleStore(context).reconcileHeld(NotificationHandlerListenerService.controller)
-                        QuickMuteWidgetProvider.refreshAll(context.applicationContext)
+                        QuickMuteWidgetProvider.refreshNow(context.applicationContext)
                     } finally {
                         pending.finish()
                     }
@@ -490,7 +490,7 @@ class DigestBootReceiver : BroadcastReceiver() {
                     try {
                         DigestNotifier.rescheduleAll(context.applicationContext)
                         NativeScheduleStore(context).reconcileHeld(NotificationHandlerListenerService.controller)
-                        QuickMuteWidgetProvider.refreshAll(context.applicationContext)
+                        QuickMuteWidgetProvider.refreshNow(context.applicationContext)
                     } finally {
                         pending.finish()
                     }

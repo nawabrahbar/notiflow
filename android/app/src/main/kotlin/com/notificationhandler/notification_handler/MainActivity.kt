@@ -12,6 +12,7 @@ class MainActivity : FlutterActivity() {
     private var updates: PlayAppUpdateBridge? = null
     private var pendingDigestOpen = false
     private var pendingInsightsOpen = false
+    private var pendingWidgetDestination: String? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -29,18 +30,23 @@ class MainActivity : FlutterActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         AppThemePrefs.applyWindowBackground(this)
-        handleDigestIntent(intent)
+        handleDestination(intent)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        handleDigestIntent(intent)
+        handleDestination(intent)
     }
 
-    /** A tapped summary notification opens Activity -> Digest (marking windows reviewed) or Insights. */
-    private fun handleDigestIntent(intent: Intent?) {
+    private fun handleDestination(intent: Intent?) {
         when (intent?.action) {
+            // Widget navigation must not acknowledge a posted Digest summary.
+            OverviewWidgets.OPEN_APPS, OverviewWidgets.OPEN_DIGEST -> {
+                pendingWidgetDestination = if (intent.action == OverviewWidgets.OPEN_APPS) "apps" else "digest"
+                intent.action = Intent.ACTION_MAIN
+                bridge?.notifyOpenWidget()
+            }
             DigestNotifier.ACTION_OPEN_DIGEST -> {
                 DigestNotifier.markReviewed(applicationContext, intent)
                 intent.action = Intent.ACTION_MAIN
@@ -54,6 +60,9 @@ class MainActivity : FlutterActivity() {
             }
         }
     }
+
+    fun consumePendingWidgetDestination(): String? =
+        pendingWidgetDestination.also { pendingWidgetDestination = null }
 
     fun consumePendingDigestOpen(): Boolean {
         val pending = pendingDigestOpen

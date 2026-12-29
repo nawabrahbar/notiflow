@@ -676,6 +676,12 @@ class NativeScheduleStore(context: Context) {
         var onActivityUpdatedListener: (() -> Unit)? = null
         @Volatile
         var onGlobalOverridesUpdatedListener: (() -> Unit)? = null
+
+        internal fun notifyActivityUpdated(context: Context) {
+            // The notification listener can run without a Flutter engine.
+            OverviewWidgets.request(context)
+            onActivityUpdatedListener?.invoke()
+        }
     }
 
     private val appContext: Context = context.applicationContext
@@ -830,6 +836,7 @@ class NativeScheduleStore(context: Context) {
             val last = prefs.getLong(KEY_LAST_PRUNE_MS, 0L)
             if (!force && now - last < PRUNE_INTERVAL_MS) return
             database.pruneOlderThan(now - NotiflowDatabase.RETENTION_MS)
+            OverviewWidgets.request(appContext)
             prefs.edit().putLong(KEY_LAST_PRUNE_MS, now).apply()
         } catch (e: Exception) {
             android.util.Log.e("NativeScheduleStore", "Could not prune local activity data", e)
@@ -925,7 +932,8 @@ class NativeScheduleStore(context: Context) {
         controller: HeldNotificationController? = null,
         userId: Int = 0,
         conversationTitle: String = "",
-        senderName: String = ""
+        senderName: String = "",
+        excludeFromActivity: Boolean = false
     ) = synchronized(resetLock) {
         if (fast.resetGeneration != resetGeneration) return@synchronized
         reloadIfChanged()
@@ -1016,11 +1024,11 @@ class NativeScheduleStore(context: Context) {
         }
 
         val hasContent = title.isNotBlank() || message.isNotBlank()
-        val shouldRecord = (effectiveDecision.shouldBlock || effectiveDecision.isManagedOrOverridden) &&
+        val eligible = (effectiveDecision.shouldBlock || effectiveDecision.isManagedOrOverridden) &&
             (!isGroupSummary || hasContent) && !isSelfMessage
 
         var windowId: Long? = null
-        if (shouldRecord) {
+        if (eligible && !excludeFromActivity) {
             windowId = recordTriageEvent(
                 packageName = packageName,
                 appName = appName,
@@ -1040,6 +1048,8 @@ class NativeScheduleStore(context: Context) {
                 userId = userId,
                 senderName = senderName
             )
+        } else if (eligible && excludeFromActivity) {
+            recordStatusInsight(packageName, appName, postTimeMs, notificationKey, effectiveDecision.shouldBlock, userId)
         }
 
         if (effectiveDecision.shouldBlock && effectiveHiddenAction == FastHideOutcome.SNOOZED &&
@@ -1075,7 +1085,8 @@ class NativeScheduleStore(context: Context) {
         conversationKey: String,
         isSelfMessage: Boolean,
         controller: HeldNotificationController?,
-        userId: Int = 0
+        userId: Int = 0,
+        excludeFromActivity: Boolean = false
     ) = synchronized(resetLock) {
         if (notificationKey.isBlank()) return@synchronized
         if (database.getHeld(notificationKey) != null) return@synchronized
@@ -1099,9 +1110,9 @@ class NativeScheduleStore(context: Context) {
         if (action !is DigestPlanner.HoldAction.Snooze) return@synchronized
 
         val hasContent = title.isNotBlank() || message.isNotBlank()
-        val shouldRecord = (!isGroupSummary || hasContent) && !isSelfMessage
+        val eligible = (!isGroupSummary || hasContent) && !isSelfMessage
         var windowId: Long? = null
-        if (shouldRecord) {
+        if (eligible && !excludeFromActivity) {
             windowId = recordTriageEvent(
                 packageName = packageName,
                 appName = appName,
@@ -1120,6 +1131,8 @@ class NativeScheduleStore(context: Context) {
                 isHistoryOnly = evaluator.isHistoryOnlyPackage(packageName, userId),
                 userId = userId
             )
+        } else if (eligible && excludeFromActivity) {
+            recordStatusInsight(packageName, appName, postTimeMs, notificationKey, true, userId)
         }
         try {
             val evicted = database.holdNotification(notificationKey, packageName, windowId, action.releaseAtMs, userId)
@@ -1398,6 +1411,29 @@ class NativeScheduleStore(context: Context) {
     }
 
     @Synchronized
+    private fun recordStatusInsight(
+        packageName: String,
+        appName: String,
+        postTimeMs: Long,
+        notificationKey: String,
+        isBlocked: Boolean,
+        userId: Int
+    ) {
+        val displayName = if (userId != 0 && appName.isNotBlank() && appName != packageName &&
+            !appName.endsWith("(Dual)", ignoreCase = true)) "$appName (Dual)" else appName
+        try {
+            database.recordInsightOnly(
+                NotiflowDatabase.EventInput(
+                    packageName, displayName, "", "", "", "", postTimeMs,
+                    notificationKey, "", isBlocked, "", null, null, false, userId = userId
+                )
+            )
+        } catch (e: Exception) {
+            android.util.Log.e("NativeScheduleStore", "Could not record notification Insights", e)
+        }
+    }
+
+    @Synchronized
     fun recordTriageEvent(
         packageName: String,
         postTimeMs: Long,
@@ -1451,7 +1487,7 @@ class NativeScheduleStore(context: Context) {
                 DEDUP_WINDOW_MS
             )
             pruneIfDue()
-            if (recorded) onActivityUpdatedListener?.invoke()
+            if (recorded) notifyActivityUpdated(appContext)
             windowId
         } catch (e: Exception) {
             android.util.Log.e("NativeScheduleStore", "Could not record notification activity and Insights", e)
@@ -1468,8 +1504,8 @@ class NativeScheduleStore(context: Context) {
 
     fun markDigestReviewed(windowId: Long, events: List<NotiflowDatabase.DigestEventVersion>) {
         database.markDigestEventsReviewed(windowId, events)
+        notifyActivityUpdated(appContext)
         DigestNotifier.onReviewed(appContext)
-        onActivityUpdatedListener?.invoke()
     }
 
     fun deleteActivityEvents(ids: List<Long>) = afterDelete {
@@ -1487,7 +1523,7 @@ class NativeScheduleStore(context: Context) {
         val deletion = database.deleteActivityEventVersions(events)
         try {
             PendingIntentCache.removeByKeys(deletion.removedKeys)
-            if (deletion.deletedIds.isNotEmpty()) onActivityUpdatedListener?.invoke()
+            if (deletion.deletedIds.isNotEmpty()) notifyActivityUpdated(appContext)
             if (database.getShownUnreviewedWindows().isEmpty()) {
                 NotificationManagerCompat.from(appContext).cancel(DigestNotifier.NOTIFICATION_ID)
             }
@@ -1501,7 +1537,7 @@ class NativeScheduleStore(context: Context) {
         val removedKeys = database.deleteHistoryForApp(packageName)
         PendingIntentCache.removeByKeys(removedKeys)
         DigestNotifier.onReviewed(appContext)
-        onActivityUpdatedListener?.invoke()
+        notifyActivityUpdated(appContext)
     }
 
     fun deleteDigestWindows(ids: List<Long>) = afterDelete {
@@ -1515,7 +1551,7 @@ class NativeScheduleStore(context: Context) {
             DigestNotifier.onReviewed(appContext)
         } catch (_: Exception) {
         }
-        onActivityUpdatedListener?.invoke()
+        notifyActivityUpdated(appContext)
     }
 
     fun clearActivityLog() {
@@ -1526,7 +1562,7 @@ class NativeScheduleStore(context: Context) {
         PendingIntentCache.clear()
         prefs.edit().remove(KEY_ACTIVITY_LOG).apply()
         windowCache.clear()
-        onActivityUpdatedListener?.invoke()
+        notifyActivityUpdated(appContext)
     }
 
     fun resetAllData(controller: HeldNotificationController?) = synchronized(resetLock) {

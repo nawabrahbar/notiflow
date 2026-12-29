@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/medium_overview_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:background="@drawable/quick_mute_widget_background_light"
+    android:contentDescription="@string/medium_overview_widget_description">
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:baselineAligned="false">
+        <LinearLayout
+            android:id="@+id/medium_overview_apps"
+            style="@style/MediumOverviewMetric">
+            <LinearLayout
+                android:id="@+id/medium_overview_apps_headline"
+                style="@style/MediumOverviewHeadline">
+                <ImageView
+                    android:id="@+id/medium_overview_apps_icon"
+                    style="@style/MediumOverviewIcon"
+                    android:src="@drawable/medium_overview_muted_apps" />
+                <TextView
+                    android:id="@+id/medium_overview_apps_count"
+                    style="@style/MediumOverviewValue" />
+            </LinearLayout>
+            <TextView
+                android:id="@+id/medium_overview_apps_label"
+                style="@style/MediumOverviewLabel"
+                android:text="@string/medium_overview_apps" />
+        </LinearLayout>
+        <FrameLayout
+            android:id="@+id/medium_overview_divider"
+            style="@style/QuickMuteDivider"
+            android:layout_height="32dp" />
+        <LinearLayout
+            android:id="@+id/medium_overview_digest"
+            style="@style/MediumOverviewMetric">
+            <LinearLayout
+                android:id="@+id/medium_overview_digest_headline"
+                style="@style/MediumOverviewHeadline">
+                <ImageView
+                    android:id="@+id/medium_overview_digest_icon"
+                    style="@style/MediumOverviewIcon"
+                    android:src="@drawable/medium_overview_digest" />
+                <TextView
+                    android:id="@+id/medium_overview_digest_count"
+                    style="@style/MediumOverviewValue" />
+            </LinearLayout>
+            <TextView
+                android:id="@+id/medium_overview_digest_label"
+                style="@style/MediumOverviewLabel"
+                android:text="@string/medium_overview_digest" />
+        </LinearLayout>
+    </LinearLayout>
+    <FrameLayout
+        android:id="@+id/medium_overview_rule"
+        style="@style/QuickMuteDivider"
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:layout_marginStart="12dp"
+        android:layout_marginEnd="12dp" />
+    <FrameLayout
+        android:id="@+id/medium_overview_controls"
+        android:layout_width="match_parent"
+        android:layout_height="48dp">
+        <include layout="@layout/quick_mute_widget" />
+    </FrameLayout>
+</LinearLayout>

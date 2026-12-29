@@ -18,6 +18,7 @@ import '../widgets/stitch_header.dart';
 import '../widgets/tactile_press.dart';
 import '../widgets/whats_new_sheet.dart';
 import '../widgets/app_update_notice.dart';
+import '../widgets/activity_search_header.dart';
 import 'activity_screen.dart';
 import 'dashboard_screen.dart';
 import 'insights_screen.dart';
@@ -72,6 +73,7 @@ class MainNavigationShellState extends State<MainNavigationShell>
   late final AppRatingController _rating;
   final ValueNotifier<int> _overnightSettingsTrigger = ValueNotifier<int>(0);
   final ValueNotifier<bool> _activityFilterActive = ValueNotifier<bool>(false);
+  final ActivitySearchController _activitySearch = ActivitySearchController();
   final GlobalKey<ActivityScreenState> _activityKey =
       GlobalKey<ActivityScreenState>();
   final GlobalKey<DashboardScreenState> _dashboardKey =
@@ -85,6 +87,7 @@ class MainNavigationShellState extends State<MainNavigationShell>
     _currentIndex = widget.initialIndex;
     _rating = widget.ratingController ?? AppRatingController();
     AndroidNotificationPlatform.addOpenDigestListener(_onOpenDigest);
+    AndroidNotificationPlatform.addOpenWidgetListener(_onOpenWidget);
     AndroidNotificationPlatform.addOpenInsightsListener(_onOpenInsights);
     WidgetsBinding.instance.addObserver(this);
     widget.repository.addListener(_onRepositoryChanged);
@@ -101,11 +104,13 @@ class MainNavigationShellState extends State<MainNavigationShell>
   @override
   void dispose() {
     AndroidNotificationPlatform.removeOpenDigestListener(_onOpenDigest);
+    AndroidNotificationPlatform.removeOpenWidgetListener(_onOpenWidget);
     AndroidNotificationPlatform.removeOpenInsightsListener(_onOpenInsights);
     WidgetsBinding.instance.removeObserver(this);
     widget.repository.removeListener(_onRepositoryChanged);
     _overnightSettingsTrigger.dispose();
     _activityFilterActive.dispose();
+    _activitySearch.dispose();
     _updates.dispose();
     super.dispose();
   }
@@ -139,6 +144,8 @@ class MainNavigationShellState extends State<MainNavigationShell>
       );
 
   Future<void> _startupChecks() async {
+    await _onOpenWidget();
+    if (!mounted) return;
     await _onOpenDigest();
     if (!mounted) return;
     await _onOpenInsights();
@@ -274,10 +281,26 @@ class MainNavigationShellState extends State<MainNavigationShell>
     }
   }
 
+  Future<void> _onOpenWidget() async {
+    final destination =
+        await AndroidNotificationPlatform.consumePendingWidgetDestination();
+    if (!mounted) return;
+    if (destination == 'apps') {
+      switchTab(MainNavigationShell.rulesTab);
+      _appsKey.currentState?.resetAppsTab();
+    } else if (destination == 'digest') {
+      _showPendingDigest();
+    }
+  }
+
   Future<void> _onOpenDigest() async {
     final pending =
         await AndroidNotificationPlatform.consumePendingDigestOpen();
     if (!pending || !mounted) return;
+    _showPendingDigest();
+  }
+
+  void _showPendingDigest() {
     openDigest();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _activityKey.currentState?.showDigest();
@@ -331,6 +354,10 @@ class MainNavigationShellState extends State<MainNavigationShell>
       if (_currentIndex == MainNavigationShell.rulesTab &&
           index != MainNavigationShell.rulesTab) {
         _appsKey.currentState?.resetAppsTab();
+      }
+      if (_currentIndex == MainNavigationShell.activityTab &&
+          index != MainNavigationShell.activityTab) {
+        _activitySearch.focus.unfocus();
       }
       setState(() => _currentIndex = index);
       if (index == MainNavigationShell.activityTab) {
@@ -399,7 +426,11 @@ class MainNavigationShellState extends State<MainNavigationShell>
       case WhatsNewDestination.privacySettings:
       case WhatsNewDestination.backupSettings:
       case WhatsNewDestination.savedRules:
-        openWhatsNewSettingsDestination(context, widget.repository, destination);
+        openWhatsNewSettingsDestination(
+          context,
+          widget.repository,
+          destination,
+        );
     }
   }
 
@@ -418,16 +449,17 @@ class MainNavigationShellState extends State<MainNavigationShell>
     }
   }
 
-  List<Widget> _activityHeaderActions() =>
+  Widget? _activityHeaderContent() =>
       _currentIndex == MainNavigationShell.activityTab
-      ? [
-          ActivityFilterButton(
+      ? ActivitySearchHeader(
+          controller: _activitySearch,
+          filterButton: ActivityFilterButton(
             active: _activityFilterActive,
             onPressed: () => _activityKey.currentState?.openFilters(),
             onClear: () => _activityKey.currentState?.clearFilters(),
           ),
-        ]
-      : const [];
+        )
+      : null;
 
   @override
   Widget build(BuildContext context) {
@@ -468,6 +500,7 @@ class MainNavigationShellState extends State<MainNavigationShell>
             isEmbedded: true,
             isActive: _currentIndex == MainNavigationShell.activityTab,
             filterActiveNotifier: _activityFilterActive,
+            searchController: _activitySearch,
           ),
           SettingsScreen(
             repository: widget.repository,
@@ -579,7 +612,7 @@ class MainNavigationShellState extends State<MainNavigationShell>
                       StitchHeader(
                         title: _getTitle(),
                         showEmblem: false,
-                        actions: _activityHeaderActions(),
+                        content: _activityHeaderContent(),
                       ),
                       if (_updatesReady) AppUpdateNotice(controller: _updates),
                       Expanded(
@@ -618,7 +651,7 @@ class MainNavigationShellState extends State<MainNavigationShell>
             appBar: StitchHeader(
               title: _getTitle(),
               showEmblem: false,
-              actions: _activityHeaderActions(),
+              content: _activityHeaderContent(),
             ),
             body: Column(
               children: [

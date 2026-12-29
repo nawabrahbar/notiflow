@@ -55,6 +55,14 @@ void main() {
     },
   );
 
+  test('externally hidden notifications remain separate', () {
+    final cards = groupActivityEvents([
+      {...e(10, 'Gmail'), 'notifMessage': 'Sensitive notification content hidden'},
+      {...e(9, 'Gmail'), 'notifMessage': 'Sensitive notification content hidden'},
+    ]);
+    expect(cards.map((card) => card['groupCount']), [1, 1]);
+  });
+
   test('groups consecutive messages from one person and splits on change', () {
     final cards = groupActivityEvents([
       e(100, 'Sunil'),

@@ -166,6 +166,25 @@ invisible-padding sequence removed before the 1,000-character storage limit.
 Activity and Digest display apply the same padding cleanup to previously stored
 messages without changing their database rows or backup contents. Internal
 line breaks, joiners and text following a similar sequence are preserved.
+When sensitive notification content is hidden, Activity and Digest show an
+available masked title or sender. If neither identifies the sender beyond the
+app name, they show **Sender unavailable**. The existing details **Open**
+action can open the original target when available or the app otherwise.
+Hidden entries remain separate and do not offer the VIP shortcut. This cannot
+recover information that was not provided or saved.
+For newly posted notifications, Activity and Digest exclude a narrow set of
+background-status candidates from Gmail, Snapchat, Instagram and WhatsApp.
+The notification must contain an exact app-specific sync, message-update,
+upload or backup phrase, active Android progress, and no conflicting message
+content, conversation metadata or non-status category. Classification is
+conservative and imperfect. Wording and metadata vary across app versions and
+languages, and the current phrases have not been verified against live
+notifications. Unrecognized or ambiguous posts remain eligible for recording.
+This filter does not change the existing delivery or snoozing rules. Existing
+records are not deleted. Eligible excluded posts continue to count in Insights.
+In light mode, Activity record and Digest cards use a light surface distinct
+from the page, with a slightly deeper light surface behind their messages.
+Group counts retain a separate tint. Dark-mode colors are unchanged.
 Activity cards offer a compact VIP shortcut for eligible sender names.
 Grouped cards place it below the expand control, aligned with the first message
 preview, and single-message cards place it alongside the preview. Phone card
@@ -199,6 +218,38 @@ names match. Legacy records without profile information remain attributed to
 the primary profile.
 
 ## Activity filters and deletion
+
+The Activity header has a search action immediately before the filter controls.
+Opening it fades the title early as the search icon glides left and a rounded
+capsule expands from it into the field. The placeholder fades in near the end.
+The compact search surface aligns with the adjacent filter outline while
+retaining a 48 dp interaction area, with the icon and text vertically centered.
+Empty search closes on focus loss with the
+transition reversed. A nonempty query stays visible when it loses focus.
+Reduced motion or Animations Off shows the final state immediately.
+Search matches app display name, title, sender, message and subtext without
+case sensitivity. It combines with app, date and Digest unread filters across
+all five tabs. Search is session-only and Reset All clears it. Clearing search
+and clearing filters are separate actions.
+
+Search applies before Activity grouping and to individual Digest entries.
+Counts, Digest review and Clear Log reflect the matching results. Clear Log
+warns when search limits its scope. Search does not modify existing records.
+When no results match, Activity shows a search-specific empty state.
+
+Activity waits 200 ms after the last meaningful edit before searching. Clearing
+the query restores the cached unsearched results immediately. The screen caches
+display data and normalized fields in memory, and rebuilds the search index
+when the underlying records, app metadata or effective filters change. Normal
+tab switches reuse the results. Above 500 eligible Activity and Digest entries
+combined, matching, counts and conversation grouping run in a background
+isolate. Only the latest query and data snapshot can update results. While
+results are pending, list actions and Clear Log are unavailable.
+
+Activity cards and Digest windows are built on demand, without a search result
+cap. The index still scans the eligible text for each settled query. Loading,
+refreshing and indexing a large history still require time and memory, and
+expanding a Digest window displays its matching messages together.
 
 The Activity header opens a filter sheet for app profiles and dates. The Apps
 section starts expanded; its **Apps** heading toggles the list, with a chevron
@@ -286,10 +337,12 @@ start and end times.
 
 Quick Mute changes notification delivery only; it does not change the phone's
 ringer mode. Dashboard retains all four presets (`15m`, `30m`, `1h`,
-`Overnight`); the compact 3×1 home-screen widget uses only `15m` and `30m`.
+`Overnight`); the three home-screen widgets offer `15m`, `30m` and `1hr`.
 
-The [Android home-screen widget](quick-mute-widget.md) uses this same native
-global mute. Changes from either surface refresh the other, including after
+The [Android home-screen widgets](quick-mute-widget.md) use this same native
+global mute. Quick Overview and Live Dashboard open Apps or Activity → Digest
+from their metrics. Opening Digest from a widget does not acknowledge a
+summary notification. Changes from either surface refresh the other, including after
 foreground resume. Quick Mute actions await native persistence; failures show
 an error, missing Notification Access offers setup, and stale hydration cannot
 overwrite a newer Dashboard action. The countdown returns to presets at expiry.

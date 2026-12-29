@@ -74,7 +74,7 @@ component can be shared only when both presentation **and** behavior fit.
 
 | Component | Existing design, states and use |
 | --- | --- |
-| `stitch_header.dart` | `StitchHeader` and `HeaderScrollTransition`; Activity supplies its filter action in the header. |
+| `stitch_header.dart` | `StitchHeader` and `HeaderScrollTransition`; Activity supplies its animated search and filter controls in the header. |
 | `stitch_switch.dart` | `StitchSwitch` has a 48 × 28 dp animated track and a 24 dp thumb; it exposes its toggled state. Rules, App Details and Settings use it for different settings. The component currently uses its own legacy colors, not exclusively `AppTheme` tokens; disabled behavior is supplied by the caller. |
 | `animated_fab_label.dart` | `AnimatedFabLabel` animates label width and opacity for 250 ms, or immediately with reduced motion. Apps and Activity use it on right-anchored floating actions. Preserve tooltips when the label is collapsed. |
 | `apps_floating_actions.dart` | `AppsFloatingActions` coordinates Add app's vertical movement with Apply rules sliding right across Rules/History, and slides the group horizontally on Apps entry/exit over 500 ms. It respects reduced motion; the shell uses a non-interactive exit copy without delaying page navigation. Dashboard retains callbacks, empty-state visibility and selection-mode deletion. |
@@ -88,7 +88,7 @@ component can be shared only when both presentation **and** behavior fit.
 | `app_toast.dart` | `AppToast`, `AppToastHost` and `AppToastBottomBar` provide one replaceable overlay toast, with success/info/warning/error variants, countdown, close and optional action. Default duration is 3 seconds, or 4 seconds with an action; tablet width is limited to 420 dp. Only the action result indicates an Undo tap. |
 | `quick_mute_card.dart` | Dashboard's `QuickMuteAllCard` has 15m/30m/1h/Overnight presets, active status, remaining time, progress, +15m and End now. The active panel uses compact vertical spacing while remaining content-sized. Its reversible fluid morph, sanctuary breathing icon aura, tactile press feedback and progress easing respect reduced motion without stopping countdown updates. Busy, missing-access and refresh-error states are distinct. Buttons stack on narrow content or enlarged text. The Android launcher widget is a separate native rendering of the same state. |
 | `tactile_press.dart` | Shared `TactilePress` pointer-driven spring scale feedback (`0.97` default, `easeOutBack` release) used on Dashboard cards, Quick Mute controls and phone navigation items without competing in the gesture arena; respects reduced motion. |
-| `frosted_search_bar.dart` | Rounded, blurred search field shared by Add Apps, Apply Rules, the Move In sheet and Activity's app filter. Each parent controls its placement. |
+| `frosted_search_bar.dart` | Rounded, blurred search field shared by Add Apps, Apply Rules, the Move In sheet and Activity search and app filter. Activity header uses its compact surface variant. Each parent controls placement and focus. |
 | `frosted_search_list_fade.dart` | Shared bottom fade for lists behind the Add Apps and Apply Rules search fields; each screen retains its own fade length and search placement. |
 | `move_apps_sheet.dart` | Category assignment sheet with a shared search, compact app icon/name/current-category rows and matched Cancel/Move In actions. |
 | `app_update_notice.dart` | Conditional secondary-container update banner, progress or error text, update action, Later, and a close action during progress. |
@@ -148,7 +148,7 @@ another when its semantics or available space differ.
 | Rules and History app card | `dashboard_screen.dart` `_buildAppCard`: shared themed surface, 16 dp corners, outline, 14 dp padding, 46 dp icon slot with 12 dp corners, bold 15 dp app name, status pill, secondary icon/text, chevron and 12 dp bottom spacing. | Rules adds the monitoring switch and long-press selection. History has `HISTORY ON` or dormant `UNINSTALLED`, no switch and opens History actions on tap. Do not equate stopping History with pausing a Rules app. |
 | Add Apps row | `add_apps_screen.dart` `_buildAppItem`: 14 dp corners, outlined low surface, 12 dp padding, 44 dp icon, bold 14 dp name and compact category/status. | Add, Manage, Add rules or checkbox depends on mode; Using rules is non-selectable in the History picker. Adding a clone with original rules offers a preview and copy, manual creation or cancellation. Tablet grid height grows for enlarged text. |
 | App Details profile | `app_details_screen.dart`: 16 dp card, 18 dp padding, 52 dp icon, bold 18 dp name, category and Rules monitoring switch. | Detail-specific; not a substitute for the compact list card. |
-| Activity / Digest phone card | `activity_screen.dart`: 12 dp card with 16 dp padding, 34 dp icon, 13 dp name/time, status or count badge, expandable content or details. | History, Allowed and Silenced status reflects the event; Digest has its own unread and expanded state. Uninstalled activity is dimmed. |
+| Activity / Digest phone card | `activity_screen.dart`: 12 dp card with 16 dp padding, 34 dp icon, 13 dp name/time, status or count badge, expandable content or details. Light Activity and Digest cards and their message areas use progressively deeper light surfaces. | History, Allowed and Silenced status reflects the event; Digest has its own unread and expanded state. Uninstalled activity is dimmed. |
 | Backup/review app row | `import_app_row.dart`: 32 dp icon, name and optional subtitle. | Uses cache/initial fallback and selection/review semantics; it is deliberately denser than an Apps card. |
 
 Icons for installed apps come from `InstalledAppsCache` or saved app metadata;
@@ -172,12 +172,23 @@ while loading. Do not expose package identifiers as fallback names.
 
 ## Android surfaces
 
-- `android/app/src/main/res/layout/quick_mute_widget.xml` and its button
-  variants, drawables and `QuickMuteWidgetProvider.kt` render the native
+- `android/app/src/main/res/layout/quick_mute_widget.xml`, its drawables
+  and `QuickMuteWidgetProvider.kt` render the native
   launcher widget, not Flutter widgets. It is a non-resizable requested 3×1
-  shortcut with two controls, 12 dp corners, theme-aware states and native
-  accessibility descriptions. Exact state and sizing behavior is in
-  [Quick Mute widget](quick-mute-widget.md); launchers own placement and labels.
+  shortcut with a 44 dp rounded rectangle and three equal presets
+  (**15m**, **30m**, **1hr**) separated by two short dividers. The bell and
+  stop backgrounds follow the card's rounded corners. While muted, the timer
+  and stop icon share the **End now** action. Notiflow centers a
+  **Quick Mute** caption below the card when space allows.
+  Launchers control placement and may add their
+  own label. See [Quick Mute widget](quick-mute-widget.md) for sizing and states.
+- `MediumOverviewWidget` (4×2 Quick Overview) and `LargeOverviewWidget`
+  (4×4 Live Dashboard) use `OverviewControls` to size the same captionless
+  Quick Mute row to the available width and height. Both adjust their
+  metrics for available space and use **Digest** with **Caught up** at zero.
+  The larger layout adds today's silenced count, compact muted app rows
+  and a highlighted next change. They share the rounded card, dividers
+  and light/dark colors.
 - `DigestNotifier.kt` builds Catch-up Digest and Weekly Insights system
   notifications with a small icon, title, body/expanded text, private
   visibility and a separate public version. Tapping routes to the relevant

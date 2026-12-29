@@ -7,4 +7,6 @@
     <color name="splash_background_light">#FEF8F6</color>
     <color name="splash_background_dark">#101412</color>
     <color name="splash_icon_background_dark">#181C1A</color>
+    <color name="quick_mute_olive">#414D2E</color>
+    <color name="quick_mute_pistachio">#DEE7BF</color>
 </resources>

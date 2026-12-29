@@ -146,6 +146,38 @@ class NotificationHandlerListenerService : NotificationListenerService(), HeldNo
         return Triple(title, message, senderFields.subText)
     }
 
+    internal fun isBackgroundStatus(
+        notification: Notification?,
+        packageName: String,
+        appName: String,
+        category: String,
+        isGroupSummary: Boolean
+    ): Boolean {
+        val extras = notification?.extras ?: return false
+        val shortcutId = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) notification.shortcutId else null
+        val template = extras.getString(Notification.EXTRA_TEMPLATE).orEmpty()
+        val fields = listOf(
+            Notification.EXTRA_TITLE, Notification.EXTRA_TITLE_BIG, Notification.EXTRA_TEXT,
+            Notification.EXTRA_BIG_TEXT, Notification.EXTRA_SUB_TEXT, Notification.EXTRA_INFO_TEXT,
+            Notification.EXTRA_SUMMARY_TEXT
+        ).map { extras.getCharSequence(it)?.toString().orEmpty() } +
+            extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES).orEmpty().map { it.toString() } +
+            listOf(notification.tickerText?.toString().orEmpty())
+        return BackgroundStatusFilter.shouldExclude(
+            packageName = packageName,
+            appName = appName,
+            category = category,
+            textFields = fields,
+            progressIndeterminate = extras.getBoolean(Notification.EXTRA_PROGRESS_INDETERMINATE),
+            progressMax = extras.getInt(Notification.EXTRA_PROGRESS_MAX),
+            progress = if (extras.containsKey(Notification.EXTRA_PROGRESS)) extras.getInt(Notification.EXTRA_PROGRESS) else null,
+            hasConversationOrGroup = isGroupSummary || !shortcutId.isNullOrEmpty() ||
+                extras.containsKey(Notification.EXTRA_MESSAGES) ||
+                !extras.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE).isNullOrBlank() ||
+                template.endsWith("MessagingStyle") || template.endsWith("CallStyle")
+        )
+    }
+
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
         if (sbn == null) return
         val packageName = sbn.packageName ?: return
@@ -254,7 +286,8 @@ class NotificationHandlerListenerService : NotificationListenerService(), HeldNo
                             controller = this,
                             userId = userId,
                             conversationTitle = senderFields.conversationTitle,
-                            senderName = senderFields.senderName
+                            senderName = senderFields.senderName,
+                            excludeFromActivity = isBackgroundStatus(notification, packageName, appName, category, isGroupSummary)
                         )
                         NativeScheduleStore.pendingHeldKeys.remove(key, fast.resetGeneration)
                     }
@@ -385,7 +418,8 @@ class NotificationHandlerListenerService : NotificationListenerService(), HeldNo
                 conversationKey = shortcutId,
                 isSelfMessage = isOwnMessage(extras, title),
                 controller = this,
-                userId = userId
+                userId = userId,
+                excludeFromActivity = isBackgroundStatus(notification, packageName, appName, category, isGroupSummary)
             )
         }
     }

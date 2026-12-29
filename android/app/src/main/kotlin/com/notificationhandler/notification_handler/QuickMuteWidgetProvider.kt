@@ -10,7 +10,6 @@ import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.drawable.Icon
-import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -25,23 +24,39 @@ import androidx.core.app.NotificationManagerCompat
 import org.json.JSONObject
 import java.util.concurrent.Executors
 
-class QuickMuteWidgetProvider : AppWidgetProvider() {
+class MediumOverviewWidgetProvider : QuickMuteWidgetProvider()
+class LargeOverviewWidgetProvider : QuickMuteWidgetProvider()
+
+open class QuickMuteWidgetProvider : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) =
-        refreshAll(context)
+        refreshFromBroadcast(context)
 
     override fun onAppWidgetOptionsChanged(
         context: Context, manager: AppWidgetManager, id: Int, options: Bundle
-    ) = refreshAll(context)
+    ) = refreshFromBroadcast(context)
 
-    override fun onRestored(context: Context, oldIds: IntArray, newIds: IntArray) =
-        refreshAll(context)
+    override fun onDisabled(context: Context) = refreshFromBroadcast(context)
 
-    override fun onDisabled(context: Context) = synchronized(NativeScheduleStore.resetLock) {
-        alarmManager(context).cancel(expiryIntent(context))
+    private fun refreshFromBroadcast(context: Context) {
+        val pending = goAsync()
+        val app = context.applicationContext
+        worker.execute {
+            try {
+                refreshNow(app)
+            } finally {
+                pending.finish()
+            }
+        }
     }
 
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action !in actions && intent.action != EXPIRE) {
+        val action = intent.action
+        if (action == REFRESH_OVERVIEW) {
+            refreshFromBroadcast(context)
+            return
+        }
+        val preset = presets.find { it.action == action }
+        if (preset == null && action != EXTEND && action != END && action != EXPIRE) {
             super.onReceive(context, intent)
             return
         }
@@ -50,24 +65,20 @@ class QuickMuteWidgetProvider : AppWidgetProvider() {
         worker.execute {
             try {
                 val store = NativeScheduleStore(app)
-                if (intent.action == EXPIRE) {
-                    try {
-                        store.reconcileHeld(
-                            NotificationHandlerListenerService.controller,
-                            failOnError = true
-                        )
-                    } finally {
-                        NativeScheduleStore.onGlobalOverridesUpdatedListener?.invoke()
+                when {
+                    preset != null -> store.changeGlobalOverride("start", preset.durationMs)
+                    action == EXTEND -> store.changeGlobalOverride("extend")
+                    action == END -> store.changeGlobalOverride("end")
+                    action == EXPIRE -> {
+                        try {
+                            store.reconcileHeld(
+                                NotificationHandlerListenerService.controller,
+                                failOnError = true
+                            )
+                        } finally {
+                            NativeScheduleStore.onGlobalOverridesUpdatedListener?.invoke()
+                        }
                     }
-                } else {
-                    val duration = when (intent.action) {
-                        START_30 -> 30L
-                        else -> 15L
-                    }
-                    store.changeGlobalOverride(
-                        when (intent.action) { EXTEND -> "extend"; END -> "end"; else -> "start" },
-                        duration * QuickMutePayload.MINUTE_MS
-                    )
                 }
             } catch (e: SecurityException) {
                 Log.w(TAG, "Notification Access is missing", e)
@@ -80,7 +91,7 @@ class QuickMuteWidgetProvider : AppWidgetProvider() {
                 showError(app, app.getString(R.string.quick_mute_widget_error))
             } finally {
                 try {
-                    refreshAll(app)
+                    refreshNow(app)
                 } finally { pending.finish() }
             }
         }
@@ -89,14 +100,21 @@ class QuickMuteWidgetProvider : AppWidgetProvider() {
     companion object {
         private const val TAG = "QuickMuteWidget"
         private const val PREFIX = "com.notificationhandler.notification_handler.quickmute."
-        private const val START_15 = PREFIX + "START_15"
-        private const val START_30 = PREFIX + "START_30"
         private const val EXTEND = PREFIX + "EXTEND"
         private const val END = PREFIX + "END"
         private const val EXPIRE = PREFIX + "EXPIRE"
-        private val actions = setOf(START_15, START_30, EXTEND, END)
+        private const val REFRESH_OVERVIEW = PREFIX + "REFRESH_OVERVIEW"
+        internal class Preset(val target: Int, val label: Int, minutes: Long) {
+            val action = PREFIX + "START_$minutes"
+            val durationMs = minutes * QuickMutePayload.MINUTE_MS
+        }
+
+        internal val presets = listOf(
+            Preset(R.id.quick_mute_target_1, R.string.quick_mute_widget_15, 15),
+            Preset(R.id.quick_mute_target_2, R.string.quick_mute_widget_30, 30),
+            Preset(R.id.quick_mute_target_3, R.string.quick_mute_widget_60, 60)
+        )
         private val worker = Executors.newSingleThreadExecutor()
-        private val buttonIds = listOf(R.id.quick_mute_button_1, R.id.quick_mute_button_2)
 
         private fun alarmManager(context: Context) =
             context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
@@ -109,10 +127,11 @@ class QuickMuteWidgetProvider : AppWidgetProvider() {
             )
 
         private fun expiryIntent(context: Context) = broadcast(context, EXPIRE)
+        internal fun overviewIntent(context: Context) = broadcast(context, REFRESH_OVERVIEW)
 
-        private fun openApp(context: Context): PendingIntent = PendingIntent.getActivity(
+        internal fun openApp(context: Context, action: String = Intent.ACTION_MAIN): PendingIntent = PendingIntent.getActivity(
             context, 0, Intent(context, MainActivity::class.java)
-                .setAction(Intent.ACTION_MAIN)
+                .setAction(action)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
@@ -129,12 +148,23 @@ class QuickMuteWidgetProvider : AppWidgetProvider() {
             }
         }
 
-        fun refreshAll(context: Context): Unit = synchronized(
+        fun refreshAll(context: Context) {
+            refreshControls(context)
+            OverviewWidgets.request(context)
+        }
+
+        // Receivers keep their PendingResult until the overview is published.
+        internal fun refreshNow(context: Context) {
+            refreshControls(context)
+            OverviewWidgets.update(context)
+        }
+
+        private fun refreshControls(context: Context): Unit = synchronized(
             NativeScheduleStore.resetLock
         ) {
             val manager = AppWidgetManager.getInstance(context)
             val ids = manager.getAppWidgetIds(ComponentName(context, QuickMuteWidgetProvider::class.java))
-            if (ids.isEmpty()) {
+            if (ids.isEmpty() && !OverviewWidgets.hasWidgets(context, manager)) {
                 alarmManager(context).cancel(expiryIntent(context))
                 return@synchronized
             }
@@ -167,15 +197,15 @@ class QuickMuteWidgetProvider : AppWidgetProvider() {
                 }
             } catch (e: Exception) {
                 Log.e(TAG, "Could not render Quick Mute widget", e)
-                val views = baseViews(context)
-                views.setTextViewText(R.id.quick_mute_status, context.getString(R.string.quick_mute_widget_open_app))
-                views.setViewVisibility(R.id.quick_mute_status, View.VISIBLE)
-                views.setViewVisibility(R.id.quick_mute_buttons, View.GONE)
-                manager.updateAppWidget(ids, views)
+                for (id in ids) {
+                    val height = manager.getAppWidgetOptions(id)
+                        .getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 40)
+                    manager.updateAppWidget(id, unavailableViews(context, height))
+                }
             }
         }
 
-        private fun isDark(context: Context): Boolean =
+        internal fun isDark(context: Context): Boolean =
             when (AppThemePrefs.mode(context)) {
                 AppThemePrefs.DARK -> true
                 AppThemePrefs.LIGHT -> false
@@ -183,27 +213,28 @@ class QuickMuteWidgetProvider : AppWidgetProvider() {
                     Configuration.UI_MODE_NIGHT_YES
             }
 
-        private fun baseViews(context: Context, active: Boolean = false): RemoteViews {
-            val dark = isDark(context)
+        internal fun unavailableViews(context: Context, heightDp: Int): RemoteViews {
+            val views = baseViews(context, heightDp)
+            views.setBoolean(R.id.quick_mute_button_countdown, "setStarted", false)
+            views.setViewVisibility(R.id.quick_mute_status, View.VISIBLE)
+            views.setViewVisibility(R.id.quick_mute_buttons, View.GONE)
+            return views
+        }
+
+        private fun baseViews(context: Context, heightDp: Int, dark: Boolean = isDark(context)): RemoteViews {
             val views = RemoteViews(context.packageName, R.layout.quick_mute_widget)
-            views.setTextViewText(R.id.quick_mute_status, "")
+            // Prioritize the controls if the 44 dp card and 12 dp caption won't both fit.
+            views.setViewVisibility(R.id.quick_mute_caption, if (heightDp >= 56) View.VISIBLE else View.GONE)
             views.setViewVisibility(R.id.quick_mute_status, View.GONE)
             views.setViewVisibility(R.id.quick_mute_buttons, View.VISIBLE)
-            val muted = Color.parseColor(if (dark) "#D5C3B4" else "#50453B")
             views.setInt(R.id.quick_mute_card, "setBackgroundResource",
                 if (dark) R.drawable.quick_mute_widget_background_dark else R.drawable.quick_mute_widget_background_light)
-            views.setTextColor(R.id.quick_mute_status, muted)
-            for (index in buttonIds.indices) {
-                val endButton = active && index == 1
-                views.setViewVisibility(buttonIds[index], View.VISIBLE)
-                views.setInt(buttonIds[index], "setBackgroundResource",
-                    if (endButton) {
-                        if (dark) R.drawable.quick_mute_widget_end_dark else R.drawable.quick_mute_widget_end_light
-                    } else {
-                        if (dark) R.drawable.quick_mute_widget_button_dark else R.drawable.quick_mute_widget_button_light
-                    })
-            }
-            views.setOnClickPendingIntent(R.id.quick_mute_card, openApp(context))
+            val ink = context.getColor(if (dark) R.color.quick_mute_pistachio else R.color.quick_mute_olive)
+            views.setTextColor(R.id.quick_mute_status, ink)
+            for (preset in presets) views.setTextColor(preset.target, ink)
+            views.setInt(R.id.quick_mute_divider, "setBackgroundColor", ink)
+            views.setInt(R.id.quick_mute_divider_2, "setBackgroundColor", ink)
+            views.setOnClickPendingIntent(R.id.quick_mute_root, openApp(context))
             return views
         }
 
@@ -211,98 +242,71 @@ class QuickMuteWidgetProvider : AppWidgetProvider() {
             context: Context, endMs: Long?, access: Boolean,
             nowMs: Long = System.currentTimeMillis(), widthDp: Int = 180, heightDp: Int = 70
         ): RemoteViews {
-            val views = baseViews(context, active = access && endMs != null)
-            val scale = context.resources.configuration.fontScale
-            val largeText = scale > 1.3f
-            val narrow = widthDp < 180
-            val compact = widthDp < 220
-            val veryNarrow = widthDp < 150
-            val active = access && endMs != null
-            val density = context.resources.displayMetrics.density
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                views.setViewLayoutHeight(
-                    R.id.quick_mute_card, (if (heightDp > 0) minOf(heightDp, 56) else 40).toFloat(),
-                    TypedValue.COMPLEX_UNIT_DIP
-                )
-            }
             val dark = isDark(context)
-            val primary = Color.parseColor(if (dark) "#FCBC76" else "#7D562D")
-            fun button(
-                index: Int,
-                label: Int,
-                pendingIntent: PendingIntent,
-                preset: Boolean = false,
-                compactLabel: Int? = null,
-                countdownEndMs: Long? = null
-            ) {
-                val sized = RemoteViews(context.packageName, R.layout.quick_mute_button_compact)
-                if (countdownEndMs != null) {
-                    val timer = RemoteViews(context.packageName, R.layout.quick_mute_button_timer)
-                    timer.setChronometerCountDown(R.id.quick_mute_button_countdown, true)
-                    timer.setChronometer(
-                        R.id.quick_mute_button_countdown,
-                        SystemClock.elapsedRealtime() + maxOf(0L, countdownEndMs - nowMs),
-                        context.getString(R.string.quick_mute_widget_remaining_format), true
-                    )
-                    timer.setTextColor(R.id.quick_mute_button_countdown,
-                        Color.parseColor(if (dark) "#FFDAD6" else "#93000A"))
-                    val timerSize = when {
-                        veryNarrow -> 10f
-                        narrow -> 12f
-                        compact -> 13f
-                        else -> 14f
-                    }
-                    timer.setTextViewTextSize(R.id.quick_mute_button_countdown,
-                        TypedValue.COMPLEX_UNIT_SP, timerSize / scale)
-                    sized.addView(R.id.quick_mute_button_content, timer)
-                } else {
-                    val content = RemoteViews(context.packageName, R.layout.quick_mute_button_inline)
-                    content.setTextViewText(
-                        R.id.quick_mute_button_label,
-                        context.getString(if (narrow) compactLabel ?: label else label)
-                    )
-                    val labelSize = when {
-                        veryNarrow -> 11f
-                        narrow && active -> 13f
-                        narrow -> 14f
-                        compact && active -> 12f
-                        active -> 14f
-                        else -> 16f
-                    }
-                    content.setTextViewTextSize(R.id.quick_mute_button_label, TypedValue.COMPLEX_UNIT_SP,
-                        labelSize / scale)
-                    content.setTextColor(R.id.quick_mute_button_label,
-                        if (active && index == 1) Color.parseColor(if (dark) "#FFDAD6" else "#93000A") else primary)
-                    content.setViewPadding(R.id.quick_mute_button_label,
-                        if (preset && !veryNarrow && !largeText)
-                            (4 * density).toInt() else 0, 0, 0, 0)
-                    content.setImageViewIcon(R.id.quick_mute_button_icon,
-                        Icon.createWithResource(context, R.drawable.quick_mute_widget_bell).setTint(primary))
-                    content.setViewVisibility(R.id.quick_mute_button_icon,
-                        if (preset && !veryNarrow && !largeText)
-                            View.VISIBLE else View.GONE)
-                    sized.addView(R.id.quick_mute_button_content, content)
-                }
-                views.removeAllViews(buttonIds[index])
-                views.addView(buttonIds[index], sized)
-                views.setContentDescription(buttonIds[index], context.getString(label))
-                views.setOnClickPendingIntent(buttonIds[index], pendingIntent)
+            val views = baseViews(context, heightDp, dark)
+            val active = access && endMs != null
+            val idle = access && endMs == null
+            val narrow = widthDp < 180
+            val veryNarrow = widthDp < 150
+            val scale = context.resources.configuration.fontScale.coerceIn(0.9f, 1.15f)
+            fun show(id: Int, visible: Boolean) {
+                views.setViewVisibility(id, if (visible) View.VISIBLE else View.GONE)
             }
+            fun action(id: Int, label: Int, intent: PendingIntent, size: Float, text: Int = label) {
+                views.setTextViewText(id, context.getText(text))
+                views.setTextViewTextSize(id, TypedValue.COMPLEX_UNIT_DIP, size * scale)
+                views.setContentDescription(id, context.getString(label))
+                views.setOnClickPendingIntent(id, intent)
+            }
+            show(R.id.quick_mute_badge, idle && !narrow)
+            show(R.id.quick_mute_divider, access)
+            show(R.id.quick_mute_target_2, idle)
+            show(R.id.quick_mute_divider_2, idle)
+            show(R.id.quick_mute_target_3, idle)
+            show(R.id.quick_mute_end, active)
+            val timer = R.id.quick_mute_button_countdown
+            if (!active) views.setBoolean(timer, "setStarted", false)
             if (!access) {
-                button(0, R.string.quick_mute_widget_setup, setup(context))
-                views.setViewVisibility(R.id.quick_mute_button_2, View.GONE)
+                action(R.id.quick_mute_target_1, R.string.quick_mute_widget_setup, setup(context), 16f)
             } else if (endMs != null) {
-                button(
-                    0, R.string.quick_mute_widget_extend, broadcast(context, EXTEND),
-                    compactLabel = R.string.quick_mute_widget_extend_compact
-                )
-                button(
-                    1, R.string.quick_mute_widget_end, broadcast(context, END),
-                    countdownEndMs = endMs
-                )
+                action(R.id.quick_mute_target_1, R.string.quick_mute_widget_extend,
+                    broadcast(context, EXTEND), if (narrow) 14f else 16f,
+                    if (narrow) R.string.quick_mute_widget_extend_compact else R.string.quick_mute_widget_extend)
+                val remaining = maxOf(0L, endMs - nowMs)
+                views.setChronometerCountDown(timer, true)
+                views.setChronometer(timer, SystemClock.elapsedRealtime() + remaining,
+                    context.getString(R.string.quick_mute_widget_remaining_format), true)
+                // Reserve room for hours on overnight mutes, including two-digit hours.
+                val timerSize = when {
+                    narrow && remaining >= 3_600_000L -> 12f
+                    narrow || remaining >= 3_600_000L -> 16f
+                    else -> 19f * scale
+                }
+                views.setTextViewTextSize(timer, TypedValue.COMPLEX_UNIT_DIP, timerSize)
+                val red = Color.parseColor(if (dark) "#FFDAD6" else "#93000A")
+                views.setTextColor(timer, red)
+                show(R.id.quick_mute_stop, !veryNarrow)
+                views.setInt(R.id.quick_mute_stop, "setBackgroundResource",
+                    if (dark) R.drawable.quick_mute_widget_end_dark else R.drawable.quick_mute_widget_end_light)
+                views.setImageViewIcon(R.id.quick_mute_stop,
+                    Icon.createWithResource(context, R.drawable.quick_mute_widget_stop).setTint(red))
+                views.setContentDescription(R.id.quick_mute_end, context.getString(R.string.quick_mute_widget_end))
+                views.setOnClickPendingIntent(R.id.quick_mute_end, broadcast(context, END))
             } else {
-                button(0, R.string.quick_mute_widget_15, broadcast(context, START_15), preset = true)
-                button(1, R.string.quick_mute_widget_30, broadcast(context, START_30), preset = true)
+                views.setInt(R.id.quick_mute_badge, "setBackgroundResource",
+                    if (dark) R.drawable.quick_mute_widget_badge_dark else R.drawable.quick_mute_widget_badge_light)
+                views.setImageViewIcon(R.id.quick_mute_badge,
+                    Icon.createWithResource(context, R.drawable.quick_mute_widget_bell)
+                        .setTint(if (dark) Color.parseColor("#293417") else Color.WHITE)
+                )
+                val size = when {
+                    veryNarrow -> 14f
+                    narrow -> 16f
+                    else -> 17f
+                }
+                for (preset in presets) {
+                    action(preset.target, preset.label, broadcast(context, preset.action), size)
+                }
             }
             return views
         }

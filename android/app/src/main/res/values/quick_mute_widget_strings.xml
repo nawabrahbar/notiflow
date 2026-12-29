@@ -1,12 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="quick_mute_widget_label">Notiflow Quick Mute</string>
+    <string name="widget_quick_overview">Notiflow Quick Overview</string>
+    <string name="widget_live_dashboard">Notiflow Live Dashboard</string>
+    <string name="quick_mute_widget_caption">Quick Mute</string>
     <string name="quick_mute_widget_description">Quick Mute notifications with Notiflow</string>
     <string name="quick_mute_widget_remaining_format">%s</string>
-    <string name="quick_mute_widget_15">15m</string>
-    <string name="quick_mute_widget_30">30m</string>
-    <string name="quick_mute_widget_extend">+15m</string>
-    <string name="quick_mute_widget_extend_compact">+15</string>
+    <string name="quick_mute_widget_15"><b>15</b><small>m</small></string>
+    <string name="quick_mute_widget_30"><b>30</b><small>m</small></string>
+    <string name="quick_mute_widget_60"><b>1</b><small>hr</small></string>
+    <string name="quick_mute_widget_extend"><b>+15</b><small>m</small></string>
+    <string name="quick_mute_widget_extend_compact"><b>+15</b></string>
     <string name="quick_mute_widget_end">End now</string>
     <string name="quick_mute_widget_setup">Set up</string>
     <string name="quick_mute_widget_access_error">Enable Notification Access using Set up on the Notiflow widget.</string>
