@@ -65,11 +65,11 @@ class AppCategoryChips extends StatelessWidget {
           .where((c) => c.id == selected)
           .firstOrNull;
       if (selectedInMore != null && topAssignables.isNotEmpty) {
-        // Surface the currently selected category on the top row so it stays visible.
+        // Keep the leading quick category in its saved position.
         inlineItems = [
           allItem,
-          selectedInMore,
           ...topAssignables.take(topAssignables.length - 1),
+          selectedInMore,
         ];
         final inlineIds = {for (final c in inlineItems) c.id};
         moreItems = rest.where((c) => !inlineIds.contains(c.id)).toList();

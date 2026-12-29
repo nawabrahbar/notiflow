@@ -101,16 +101,20 @@ Its heading, panel decoration and button styles reuse the shared sheet elements.
 Confirming moves selected apps from their prior categories to the
 selected category; All apps still includes them. Cancel, Back and dismissal
 do not change assignments. Saving failure leaves the sheet open for retry.
-This only changes categorization, not rules or History recording. The picker
+This only changes categorization, not rules or History recording. Settings →
+App Categories also opens this sheet using the installed list, with one entry
+per app shared across Dual copies. The confirmation shows the selected count.
+Settings counts and global category ranking use this same installed list,
+not the current screen's search results. In Add Apps and History, the picker
 uses the apps available in the current Add Apps or History management flow,
 including dormant History entries in the latter.
 
 Manual overrides are stored locally by app identifier in preferences, outside
 the encrypted activity database. They persist across restarts and are shared
-with Apply Rules and App Details. Reset All removes them; `.notiflow` exports
-do not include them. Uninstalling and reinstalling a selected app with the same
-identifier retains its override until Reset All. Custom categories are not
-implemented.
+with Apply Rules and App Details. Reset All removes them. Optional App
+categories backups include definitions and overrides, not sort preferences.
+Reinstalling an app with the same identifier reuses its assignment if the
+category is still present. See [App Categories](app-categories.md).
 
 ### Rules page and Schedule Rule Editor — **Decided**
 

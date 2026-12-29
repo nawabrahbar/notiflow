@@ -6,12 +6,12 @@ import '../theme/app_theme.dart';
 import '../theme/presentation_motion.dart';
 import 'frosted_search_bar.dart';
 
-class ActivitySearchController extends ChangeNotifier {
+class HeaderSearchController extends ChangeNotifier {
   final TextEditingController text = TextEditingController();
   final FocusNode focus = FocusNode();
   bool _expanded = false;
 
-  ActivitySearchController() {
+  HeaderSearchController() {
     text.addListener(_onTextChanged);
     focus.addListener(_onFocusChanged);
   }
@@ -54,21 +54,38 @@ class ActivitySearchController extends ChangeNotifier {
   }
 }
 
-class ActivitySearchHeader extends StatefulWidget {
-  const ActivitySearchHeader({
+class AnimatedSearchHeader extends StatefulWidget {
+  const AnimatedSearchHeader({
     super.key,
     required this.controller,
-    required this.filterButton,
+    required this.title,
+    required this.trailing,
+    required this.hint,
+    required this.tooltip,
+    required this.keyPrefix,
   });
 
-  final ActivitySearchController controller;
-  final Widget filterButton;
+  const AnimatedSearchHeader.activity({
+    super.key,
+    required this.controller,
+    required this.trailing,
+  }) : title = null,
+       hint = 'Search Activity',
+       tooltip = 'Search activity',
+       keyPrefix = 'activity';
+
+  final HeaderSearchController controller;
+  final Widget? title;
+  final Widget trailing;
+  final String hint;
+  final String tooltip;
+  final String keyPrefix;
 
   @override
-  State<ActivitySearchHeader> createState() => _ActivitySearchHeaderState();
+  State<AnimatedSearchHeader> createState() => _AnimatedSearchHeaderState();
 }
 
-class _ActivitySearchHeaderState extends State<ActivitySearchHeader>
+class _AnimatedSearchHeaderState extends State<AnimatedSearchHeader>
     with SingleTickerProviderStateMixin {
   late final AnimationController _animation;
   bool _reduced = false;
@@ -92,7 +109,7 @@ class _ActivitySearchHeaderState extends State<ActivitySearchHeader>
   }
 
   @override
-  void didUpdateWidget(ActivitySearchHeader oldWidget) {
+  void didUpdateWidget(AnimatedSearchHeader oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.controller != widget.controller) {
       oldWidget.controller.removeListener(_onControllerChanged);
@@ -171,18 +188,23 @@ class _ActivitySearchHeaderState extends State<ActivitySearchHeader>
                         ExcludeSemantics(
                           excluding: widget.controller.expanded,
                           child: Opacity(
-                            key: const ValueKey(
-                              'activity-search-title-opacity',
+                            key: ValueKey(
+                              '${widget.keyPrefix}-search-title-opacity',
                             ),
                             opacity: (1 - t * 2).clamp(0.0, 1.0),
                             child: Padding(
                               padding: const EdgeInsets.only(right: 48),
-                              child: Text(
-                                'Activity Log',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: AppTheme.headerTitleStyle(context, text),
-                              ),
+                              child:
+                                  widget.title ??
+                                  Text(
+                                    'Activity Log',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: AppTheme.headerTitleStyle(
+                                      context,
+                                      text,
+                                    ),
+                                  ),
                             ),
                           ),
                         ),
@@ -196,7 +218,9 @@ class _ActivitySearchHeaderState extends State<ActivitySearchHeader>
                             child: Opacity(
                               opacity: 1 - fieldOpacity,
                               child: DecoratedBox(
-                                key: const ValueKey('activity-search-capsule'),
+                                key: ValueKey(
+                                  '${widget.keyPrefix}-search-capsule',
+                                ),
                                 decoration: BoxDecoration(
                                   color: background.withValues(alpha: 0.72),
                                   borderRadius: BorderRadius.circular(999),
@@ -217,18 +241,18 @@ class _ActivitySearchHeaderState extends State<ActivitySearchHeader>
                               child: IgnorePointer(
                                 ignoring: fieldOpacity < 1,
                                 child: Opacity(
-                                  key: const ValueKey(
-                                    'activity-search-field-opacity',
+                                  key: ValueKey(
+                                    '${widget.keyPrefix}-search-field-opacity',
                                   ),
                                   opacity: fieldOpacity,
                                   child: FrostedSearchBar(
                                     compact: true,
                                     controller: widget.controller.text,
                                     focusNode: widget.controller.focus,
-                                    fieldKey: const ValueKey(
-                                      'activity-search-field',
+                                    fieldKey: ValueKey(
+                                      '${widget.keyPrefix}-search-field',
                                     ),
-                                    hint: 'Search Activity',
+                                    hint: widget.hint,
                                     textColor: text,
                                     hintColor: muted,
                                     backgroundColor: background,
@@ -251,8 +275,10 @@ class _ActivitySearchHeaderState extends State<ActivitySearchHeader>
                             child: IgnorePointer(
                               ignoring: widget.controller.expanded,
                               child: IconButton(
-                                key: const ValueKey('activity-open-search'),
-                                tooltip: 'Search activity',
+                                key: ValueKey(
+                                  '${widget.keyPrefix}-open-search',
+                                ),
+                                tooltip: widget.tooltip,
                                 onPressed: _open,
                                 icon: const Icon(Icons.search_rounded),
                               ),
@@ -266,7 +292,7 @@ class _ActivitySearchHeaderState extends State<ActivitySearchHeader>
             ),
           ),
         ),
-        widget.filterButton,
+        widget.trailing,
       ],
     );
   }

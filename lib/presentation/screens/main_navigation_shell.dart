@@ -18,7 +18,7 @@ import '../widgets/stitch_header.dart';
 import '../widgets/tactile_press.dart';
 import '../widgets/whats_new_sheet.dart';
 import '../widgets/app_update_notice.dart';
-import '../widgets/activity_search_header.dart';
+import '../widgets/animated_search_header.dart';
 import 'activity_screen.dart';
 import 'dashboard_screen.dart';
 import 'insights_screen.dart';
@@ -73,7 +73,7 @@ class MainNavigationShellState extends State<MainNavigationShell>
   late final AppRatingController _rating;
   final ValueNotifier<int> _overnightSettingsTrigger = ValueNotifier<int>(0);
   final ValueNotifier<bool> _activityFilterActive = ValueNotifier<bool>(false);
-  final ActivitySearchController _activitySearch = ActivitySearchController();
+  final HeaderSearchController _activitySearch = HeaderSearchController();
   final GlobalKey<ActivityScreenState> _activityKey =
       GlobalKey<ActivityScreenState>();
   final GlobalKey<DashboardScreenState> _dashboardKey =
@@ -451,9 +451,9 @@ class MainNavigationShellState extends State<MainNavigationShell>
 
   Widget? _activityHeaderContent() =>
       _currentIndex == MainNavigationShell.activityTab
-      ? ActivitySearchHeader(
+      ? AnimatedSearchHeader.activity(
           controller: _activitySearch,
-          filterButton: ActivityFilterButton(
+          trailing: ActivityFilterButton(
             active: _activityFilterActive,
             onPressed: () => _activityKey.currentState?.openFilters(),
             onClear: () => _activityKey.currentState?.clearFilters(),

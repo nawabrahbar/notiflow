@@ -115,9 +115,12 @@ must finish before reset; on a partial failure, refresh the setting from
 storage and report the failure. It also clears the in-memory Activity app, date and unread filters
 for the current app session; filters are not persisted across restarts.
 
-Manual app-category overrides (`pref_app_categories`) and custom or modified
-category definitions (`pref_managed_app_categories`) are cleared in memory and
-from preferences by Reset All. Built-in categories are restored to their
+Manual app-category overrides (`pref_app_categories`), custom or modified
+category definitions (`pref_managed_app_categories`), and category sorting
+and custom order (`pref_app_category_sort`) are cleared in memory and from
+preferences by Reset All. Verify Default order and no retained custom order
+after restarting, including after switching from Custom to a different sort.
+Built-in categories are restored to their
 defaults and apps return to automatic classification, including after restart.
 Portable backups include these definitions and assignments only when App
 categories is selected. Imported categories use the same two preference keys;

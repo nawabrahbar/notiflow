@@ -233,7 +233,12 @@ class _AddAppsScreenState extends State<AddAppsScreen>
   }
 
   void _onRepositoryChanged() {
-    if (mounted) setState(() {});
+    if (!mounted) return;
+    setState(() {
+      if (!widget.repository.isAssignableCategory(_selectedCategory)) {
+        _selectedCategory = 'all';
+      }
+    });
   }
 
   @override
@@ -453,10 +458,6 @@ class _AddAppsScreenState extends State<AddAppsScreen>
             userId: app.userId,
           ),
     ];
-    final moveApps = <String, DiscoveredAppInfo>{};
-    for (final app in apps) {
-      moveApps.putIfAbsent(app.packageName, () => app);
-    }
     final displayNameCounts = <String, int>{};
     for (final app in apps) {
       final name = app.displayName.toLowerCase();
@@ -564,10 +565,6 @@ class _AddAppsScreenState extends State<AddAppsScreen>
                             builder: (context) {
                               final allCats =
                                   widget.repository.allAppCategories;
-                              final activeSelected =
-                                  allCats.any((c) => c.id == _selectedCategory)
-                                  ? _selectedCategory
-                                  : 'all';
                               final counts = <String, int>{'all': apps.length};
                               for (final app in apps) {
                                 final cat = widget.repository.categoryForApp(
@@ -576,7 +573,7 @@ class _AddAppsScreenState extends State<AddAppsScreen>
                                 counts[cat] = (counts[cat] ?? 0) + 1;
                               }
                               return AppCategoryChips(
-                                selected: activeSelected,
+                                selected: _selectedCategory,
                                 categories: allCats,
                                 counts: counts,
                                 onSelected: (category) => setState(
@@ -841,7 +838,7 @@ class _AddAppsScreenState extends State<AddAppsScreen>
                                               context,
                                               repository: widget.repository,
                                               category: _selectedCategory,
-                                              apps: moveApps.values.toList(),
+                                              apps: apps,
                                             );
                                             if (moved == true &&
                                                 context.mounted) {

@@ -193,8 +193,9 @@ needed. Message panels keep compact bottom padding while their VIP shortcut
 retains a 48 dp touch target; the details sheet retains the full message.
 Details provide a full-width **Add to VIP** or **Edit VIP** button instead of
 a sender-row pill.
-Both shortcuts open the shared Add or Edit VIP editor without navigating to
-Settings.
+Both shortcuts open the same Add or Edit sheet as the
+[VIP People page](sender-rules-and-signal-digest.md#3-entry-points-and-controls)
+without navigating away from Activity.
 
 Expanded Digest entries center their time below the app icon when it fits
 beside the sender, keeping the sender and message aligned with the app name.

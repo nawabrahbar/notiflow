@@ -4,6 +4,18 @@ import '../../platform/notification_platform_interface.dart';
 const _androidCategorySocial = 4;
 const _androidCategoryProductivity = 7;
 
+enum AppCategorySort {
+  defaultOrder('Default'),
+  nameAscending('Name A–Z'),
+  nameDescending('Name Z–A'),
+  mostApps('Most apps'),
+  fewestApps('Fewest apps'),
+  custom('Custom order');
+
+  const AppCategorySort(this.label);
+  final String label;
+}
+
 class AppCategoryItem {
   const AppCategoryItem({
     required this.id,

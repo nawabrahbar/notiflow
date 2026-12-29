@@ -9,11 +9,14 @@ import 'package:notification_handler/data/repositories/schedule_repository.dart'
 import 'package:notification_handler/domain/models/global_vip.dart';
 import 'package:notification_handler/platform/platform_factory.dart';
 import 'package:notification_handler/presentation/screens/settings_screen.dart';
+import 'package:notification_handler/presentation/screens/vip_people_screen.dart';
+import 'package:notification_handler/presentation/theme/app_page_route.dart';
 import 'package:notification_handler/presentation/theme/app_theme.dart';
 import 'package:notification_handler/presentation/widgets/global_vip_sheet.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'new_screens_test.dart' show MockPlatformService, flushFontsAndSettle;
+import 'new_screens_test.dart'
+    show MockPlatformService, flushFontsAndSettle, pumpFor;
 
 class _VipRepository extends ScheduleRepository {
   _VipRepository() : super(platformService: MockPlatformService());
@@ -82,8 +85,11 @@ void main() {
         home: Scaffold(
           body: Builder(
             builder: (context) => TextButton(
-              onPressed: () =>
-                  showGlobalVipSheet(context, repository: repository),
+              onPressed: () => Navigator.of(context).push(
+                AppPageRoute<void>(
+                  builder: (_) => VipPeopleScreen(repository: repository),
+                ),
+              ),
               child: const Text('Open'),
             ),
           ),
@@ -213,7 +219,7 @@ void main() {
     expect(tester.getSize(toggle), const Size(48, 48));
     final icon = find.descendant(
       of: find.byKey(const ValueKey('global-vip-actions-long')),
-      matching: find.byIcon(Icons.more_vert),
+      matching: find.byIcon(Icons.more_vert_rounded),
     );
     expect(tester.getSize(icon).height, 24);
     await tester.tapAt(tester.getTopLeft(toggle) + const Offset(4, 4));
@@ -232,51 +238,179 @@ void main() {
     );
   });
 
-  testWidgets('list footer places Close before Add VIP in one row', (
+  testWidgets('empty VIP page explains matching and returns with Back', (
     tester,
   ) async {
     await open(tester);
-    final close = find.widgetWithText(OutlinedButton, 'Close');
-    final add = find.byKey(const ValueKey('global-vip-add'));
-    await tester.ensureVisible(add);
-    await tester.pumpAndSettle();
-    final closeRect = tester.getRect(close);
-    final addRect = tester.getRect(add);
-    expect(closeRect.center.dy, addRect.center.dy);
-    expect(closeRect.right, lessThan(addRect.left));
-    expect(addRect.right, tester.getRect(find.byType(BottomSheet)).right - 20);
-    await tester.tap(close);
+    expect(find.byType(BottomSheet), findsNothing);
+    expect(find.text('No VIPs yet'), findsOneWidget);
+    expect(find.byIcon(Icons.star_outline_rounded), findsOneWidget);
+    expect(find.byKey(const ValueKey('vip-open-search')), findsNothing);
+    await tapVisible(tester, find.byKey(const ValueKey('global-vip-info')));
+    expect(find.byType(AlertDialog), findsNothing);
+    final sheet = tester.widget<BottomSheet>(find.byType(BottomSheet));
+    expect(sheet.showDragHandle, isTrue);
+    expect(sheet.enableDrag, isTrue);
+    expect(find.text('What gets through'), findsOneWidget);
+    expect(find.text('How names are matched'), findsOneWidget);
+    expect(find.text('Things to remember'), findsOneWidget);
+    expect(
+      find.textContaining('Names are not verified identities.'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('Quick Mute and Strict Mode'), findsOneWidget);
+    await tapVisible(tester, find.text('Got it'));
+    expect(find.byType(BottomSheet), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('global-vip-back')));
     await flushFontsAndSettle(tester);
-    expect(find.byKey(const ValueKey('global-vip-add')), findsNothing);
+    expect(find.text('Open'), findsOneWidget);
   });
 
-  testWidgets('list footer wraps right-aligned on a narrow screen', (
+  for (final scenario in [
+    (size: const Size(360, 800), scale: 2.0, dark: true),
+    (size: const Size(1024, 1100), scale: 1.0, dark: false),
+  ]) {
+    testWidgets('VIP help fits and dismisses without changes $scenario', (
+      tester,
+    ) async {
+      repository.setConfigured();
+      await open(
+        tester,
+        size: scenario.size,
+        scale: scenario.scale,
+        dark: scenario.dark,
+      );
+      final info = find.byKey(const ValueKey('global-vip-info'));
+      await tapVisible(tester, info);
+      final sheet = find.byType(BottomSheet);
+      final surface = find
+          .descendant(of: sheet, matching: find.byType(Material))
+          .first;
+      final rect = tester.getRect(surface);
+      expect(rect.width, lessThanOrEqualTo(640));
+      expect(rect.height, lessThanOrEqualTo(scenario.size.height * .85));
+      expect(
+        tester.getTopLeft(find.text('How VIPs work')).dy - rect.top,
+        greaterThanOrEqualTo(16),
+      );
+      await tapVisible(tester, find.text('Got it'));
+      expect(sheet, findsNothing);
+      await tapVisible(tester, info);
+      await tester.tapAt(const Offset(10, 10));
+      await flushFontsAndSettle(tester);
+      expect(sheet, findsNothing);
+      await tapVisible(tester, info);
+      await tester.flingFrom(
+        tester.getTopLeft(surface) + Offset(rect.width / 2, 16),
+        Offset(0, rect.height),
+        1200,
+      );
+      await flushFontsAndSettle(tester);
+      expect(sheet, findsNothing);
+      expect(find.byType(VipPeopleScreen), findsOneWidget);
+      expect(repository.vips.single.name, 'Family');
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  testWidgets(
+    'VIP page shows initials and searches names and aliases without changing entries',
+    (tester) async {
+      repository.vips.addAll([
+        const GlobalVip(
+          id: 'a',
+          name: 'Alex Smith',
+          aliases: ['Dad'],
+          enabled: false,
+        ),
+        const GlobalVip(id: 'b', name: '👩‍💻 Team'),
+        const GlobalVip(id: 'c', name: 'Family'),
+        const GlobalVip(id: 'd', name: 'Work'),
+        const GlobalVip(id: 'e', name: 'Friends'),
+      ]);
+      await open(tester);
+      expect(find.text('AS'), findsOneWidget);
+      expect(find.text('👩‍💻T'), findsOneWidget);
+      expect(find.text('5'), findsOneWidget);
+      final add = find.byKey(const ValueKey('global-vip-add'));
+      expect(
+        tester.getBottomLeft(add).dy,
+        lessThan(tester.getTopLeft(find.text('Alex Smith')).dy),
+      );
+      await tapVisible(tester, find.byKey(const ValueKey('vip-open-search')));
+      final field = find.byKey(const ValueKey('vip-search-field'));
+      await tester.enterText(field, '  dAd ');
+      await flushFontsAndSettle(tester);
+      expect(find.text('Alex Smith'), findsOneWidget);
+      expect(find.text('Family'), findsNothing);
+      expect(find.text('1 of 5'), findsOneWidget);
+      await selectVipAction(tester, 'a', 'edit');
+      await tapVisible(tester, find.byKey(const ValueKey('global-vip-save')));
+      expect(repository.vips.singleWhere((v) => v.id == 'a').enabled, isFalse);
+      expect(find.text('1 of 5'), findsOneWidget);
+      await tester.enterText(field, 'AMIL');
+      await tester.pumpAndSettle();
+      expect(find.text('Family'), findsOneWidget);
+      await tester.enterText(field, 'missing');
+      await tester.pumpAndSettle();
+      expect(find.text('No matching VIPs'), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await flushFontsAndSettle(tester);
+      expect(find.byType(VipPeopleScreen), findsOneWidget);
+      expect(field, findsNothing);
+      expect(find.text('5'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'search stays usable when a deletion takes the list below five VIPs',
+    (tester) async {
+      repository.vips.addAll([
+        for (var i = 1; i <= 5; i++) GlobalVip(id: '$i', name: 'Person $i'),
+      ]);
+      await open(tester, size: const Size(240, 800), scale: 2, dark: true);
+      await tapVisible(tester, find.byKey(const ValueKey('vip-open-search')));
+      final field = find.byKey(const ValueKey('vip-search-field'));
+      await tester.enterText(field, 'Person 1');
+      await flushFontsAndSettle(tester);
+      await selectVipAction(tester, '1', 'delete');
+      await tapVisible(tester, find.text('Delete').last);
+      expect(repository.vips, hasLength(4));
+      expect(find.text('No matching VIPs'), findsOneWidget);
+      await tapVisible(tester, find.byKey(const ValueKey('global-vip-back')));
+      expect(field, findsNothing);
+      expect(find.byKey(const ValueKey('vip-open-search')), findsNothing);
+      expect(find.byKey(const ValueKey('global-vip-info')), findsOneWidget);
+      expect(find.text('Person 2'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('VIP toggle failures leave the saved state available for retry', (
     tester,
   ) async {
-    await open(tester, size: const Size(240, 800), scale: 2);
-    final close = find.widgetWithText(OutlinedButton, 'Close');
-    final add = find.byKey(const ValueKey('global-vip-add'));
-    await tester.ensureVisible(add);
+    repository.setConfigured();
+    await open(tester);
+    final toggle = find.byKey(const ValueKey('global-vip-toggle-vip'));
+    repository.fail = true;
+    await tester.tap(toggle);
+    await pumpFor(tester, const Duration(milliseconds: 400));
+    expect(repository.vips.single.enabled, isTrue);
+    expect(
+      find.text('Could not change this VIP. Please try again.'),
+      findsOneWidget,
+    );
+    await tester.pump(const Duration(seconds: 4));
     await tester.pumpAndSettle();
-    final closeRect = tester.getRect(close);
-    final addRect = tester.getRect(add);
-    expect(closeRect.bottom, lessThanOrEqualTo(addRect.top));
-    expect(closeRect.right, closeTo(addRect.right, .01));
-    expect(tester.takeException(), isNull);
+    repository.fail = false;
+    await tapVisible(tester, toggle);
+    expect(repository.vips.single.enabled, isFalse);
   });
 
   testWidgets('add, edit, toggle and delete with cancellation', (tester) async {
     await open(tester);
-    expect(
-      find.text('No VIP people or groups yet. Add one to get started.'),
-      findsOneWidget,
-    );
-    expect(
-      find.textContaining(
-        'Names are not verified identities. Another person using the same name may match.',
-      ),
-      findsOneWidget,
-    );
+    expect(find.text('No VIPs yet'), findsOneWidget);
     await tapVisible(tester, find.byKey(const ValueKey('global-vip-add')));
     expect(find.text('Person or group name'), findsOneWidget);
     final name = tester.widget<TextField>(
@@ -325,6 +459,8 @@ void main() {
     expect(repository.vips.single.enabled, isFalse);
 
     await selectVipAction(tester, id, 'delete');
+    expect(find.byType(AlertDialog), findsOneWidget);
+    expect(find.byType(BottomSheet), findsNothing);
     await tester.tap(find.text('Cancel').last);
     await flushFontsAndSettle(tester);
     expect(repository.vips, hasLength(1));
@@ -373,9 +509,15 @@ void main() {
     await flushFontsAndSettle(tester);
     expect(find.byKey(const ValueKey('global-vip-add')), findsOneWidget);
     expect(repository.vips, isEmpty);
+    await tapVisible(tester, find.byKey(const ValueKey('global-vip-add')));
+    await tester.enterText(
+      find.byKey(const ValueKey('global-vip-name')),
+      'Second draft',
+    );
     await tester.tapAt(const Offset(10, 10));
     await flushFontsAndSettle(tester);
-    expect(find.byKey(const ValueKey('global-vip-add')), findsNothing);
+    expect(find.byType(BottomSheet), findsNothing);
+    expect(find.byKey(const ValueKey('global-vip-add')), findsOneWidget);
     expect(repository.vips, isEmpty);
   });
 
@@ -439,37 +581,49 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('Notifications settings opens the VIP sheet', (tester) async {
-    SharedPreferences.setMockInitialValues({});
-    PlatformFactory.mockPlatformService = MockPlatformService();
-    const channel = MethodChannel('com.notificationhandler/bridge');
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(channel, (_) async => null);
-    addTearDown(() {
-      PlatformFactory.mockPlatformService = null;
+  testWidgets(
+    'Notifications settings opens the VIP page and Back restores Settings',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      PlatformFactory.mockPlatformService = MockPlatformService();
+      const channel = MethodChannel('com.notificationhandler/bridge');
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(channel, null);
-    });
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: AppTheme.lightTheme,
-        home: SettingsScreen(
-          repository: repository,
-          initialCategory: SettingsCategory.notifications,
-          openInitialCategory: true,
+          .setMockMethodCallHandler(channel, (_) async => null);
+      addTearDown(() {
+        PlatformFactory.mockPlatformService = null;
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(channel, null);
+      });
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme,
+          home: SettingsScreen(
+            repository: repository,
+            initialCategory: SettingsCategory.notifications,
+            openInitialCategory: true,
+          ),
         ),
-      ),
-    );
-    await flushFontsAndSettle(tester);
-    await tapVisible(
-      tester,
-      find.byKey(const ValueKey('settings-global-vip-card')),
-    );
-    expect(
-      find.text('No VIP people or groups yet. Add one to get started.'),
-      findsOneWidget,
-    );
-  });
+      );
+      await flushFontsAndSettle(tester);
+      await tapVisible(
+        tester,
+        find.byKey(const ValueKey('settings-global-vip-card')),
+      );
+      expect(find.byType(VipPeopleScreen), findsOneWidget);
+      expect(find.byType(BottomSheet), findsNothing);
+      expect(find.text('No VIPs yet'), findsOneWidget);
+      await tapVisible(tester, find.byKey(const ValueKey('global-vip-add')));
+      await tester.enterText(
+        find.byKey(const ValueKey('global-vip-name')),
+        'Family',
+      );
+      await tapVisible(tester, find.byKey(const ValueKey('global-vip-save')));
+      expect(find.text('Family'), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await flushFontsAndSettle(tester);
+      expect(find.text('1 VIP'), findsOneWidget);
+    },
+  );
 
   for (final scenario in [
     (size: const Size(390, 844), dark: false, scale: 1.0),
@@ -549,7 +703,7 @@ void main() {
     (size: const Size(800, 1200), dark: false, scale: 1.3),
     (size: const Size(1024, 1100), dark: true, scale: 1.3),
   ]) {
-    testWidgets('responsive sheet $scenario', (tester) async {
+    testWidgets('responsive VIP page and editor $scenario', (tester) async {
       repository.vips.add(
         GlobalVip(
           id: 'group',
@@ -563,25 +717,7 @@ void main() {
         dark: scenario.dark,
         scale: scenario.scale,
       );
-      expect(
-        tester.getSize(find.byType(BottomSheet)).height,
-        lessThanOrEqualTo(scenario.size.height * .85),
-      );
-      final sheet = tester.getRect(find.byType(BottomSheet));
-      final handle = tester.getRect(
-        find.byKey(const ValueKey('global-vip-handle')),
-      );
-      final heading = tester.getRect(find.byIcon(Icons.star_outline_rounded));
-      expect(handle.top - sheet.top, 12);
-      expect(handle.height, 4);
-      expect(handle.center.dx, sheet.center.dx);
-      expect(heading.top - handle.bottom, greaterThanOrEqualTo(16));
-      expect(
-        tester.widget<BottomSheet>(find.byType(BottomSheet)).backgroundColor,
-        scenario.dark
-            ? AppTheme.darkSurfaceContainerHigh
-            : AppTheme.lightSurfaceContainerLowest,
-      );
+      expect(find.byType(BottomSheet), findsNothing);
       await tester.ensureVisible(
         find.byKey(const ValueKey('global-vip-actions-group')),
       );
@@ -599,8 +735,46 @@ void main() {
         );
       }
       expect(tester.takeException(), isNull);
-      await selectVipAction(tester, 'group', 'edit');
+      final menu = find.byKey(const ValueKey('global-vip-actions-group'));
+      expect(tester.getSize(menu), const Size.square(48));
+      await tapVisible(tester, menu);
+      expect(find.text('Move In'), findsNothing);
+      final colors = Theme.of(tester.element(menu)).colorScheme;
+      for (final entry in [
+        (label: 'Edit', icon: Icons.edit_outlined, color: colors.onSurface),
+        (
+          label: 'Delete',
+          icon: Icons.delete_outline_rounded,
+          color: colors.error,
+        ),
+      ]) {
+        final icon = find.byIcon(entry.icon);
+        final label = find.text(entry.label);
+        expect(tester.getRect(label).left - tester.getRect(icon).right, 12);
+        expect(tester.widget<Icon>(icon).color, entry.color);
+        expect(tester.widget<Text>(label).style?.color, entry.color);
+      }
+      await tapVisible(
+        tester,
+        find.byKey(const ValueKey('global-vip-edit-group')),
+      );
       expect(find.text('Edit VIP'), findsOneWidget);
+      final sheet = tester.getRect(find.byType(BottomSheet));
+      expect(sheet.height, lessThanOrEqualTo(scenario.size.height * .85));
+      final handle = tester.getRect(
+        find.byKey(const ValueKey('global-vip-handle')),
+      );
+      final heading = tester.getRect(find.byIcon(Icons.star_outline_rounded));
+      expect(handle.top - sheet.top, 12);
+      expect(handle.height, 4);
+      expect(handle.center.dx, sheet.center.dx);
+      expect(heading.top - handle.bottom, greaterThanOrEqualTo(16));
+      expect(
+        tester.widget<BottomSheet>(find.byType(BottomSheet)).backgroundColor,
+        scenario.dark
+            ? AppTheme.darkSurfaceContainerHigh
+            : AppTheme.lightSurfaceContainerLowest,
+      );
       await tapVisible(tester, find.text('Cancel'));
       await tapVisible(tester, find.byKey(const ValueKey('global-vip-add')));
       expect(find.byKey(const ValueKey('global-vip-handle')), findsOneWidget);
