@@ -413,41 +413,50 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets(
-    'Digest time sits under the app icon without shifting the sender',
-    (tester) async {
-      tester.view.physicalSize = const Size(390, 844);
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
-      await tester.pumpWidget(
-        MaterialApp(home: ActivityScreen(repository: repository)),
-      );
-      await flushFontsAndSettle(tester);
-      await tester.tap(find.byKey(const ValueKey('activity-filter-digest')));
-      await flushFontsAndSettle(tester);
-      await tester.tap(find.byKey(const ValueKey('digest_window_11')));
-      await flushFontsAndSettle(tester);
-      final window = find.byKey(const ValueKey('digest_window_11'));
-      final time = tester.getRect(
-        find.byKey(const ValueKey('digest-event-time')),
-      );
-      final icon = tester.getRect(
-        find.byKey(const ValueKey('digest-app-icon-11')),
-      );
-      final sender = tester.getRect(
-        find.descendant(of: window, matching: find.text('Mom')),
-      );
-      final appName = tester.getRect(
-        find.descendant(of: window, matching: find.text('WhatsApp')),
-      );
-      expect(time.center.dx, closeTo(icon.center.dx, 0.1));
-      expect(time.top, greaterThan(icon.bottom));
-      expect(sender.left, closeTo(appName.left, 0.1));
-      expect(time.right, lessThanOrEqualTo(sender.left));
-      expect(tester.takeException(), isNull);
-    },
-  );
+  for (final use24Hour in [false, true]) {
+    testWidgets(
+      'Digest time sits under the app icon without shifting the sender'
+      '${use24Hour ? ' in 24-hour format' : ''}',
+      (tester) async {
+        await repository.setUse24HourFormat(use24Hour);
+        events.single['timestampMs'] =
+            DateTime(2026, 1, 1, 11, 45).millisecondsSinceEpoch;
+        tester.view.physicalSize = const Size(390, 844);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        await tester.pumpWidget(
+          MaterialApp(home: ActivityScreen(repository: repository)),
+        );
+        await flushFontsAndSettle(tester);
+        await tester.tap(find.byKey(const ValueKey('activity-filter-digest')));
+        await flushFontsAndSettle(tester);
+        await tester.tap(find.byKey(const ValueKey('digest_window_11')));
+        await flushFontsAndSettle(tester);
+        final window = find.byKey(const ValueKey('digest_window_11'));
+        final timeFinder = find.byKey(const ValueKey('digest-event-time'));
+        expect(
+          tester.widget<Text>(timeFinder).data,
+          use24Hour ? '11:45' : '11:45 AM',
+        );
+        final time = tester.getRect(timeFinder);
+        final icon = tester.getRect(
+          find.byKey(const ValueKey('digest-app-icon-11')),
+        );
+        final sender = tester.getRect(
+          find.descendant(of: window, matching: find.text('Mom')),
+        );
+        final appName = tester.getRect(
+          find.descendant(of: window, matching: find.text('WhatsApp')),
+        );
+        expect(time.center.dx, closeTo(icon.center.dx, 0.1));
+        expect(time.top, greaterThan(icon.bottom));
+        expect(sender.left, closeTo(appName.left, 0.1));
+        expect(time.right, lessThanOrEqualTo(sender.left));
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
 
   for (final scenario in [
     (size: const Size(360, 800), dark: true, scale: 2.0),
@@ -593,11 +602,15 @@ void main() {
 
   for (final scenario in [
     (size: const Size(360, 800), dark: true, scale: 2.0),
+    (size: const Size(800, 1200), dark: true, scale: 1.3),
     (size: const Size(1024, 1100), dark: false, scale: 1.3),
   ]) {
     testWidgets('Digest details controls remain usable at $scenario', (
       tester,
     ) async {
+      await repository.setUse24HourFormat(false);
+      events.single['timestampMs'] =
+          DateTime(2026, 1, 1, 11, 45).millisecondsSinceEpoch;
       tester.view.physicalSize = scenario.size;
       tester.view.devicePixelRatio = 1;
       addTearDown(() {

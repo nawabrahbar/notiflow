@@ -3235,6 +3235,30 @@ class ActivityScreenState extends State<ActivityScreen>
     final message = (evt['notifMessage'] as String? ?? '').trim();
     final notificationKey = (evt['notificationKey'] as String? ?? '').trim();
     final isVip = _isVipBreakthrough(evt);
+    final time = _formatClock(
+      DateTime.fromMillisecondsSinceEpoch(evt['timestampMs'] as int? ?? 0),
+    );
+    final timeStyle = GoogleFonts.plusJakartaSans(
+      fontSize: 11,
+      color: textMuted,
+      height: 1.6,
+    );
+    final timePainter = TextPainter(
+      text: TextSpan(text: time, style: timeStyle),
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+      maxLines: 1,
+    )..layout();
+    final fitsIconColumn = timePainter.width <= 54;
+    final timeHeight = timePainter.height;
+    timePainter.dispose();
+    final timeLabel = Text(
+      time,
+      key: const ValueKey('digest-event-time'),
+      textAlign: TextAlign.center,
+      softWrap: false,
+      style: timeStyle,
+    );
 
     return TactilePress(
       pressedScale: 0.98,
@@ -3248,31 +3272,25 @@ class ActivityScreenState extends State<ActivityScreen>
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              ConstrainedBox(
-                constraints: const BoxConstraints(minWidth: 54),
-                child: Padding(
-                  padding: EdgeInsets.only(
-                    right: MediaQuery.textScalerOf(context).scale(11) > 11
-                        ? 8
-                        : 4,
-                  ),
-                child: Text(
-                  _formatClock(
-                    DateTime.fromMillisecondsSinceEpoch(
-                      evt['timestampMs'] as int? ?? 0,
-                    ),
-                  ),
-                  key: const ValueKey('digest-event-time'),
-                  textAlign: TextAlign.center,
-                  softWrap: false,
-                  style: GoogleFonts.plusJakartaSans(
-                    fontSize: 11,
-                    color: textMuted,
-                    height: 1.6,
+              if (fitsIconColumn) ...[
+                SizedBox(
+                  width: 34,
+                  height: timeHeight,
+                  child: OverflowBox(
+                    minWidth: 54,
+                    maxWidth: 54,
+                    child: timeLabel,
                   ),
                 ),
-              ),
-            ),
+                const SizedBox(width: 10),
+              ] else
+                Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(minWidth: 34),
+                    child: timeLabel,
+                  ),
+                ),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,

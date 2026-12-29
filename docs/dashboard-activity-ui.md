@@ -177,10 +177,11 @@ a sender-row pill.
 Both shortcuts open the shared Add or Edit VIP editor without navigating to
 Settings.
 
-Expanded Digest entries show their time below the app icon, to the left of the
-sender. Sender and message alignment stays unchanged at normal text sizes.
-The time column expands when needed for enlarged text. The entry keeps its
-existing open and notification-details actions.
+Expanded Digest entries center their time below the app icon when it fits
+beside the sender, keeping the sender and message aligned with the app name.
+The time column expands when a longer label or enlarged text needs more room,
+avoiding overlap. The entry keeps its existing open and notification-details
+actions.
 The phone Activity section heading and Clear Log action wrap when needed.
 
 In **Apps → Rules**, apps with Permanent / Always Block (`allDayBlock`) rules
