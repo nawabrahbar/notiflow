@@ -6,10 +6,14 @@ import '../../domain/models/managed_app.dart';
 import '../../domain/models/rule_template.dart';
 import '../../domain/models/schedule_rule.dart';
 import '../theme/app_theme.dart';
+import '../theme/presentation_motion.dart';
+import '../widgets/sliding_floating_action.dart';
 import '../widgets/stitch_header.dart';
 import '../widgets/stitch_switch.dart';
 import '../widgets/app_toast.dart';
 import '../widgets/app_dialog.dart';
+import '../widgets/app_time_picker.dart';
+import '../widgets/tactile_press.dart';
 
 /// Schedule Rule Editor matching Botanical Sanctuary & Nocturne specifications:
 /// - Seamless header (no bottom border, integrated canvas)
@@ -237,9 +241,10 @@ class _ScheduleEditorScreenState extends State<ScheduleEditorScreen> {
       minute: isStart ? _startMinute : _endMinute,
     );
 
-    final time = await showTimePicker(
+    final time = await showAppTimePicker(
       context: context,
       initialTime: initialTime,
+      use24HourFormat: widget.repository.use24HourFormat,
     );
 
     if (time != null) {
@@ -483,32 +488,43 @@ class _ScheduleEditorScreenState extends State<ScheduleEditorScreen> {
 
     final spanHours = _calculateSpanHours();
     final templates = widget.repository.savedTemplates;
+    final reducedMotion = PresentationMotion.reduce(context);
+    final animDuration = reducedMotion
+        ? Duration.zero
+        : const Duration(milliseconds: 220);
+    final shortAnimDuration = reducedMotion
+        ? Duration.zero
+        : const Duration(milliseconds: 160);
 
     return Scaffold(
       backgroundColor: bg,
-      floatingActionButton: FloatingActionButton.extended(
-        key: const ValueKey('schedule-save-fab'),
-        heroTag: 'schedule-save-fab',
-        onPressed: _isSaving ? null : _handleSave,
-        backgroundColor: primaryCol,
-        foregroundColor: isDark ? const Color(0xFF482900) : Colors.white,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-        icon: _isSaving
-            ? SizedBox(
-                width: 20,
-                height: 20,
-                child: CircularProgressIndicator(
-                  strokeWidth: 2,
-                  color: isDark ? const Color(0xFF482900) : Colors.white,
-                ),
-              )
-            : const Icon(Icons.check_rounded, size: 20),
-        label: Text(
-          'Save',
-          style: GoogleFonts.plusJakartaSans(
-            fontSize: 15,
-            fontWeight: FontWeight.w700,
-            letterSpacing: 0.2,
+      floatingActionButton: SlidingFloatingAction(
+        isVisible: true,
+        exitWithRoute: true,
+        child: FloatingActionButton.extended(
+          key: const ValueKey('schedule-save-fab'),
+          heroTag: 'schedule-save-fab',
+          onPressed: _isSaving ? null : _handleSave,
+          backgroundColor: primaryCol,
+          foregroundColor: isDark ? const Color(0xFF482900) : Colors.white,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+          icon: _isSaving
+              ? SizedBox(
+                  width: 20,
+                  height: 20,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: isDark ? const Color(0xFF482900) : Colors.white,
+                  ),
+                )
+              : const Icon(Icons.check_rounded, size: 20),
+          label: Text(
+            'Save',
+            style: GoogleFonts.plusJakartaSans(
+              fontSize: 15,
+              fontWeight: FontWeight.w700,
+              letterSpacing: 0.2,
+            ),
           ),
         ),
       ),
@@ -820,7 +836,9 @@ class _ScheduleEditorScreenState extends State<ScheduleEditorScreen> {
                         },
                         behavior: HitTestBehavior.opaque,
                         child: AnimatedContainer(
-                          duration: const Duration(milliseconds: 200),
+                          duration: reducedMotion
+                              ? Duration.zero
+                              : const Duration(milliseconds: 200),
                           padding: const EdgeInsets.all(14),
                           decoration: BoxDecoration(
                             color: _isBlockMode
@@ -915,7 +933,9 @@ class _ScheduleEditorScreenState extends State<ScheduleEditorScreen> {
                         },
                         behavior: HitTestBehavior.opaque,
                         child: AnimatedContainer(
-                          duration: const Duration(milliseconds: 200),
+                          duration: reducedMotion
+                              ? Duration.zero
+                              : const Duration(milliseconds: 200),
                           padding: const EdgeInsets.all(14),
                           decoration: BoxDecoration(
                             color: _isAllowMode
@@ -1002,89 +1022,122 @@ class _ScheduleEditorScreenState extends State<ScheduleEditorScreen> {
                   ],
                 ),
 
-                if (_isBlockMode) ...[
-                  const SizedBox(height: 14),
-                  GestureDetector(
-                    key: const ValueKey('schedule-permanent-toggle-card'),
-                    onTap: () => _setPermanentBlock(!_isPermanentBlock),
-                    behavior: HitTestBehavior.opaque,
-                    child: AnimatedContainer(
-                      duration: const Duration(milliseconds: 200),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 12,
-                      ),
-                      decoration: BoxDecoration(
-                        color: _isPermanentBlock
-                            ? (isDark
-                                  ? primaryContainerCol.withValues(alpha: 0.2)
-                                  : primaryContainerCol.withValues(alpha: 0.16))
-                            : cardBg,
-                        borderRadius: BorderRadius.circular(14),
-                        border: Border.all(
-                          color: _isPermanentBlock ? primaryCol : borderCol,
-                          width: _isPermanentBlock ? 1.5 : 1.0,
-                        ),
-                        boxShadow: [
-                          BoxShadow(
-                            color: Colors.black.withValues(
-                              alpha: isDark ? 0.2 : 0.03,
+                AnimatedSize(
+                  duration: animDuration,
+                  curve: Curves.easeOutCubic,
+                  alignment: Alignment.topCenter,
+                  child: AnimatedSwitcher(
+                    duration: shortAnimDuration,
+                    switchInCurve: Curves.easeOut,
+                    switchOutCurve: Curves.easeIn,
+                    child: _isBlockMode
+                        ? Padding(
+                            key: const ValueKey(
+                              'schedule-permanent-toggle-visible',
                             ),
-                            blurRadius: 4,
-                            offset: const Offset(0, 1),
-                          ),
-                        ],
-                      ),
-                      child: Row(
-                        children: [
-                          Container(
-                            width: 34,
-                            height: 34,
-                            decoration: BoxDecoration(
-                              color: primaryCol.withValues(alpha: 0.15),
-                              borderRadius: BorderRadius.circular(10),
-                            ),
-                            child: Icon(
-                              Icons.all_inclusive_rounded,
-                              color: primaryCol,
-                              size: 18,
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  'All day, every day (Permanent)',
-                                  style: GoogleFonts.plusJakartaSans(
-                                    fontSize: 13.5,
-                                    fontWeight: FontWeight.w700,
-                                    color: textMain,
-                                  ),
+                            padding: const EdgeInsets.only(top: 14),
+                            child: GestureDetector(
+                              key: const ValueKey(
+                                'schedule-permanent-toggle-card',
+                              ),
+                              onTap: () =>
+                                  _setPermanentBlock(!_isPermanentBlock),
+                              behavior: HitTestBehavior.opaque,
+                              child: AnimatedContainer(
+                                duration: reducedMotion
+                                    ? Duration.zero
+                                    : const Duration(milliseconds: 200),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 14,
+                                  vertical: 12,
                                 ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  'Block notifications continuously without a daily window',
-                                  style: GoogleFonts.plusJakartaSans(
-                                    fontSize: 12,
-                                    color: textMuted,
+                                decoration: BoxDecoration(
+                                  color: _isPermanentBlock
+                                      ? (isDark
+                                            ? primaryContainerCol.withValues(
+                                                alpha: 0.2,
+                                              )
+                                            : primaryContainerCol.withValues(
+                                                alpha: 0.16,
+                                              ))
+                                      : cardBg,
+                                  borderRadius: BorderRadius.circular(14),
+                                  border: Border.all(
+                                    color: _isPermanentBlock
+                                        ? primaryCol
+                                        : borderCol,
+                                    width: _isPermanentBlock ? 1.5 : 1.0,
                                   ),
+                                  boxShadow: [
+                                    BoxShadow(
+                                      color: Colors.black.withValues(
+                                        alpha: isDark ? 0.2 : 0.03,
+                                      ),
+                                      blurRadius: 4,
+                                      offset: const Offset(0, 1),
+                                    ),
+                                  ],
                                 ),
-                              ],
+                                child: Row(
+                                  children: [
+                                    Container(
+                                      width: 34,
+                                      height: 34,
+                                      decoration: BoxDecoration(
+                                        color: primaryCol.withValues(
+                                          alpha: 0.15,
+                                        ),
+                                        borderRadius: BorderRadius.circular(10),
+                                      ),
+                                      child: Icon(
+                                        Icons.all_inclusive_rounded,
+                                        color: primaryCol,
+                                        size: 18,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 12),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            'All day, every day (Permanent)',
+                                            style: GoogleFonts.plusJakartaSans(
+                                              fontSize: 13.5,
+                                              fontWeight: FontWeight.w700,
+                                              color: textMain,
+                                            ),
+                                          ),
+                                          const SizedBox(height: 2),
+                                          Text(
+                                            'Block notifications continuously without a daily window',
+                                            style: GoogleFonts.plusJakartaSans(
+                                              fontSize: 12,
+                                              color: textMuted,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                    const SizedBox(width: 12),
+                                    StitchSwitch(
+                                      key: const ValueKey(
+                                        'schedule-permanent-switch',
+                                      ),
+                                      value: _isPermanentBlock,
+                                      onChanged: _setPermanentBlock,
+                                    ),
+                                  ],
+                                ),
+                              ),
                             ),
+                          )
+                        : const SizedBox.shrink(
+                            key: ValueKey('schedule-permanent-toggle-empty'),
                           ),
-                          const SizedBox(width: 12),
-                          StitchSwitch(
-                            key: const ValueKey('schedule-permanent-switch'),
-                            value: _isPermanentBlock,
-                            onChanged: _setPermanentBlock,
-                          ),
-                        ],
-                      ),
-                    ),
                   ),
-                ],
+                ),
 
                 const SizedBox(height: 18),
                 Text(
@@ -1097,9 +1150,28 @@ class _ScheduleEditorScreenState extends State<ScheduleEditorScreen> {
               ],
             );
 
-            final timingAndRecurrenceColumn = _isPermanentBlock
-                ? Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
+            final timingAndRecurrenceColumn = AnimatedSize(
+              duration: reducedMotion
+                  ? Duration.zero
+                  : const Duration(milliseconds: 240),
+              curve: Curves.easeOutCubic,
+              alignment: Alignment.topCenter,
+              child: AnimatedSwitcher(
+                duration: reducedMotion
+                    ? Duration.zero
+                    : const Duration(milliseconds: 200),
+                switchInCurve: Curves.easeOut,
+                switchOutCurve: Curves.easeIn,
+                layoutBuilder: (currentChild, previousChildren) {
+                  return Stack(
+                    alignment: Alignment.topCenter,
+                    children: [...previousChildren, ?currentChild],
+                  );
+                },
+                child: _isPermanentBlock
+                    ? Column(
+                        key: const ValueKey('schedule-mode-permanent'),
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       Text(
                         'PERMANENT BLOCK',
@@ -1169,6 +1241,7 @@ class _ScheduleEditorScreenState extends State<ScheduleEditorScreen> {
                     ],
                   )
                 : Column(
+                    key: const ValueKey('schedule-mode-timed'),
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       // Time Window · Daily Schedule
@@ -1203,39 +1276,59 @@ class _ScheduleEditorScreenState extends State<ScheduleEditorScreen> {
                               ),
                             ),
                           ),
-                          if (_isOvernight) ...[
-                            const SizedBox(width: 8),
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 8,
-                                vertical: 3,
-                              ),
-                              decoration: BoxDecoration(
-                                color: primaryCol.withValues(alpha: 0.15),
-                                borderRadius: BorderRadius.circular(6),
-                              ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(
-                                    Icons.bedtime_rounded,
-                                    size: 12,
-                                    color: primaryCol,
-                                  ),
-                                  const SizedBox(width: 4),
-                                  Text(
-                                    '+1 DAY OVERNIGHT',
-                                    style: GoogleFonts.plusJakartaSans(
-                                      fontSize: 10.5,
-                                      fontWeight: FontWeight.w700,
-                                      letterSpacing: 0.5,
-                                      color: primaryCol,
+                          AnimatedSize(
+                            duration: shortAnimDuration,
+                            curve: Curves.easeOutCubic,
+                            alignment: Alignment.centerLeft,
+                            child: AnimatedSwitcher(
+                              duration: shortAnimDuration,
+                              child: _isOvernight
+                                  ? Padding(
+                                      key: const ValueKey(
+                                        'schedule-overnight-visible',
+                                      ),
+                                      padding: const EdgeInsets.only(left: 8),
+                                      child: Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 8,
+                                          vertical: 3,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: primaryCol.withValues(
+                                            alpha: 0.15,
+                                          ),
+                                          borderRadius: BorderRadius.circular(
+                                            6,
+                                          ),
+                                        ),
+                                        child: Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Icon(
+                                              Icons.bedtime_rounded,
+                                              size: 12,
+                                              color: primaryCol,
+                                            ),
+                                            const SizedBox(width: 4),
+                                            Text(
+                                              '+1 DAY OVERNIGHT',
+                                              style:
+                                                  GoogleFonts.plusJakartaSans(
+                                                    fontSize: 10.5,
+                                                    fontWeight: FontWeight.w700,
+                                                    letterSpacing: 0.5,
+                                                    color: primaryCol,
+                                                  ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    )
+                                  : const SizedBox.shrink(
+                                      key: ValueKey('schedule-overnight-empty'),
                                     ),
-                                  ),
-                                ],
-                              ),
                             ),
-                          ],
+                          ),
                         ],
                       ),
                       const SizedBox(height: 12),
@@ -1368,82 +1461,135 @@ class _ScheduleEditorScreenState extends State<ScheduleEditorScreen> {
                         ],
                       ),
 
-                      if (_isMidnightToMidnight) ...[
-                        const SizedBox(height: 12),
-                        Container(
-                          key: const ValueKey(
-                            'schedule-midnight-permanent-hint',
-                          ),
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 14,
-                            vertical: 10,
-                          ),
-                          decoration: BoxDecoration(
-                            color: isDark
-                                ? AppTheme.darkSurfaceContainerHigh
-                                : AppTheme.lightSurfaceContainerHigh,
-                            borderRadius: BorderRadius.circular(12),
-                            border: Border.all(
-                              color: primaryCol.withValues(alpha: 0.4),
-                            ),
-                          ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Padding(
-                                    padding: const EdgeInsets.only(top: 2),
-                                    child: Icon(
-                                      Icons.all_inclusive_rounded,
-                                      size: 18,
-                                      color: primaryCol,
-                                    ),
+                      const SizedBox(height: 12),
+
+                      _DayWindowPreviewBar(
+                        key: const ValueKey('schedule-window-preview-bar'),
+                        startHour: _startHour,
+                        startMinute: _startMinute,
+                        endHour: _endHour,
+                        endMinute: _endMinute,
+                        use24HourFormat: widget.repository.use24HourFormat,
+                        reducedMotion: reducedMotion,
+                        activeColor: _isAllowMode
+                            ? (isDark
+                                  ? AppTheme.darkSecondary
+                                  : AppTheme.lightSecondary)
+                            : primaryCol,
+                        trackColor: cardBgHighest,
+                        borderColor: borderCol.withValues(alpha: 0.6),
+                        labelColor: textMuted.withValues(alpha: 0.75),
+                      ),
+
+                      AnimatedSize(
+                        duration: animDuration,
+                        curve: Curves.easeOutCubic,
+                        alignment: Alignment.topCenter,
+                        child: AnimatedSwitcher(
+                          duration: shortAnimDuration,
+                          switchInCurve: Curves.easeOut,
+                          switchOutCurve: Curves.easeIn,
+                          child: _isMidnightToMidnight
+                              ? Padding(
+                                  key: const ValueKey(
+                                    'schedule-midnight-hint-visible',
                                   ),
-                                  const SizedBox(width: 10),
-                                  Expanded(
-                                    child: Text(
-                                      'Want to block all day, every day? Switch to Permanent.',
-                                      style: GoogleFonts.plusJakartaSans(
-                                        fontSize: 12.5,
-                                        color: textMain,
+                                  padding: const EdgeInsets.only(top: 12),
+                                  child: Container(
+                                    key: const ValueKey(
+                                      'schedule-midnight-permanent-hint',
+                                    ),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 14,
+                                      vertical: 10,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: isDark
+                                          ? AppTheme.darkSurfaceContainerHigh
+                                          : AppTheme.lightSurfaceContainerHigh,
+                                      borderRadius: BorderRadius.circular(12),
+                                      border: Border.all(
+                                        color: primaryCol.withValues(
+                                          alpha: 0.4,
+                                        ),
                                       ),
                                     ),
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: 6),
-                              Align(
-                                alignment: AlignmentDirectional.centerEnd,
-                                child: TextButton(
-                                  key: const ValueKey(
-                                    'schedule-switch-to-permanent-btn',
-                                  ),
-                                  onPressed: () => _setPermanentBlock(true),
-                                  style: TextButton.styleFrom(
-                                    foregroundColor: primaryCol,
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 10,
-                                      vertical: 6,
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Row(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Padding(
+                                              padding: const EdgeInsets.only(
+                                                top: 2,
+                                              ),
+                                              child: Icon(
+                                                Icons.all_inclusive_rounded,
+                                                size: 18,
+                                                color: primaryCol,
+                                              ),
+                                            ),
+                                            const SizedBox(width: 10),
+                                            Expanded(
+                                              child: Text(
+                                                'Want to block all day, every day? Switch to Permanent.',
+                                                style:
+                                                    GoogleFonts.plusJakartaSans(
+                                                      fontSize: 12.5,
+                                                      color: textMain,
+                                                    ),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                        const SizedBox(height: 6),
+                                        Align(
+                                          alignment:
+                                              AlignmentDirectional.centerEnd,
+                                          child: TactilePress(
+                                            pressedScale: 0.96,
+                                            child: TextButton(
+                                              key: const ValueKey(
+                                                'schedule-switch-to-permanent-btn',
+                                              ),
+                                              onPressed: () =>
+                                                  _setPermanentBlock(true),
+                                              style: TextButton.styleFrom(
+                                                foregroundColor: primaryCol,
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                      horizontal: 10,
+                                                      vertical: 6,
+                                                    ),
+                                                minimumSize: Size.zero,
+                                                tapTargetSize:
+                                                    MaterialTapTargetSize
+                                                        .shrinkWrap,
+                                              ),
+                                              child: Text(
+                                                'Use Permanent',
+                                                style:
+                                                    GoogleFonts.plusJakartaSans(
+                                                      fontSize: 12.5,
+                                                      fontWeight:
+                                                          FontWeight.w700,
+                                                    ),
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      ],
                                     ),
-                                    minimumSize: Size.zero,
-                                    tapTargetSize:
-                                        MaterialTapTargetSize.shrinkWrap,
                                   ),
-                                  child: Text(
-                                    'Use Permanent',
-                                    style: GoogleFonts.plusJakartaSans(
-                                      fontSize: 12.5,
-                                      fontWeight: FontWeight.w700,
-                                    ),
-                                  ),
+                                )
+                              : const SizedBox.shrink(
+                                  key: ValueKey('schedule-midnight-hint-empty'),
                                 ),
-                              ),
-                            ],
-                          ),
                         ),
-                      ],
+                      ),
 
                       const SizedBox(height: 24),
 
@@ -1591,7 +1737,9 @@ class _ScheduleEditorScreenState extends State<ScheduleEditorScreen> {
                         ],
                       ),
                     ],
-                  );
+                  ),
+              ),
+            );
 
             final savedRuleNote = _isEditingTemplate
                 ? Padding(
@@ -1655,7 +1803,9 @@ class _ScheduleEditorScreenState extends State<ScheduleEditorScreen> {
       onTap: onTap,
       behavior: HitTestBehavior.opaque,
       child: AnimatedContainer(
-        duration: const Duration(milliseconds: 150),
+        duration: PresentationMotion.reduce(context)
+            ? Duration.zero
+            : const Duration(milliseconds: 150),
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
         decoration: BoxDecoration(
           color: isActive ? primaryCol : cardBg,
@@ -1694,7 +1844,9 @@ class _ScheduleEditorScreenState extends State<ScheduleEditorScreen> {
       onTap: () => _toggleDay(day),
       behavior: HitTestBehavior.opaque,
       child: AnimatedContainer(
-        duration: const Duration(milliseconds: 150),
+        duration: PresentationMotion.reduce(context)
+            ? Duration.zero
+            : const Duration(milliseconds: 150),
         width: 42,
         height: 42,
         decoration: BoxDecoration(
@@ -1715,5 +1867,169 @@ class _ScheduleEditorScreenState extends State<ScheduleEditorScreen> {
         ),
       ),
     );
+  }
+}
+
+class _DayWindowPreviewBar extends StatelessWidget {
+  const _DayWindowPreviewBar({
+    super.key,
+    required this.startHour,
+    required this.startMinute,
+    required this.endHour,
+    required this.endMinute,
+    required this.use24HourFormat,
+    required this.reducedMotion,
+    required this.activeColor,
+    required this.trackColor,
+    required this.borderColor,
+    required this.labelColor,
+  });
+
+  final int startHour;
+  final int startMinute;
+  final int endHour;
+  final int endMinute;
+  final bool use24HourFormat;
+  final bool reducedMotion;
+  final Color activeColor;
+  final Color trackColor;
+  final Color borderColor;
+  final Color labelColor;
+
+  @override
+  Widget build(BuildContext context) {
+    final startMinutes = startHour * 60 + startMinute;
+    final endMinutes = endHour * 60 + endMinute;
+    final startFraction = startMinutes / 1440.0;
+    final durationFraction = endMinutes > startMinutes
+        ? (endMinutes - startMinutes) / 1440.0
+        : (1440 - startMinutes + endMinutes) / 1440.0;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        TweenAnimationBuilder<Offset>(
+          tween: Tween<Offset>(end: Offset(startFraction, durationFraction)),
+          duration: reducedMotion
+              ? Duration.zero
+              : const Duration(milliseconds: 280),
+          curve: Curves.easeOutCubic,
+          builder: (context, window, _) {
+            return Container(
+              height: 8,
+              decoration: BoxDecoration(
+                color: trackColor,
+                borderRadius: BorderRadius.circular(999),
+                border: Border.all(color: borderColor, width: 0.75),
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: CustomPaint(
+                painter: _DayWindowBarPainter(
+                  startFraction: window.dx,
+                  durationFraction: window.dy,
+                  activeColor: activeColor,
+                ),
+              ),
+            );
+          },
+        ),
+        const SizedBox(height: 5),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            for (final tick
+                in use24HourFormat
+                    ? const ['00:00', '06:00', '12:00', '18:00', '24:00']
+                    : const ['12 AM', '6 AM', '12 PM', '6 PM', '12 AM'])
+              Text(
+                tick,
+                style: GoogleFonts.plusJakartaSans(
+                  fontSize: 10,
+                  fontWeight: FontWeight.w500,
+                  color: labelColor,
+                ),
+              ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+class _DayWindowBarPainter extends CustomPainter {
+  const _DayWindowBarPainter({
+    required this.startFraction,
+    required this.durationFraction,
+    required this.activeColor,
+  });
+
+  final double startFraction;
+  final double durationFraction;
+  final Color activeColor;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.width <= 0 || size.height <= 0 || durationFraction <= 0) return;
+    final paint = Paint()
+      ..color = activeColor
+      ..style = PaintingStyle.fill;
+    final radius = Radius.circular(size.height / 2);
+
+    if (durationFraction >= 0.999) {
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(Offset.zero & size, radius),
+        paint,
+      );
+      return;
+    }
+
+    final start = startFraction % 1.0;
+    final end = start + durationFraction;
+
+    if (end <= 1.0) {
+      final rect = Rect.fromLTWH(
+        start * size.width,
+        0,
+        durationFraction * size.width,
+        size.height,
+      );
+      canvas.drawRRect(RRect.fromRectAndRadius(rect, radius), paint);
+    } else {
+      final firstRect = Rect.fromLTWH(
+        start * size.width,
+        0,
+        (1.0 - start) * size.width,
+        size.height,
+      );
+      final secondRect = Rect.fromLTWH(
+        0,
+        0,
+        (end - 1.0) * size.width,
+        size.height,
+      );
+      canvas.drawRRect(
+        RRect.fromRectAndCorners(
+          firstRect,
+          topLeft: radius,
+          bottomLeft: radius,
+        ),
+        paint,
+      );
+      canvas.drawRRect(
+        RRect.fromRectAndCorners(
+          secondRect,
+          topRight: radius,
+          bottomRight: radius,
+        ),
+        paint,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _DayWindowBarPainter oldDelegate) {
+    return oldDelegate.startFraction != startFraction ||
+        oldDelegate.durationFraction != durationFraction ||
+        oldDelegate.activeColor != activeColor;
   }
 }

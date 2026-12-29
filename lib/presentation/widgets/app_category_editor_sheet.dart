@@ -5,6 +5,7 @@ import '../../domain/engine/app_category.dart';
 import '../theme/app_theme.dart';
 import 'bottom_sheet_constraints.dart';
 import 'sheet_elements.dart';
+import 'tactile_press.dart';
 
 const appCategoryIcons = <({String id, String label, IconData icon})>[
   (id: 'apps', label: 'General', icon: Icons.apps_rounded),
@@ -221,34 +222,38 @@ class _AppCategoryEditorSheetState extends State<_AppCategoryEditorSheet> {
                               label: entry.label,
                               selected: _selectedIconId == entry.id,
                               button: true,
-                              child: InkWell(
-                                key: ValueKey('category-icon-${entry.id}'),
-                                borderRadius: BorderRadius.circular(12),
-                                onTap: _saving
-                                    ? null
-                                    : () => setState(
-                                        () => _selectedIconId = entry.id,
-                                      ),
-                                child: Container(
-                                  width: 44,
-                                  height: 44,
-                                  decoration: BoxDecoration(
-                                    color: _selectedIconId == entry.id
-                                        ? primary
-                                        : surfaceLow,
-                                    borderRadius: BorderRadius.circular(12),
-                                    border: Border.all(
+                              child: TactilePress(
+                                pressedScale: 0.96,
+                                enabled: !_saving,
+                                child: InkWell(
+                                  key: ValueKey('category-icon-${entry.id}'),
+                                  borderRadius: BorderRadius.circular(12),
+                                  onTap: _saving
+                                      ? null
+                                      : () => setState(
+                                          () => _selectedIconId = entry.id,
+                                        ),
+                                  child: Container(
+                                    width: 44,
+                                    height: 44,
+                                    decoration: BoxDecoration(
                                       color: _selectedIconId == entry.id
                                           ? primary
-                                          : border.withValues(alpha: 0.5),
+                                          : surfaceLow,
+                                      borderRadius: BorderRadius.circular(12),
+                                      border: Border.all(
+                                        color: _selectedIconId == entry.id
+                                            ? primary
+                                            : border.withValues(alpha: 0.5),
+                                      ),
                                     ),
-                                  ),
-                                  child: Icon(
-                                    entry.icon,
-                                    size: 20,
-                                    color: _selectedIconId == entry.id
-                                        ? onPrimary
-                                        : textMuted,
+                                    child: Icon(
+                                      entry.icon,
+                                      size: 20,
+                                      color: _selectedIconId == entry.id
+                                          ? onPrimary
+                                          : textMuted,
+                                    ),
                                   ),
                                 ),
                               ),
@@ -268,30 +273,40 @@ class _AppCategoryEditorSheetState extends State<_AppCategoryEditorSheet> {
                     runSpacing: 8,
                     alignment: WrapAlignment.end,
                     children: [
-                      OutlinedButton(
-                        onPressed: _saving
-                            ? null
-                            : () => Navigator.of(context).pop(),
-                        child: const Text('Cancel'),
-                      ),
-                      OutlinedButton(
-                        key: const ValueKey('category-editor-save-btn'),
-                        style: OutlinedButton.styleFrom(
-                          backgroundColor: AppTheme.lightPrimary,
-                          foregroundColor: Colors.white,
-                          side: const BorderSide(color: AppTheme.lightPrimary),
+                      TactilePress(
+                        pressedScale: 0.96,
+                        enabled: !_saving,
+                        child: OutlinedButton(
+                          onPressed: _saving
+                              ? null
+                              : () => Navigator.of(context).pop(),
+                          child: const Text('Cancel'),
                         ),
-                        onPressed: _saving ? null : _submit,
-                        child: _saving
-                            ? SizedBox(
-                                width: 16,
-                                height: 16,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                  color: Colors.white,
-                                ),
-                              )
-                            : Text(_isEditing ? 'Save' : 'Create'),
+                      ),
+                      TactilePress(
+                        pressedScale: 0.96,
+                        enabled: !_saving,
+                        child: OutlinedButton(
+                          key: const ValueKey('category-editor-save-btn'),
+                          style: OutlinedButton.styleFrom(
+                            backgroundColor: AppTheme.lightPrimary,
+                            foregroundColor: Colors.white,
+                            side: const BorderSide(
+                              color: AppTheme.lightPrimary,
+                            ),
+                          ),
+                          onPressed: _saving ? null : _submit,
+                          child: _saving
+                              ? SizedBox(
+                                  width: 16,
+                                  height: 16,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: Colors.white,
+                                  ),
+                                )
+                              : Text(_isEditing ? 'Save' : 'Create'),
+                        ),
                       ),
                     ],
                   ),

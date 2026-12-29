@@ -6,6 +6,7 @@ import '../../domain/models/schedule_rule.dart';
 import '../theme/app_theme.dart';
 import 'bottom_sheet_constraints.dart';
 import 'sheet_elements.dart';
+import 'tactile_press.dart';
 
 enum DualAppRulesChoice { copy, create }
 
@@ -142,25 +143,34 @@ class _DualAppRulesSheetContent extends StatelessWidget {
             spacing: 8,
             runSpacing: 8,
             children: [
-              OutlinedButton(
-                key: const ValueKey('dual-app-cancel'),
-                style: sheetSecondaryStyle(context),
-                onPressed: () => Navigator.pop(context),
-                child: const Text('Cancel'),
+              TactilePress(
+                pressedScale: 0.96,
+                child: OutlinedButton(
+                  key: const ValueKey('dual-app-cancel'),
+                  style: sheetSecondaryStyle(context),
+                  onPressed: () => Navigator.pop(context),
+                  child: const Text('Cancel'),
+                ),
               ),
-              OutlinedButton(
-                key: const ValueKey('dual-app-create'),
-                style: sheetSecondaryStyle(context),
-                onPressed: () =>
-                    Navigator.pop(context, DualAppRulesChoice.create),
-                child: const Text('Create different rules'),
+              TactilePress(
+                pressedScale: 0.96,
+                child: OutlinedButton(
+                  key: const ValueKey('dual-app-create'),
+                  style: sheetSecondaryStyle(context),
+                  onPressed: () =>
+                      Navigator.pop(context, DualAppRulesChoice.create),
+                  child: const Text('Create different rules'),
+                ),
               ),
-              FilledButton(
-                key: const ValueKey('dual-app-apply'),
-                style: sheetPrimaryStyle(context),
-                onPressed: () =>
-                    Navigator.pop(context, DualAppRulesChoice.copy),
-                child: const Text('Copy rules'),
+              TactilePress(
+                pressedScale: 0.96,
+                child: FilledButton(
+                  key: const ValueKey('dual-app-apply'),
+                  style: sheetPrimaryStyle(context),
+                  onPressed: () =>
+                      Navigator.pop(context, DualAppRulesChoice.copy),
+                  child: const Text('Copy rules'),
+                ),
               ),
             ],
           ),

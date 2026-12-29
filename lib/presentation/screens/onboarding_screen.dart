@@ -5,6 +5,7 @@ import '../../platform/notification_platform_interface.dart';
 import '../../platform/platform_factory.dart';
 import '../theme/app_theme.dart';
 import '../widgets/stitch_header.dart';
+import '../widgets/tactile_press.dart';
 import 'import_rules_screen.dart';
 
 /// 3-Step Onboarding Journey faithfully adhering to Botanical Nocturne & Sanctuary UX:
@@ -188,25 +189,33 @@ class _OnboardingScreenState extends State<OnboardingScreen> with WidgetsBinding
         const SizedBox(height: 32),
 
         // Bottom CTA Button
-        ElevatedButton(
-          onPressed: () => setState(() => _currentStep = 2),
-          style: ElevatedButton.styleFrom(
-            backgroundColor: primaryContainer,
-            foregroundColor: onPrimary,
-            padding: const EdgeInsets.symmetric(vertical: 16),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-            elevation: 0,
-          ),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Text(
-                'Get Started',
-                style: GoogleFonts.plusJakartaSans(fontSize: 15.5, fontWeight: FontWeight.w700),
+        TactilePress(
+          pressedScale: 0.96,
+          child: ElevatedButton(
+            onPressed: () => setState(() => _currentStep = 2),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: primaryContainer,
+              foregroundColor: onPrimary,
+              padding: const EdgeInsets.symmetric(vertical: 16),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(18),
               ),
-              const SizedBox(width: 8),
-              const Icon(Icons.arrow_forward_rounded, size: 18),
-            ],
+              elevation: 0,
+            ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Text(
+                  'Get Started',
+                  style: GoogleFonts.plusJakartaSans(
+                    fontSize: 15.5,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                const Icon(Icons.arrow_forward_rounded, size: 18),
+              ],
+            ),
           ),
         ),
         const SizedBox(height: 16),
@@ -384,41 +393,53 @@ class _OnboardingScreenState extends State<OnboardingScreen> with WidgetsBinding
         const SizedBox(height: 32),
 
         // Primary Action
-        ElevatedButton(
-          onPressed: _isCheckingPermission
-              ? null
-              : () async {
-                  await _platform.openNotificationAccessSettings();
-                },
-          style: ElevatedButton.styleFrom(
-            backgroundColor: primaryContainer,
-            foregroundColor: onPrimary,
-            padding: const EdgeInsets.symmetric(vertical: 16),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-            elevation: 0,
-          ),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Text(
-                'Open Android Settings',
-                style: GoogleFonts.plusJakartaSans(fontSize: 15, fontWeight: FontWeight.w700),
+        TactilePress(
+          pressedScale: 0.96,
+          enabled: !_isCheckingPermission,
+          child: ElevatedButton(
+            onPressed: _isCheckingPermission
+                ? null
+                : () async {
+                    await _platform.openNotificationAccessSettings();
+                  },
+            style: ElevatedButton.styleFrom(
+              backgroundColor: primaryContainer,
+              foregroundColor: onPrimary,
+              padding: const EdgeInsets.symmetric(vertical: 16),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(18),
               ),
-              const SizedBox(width: 8),
-              const Icon(Icons.north_east_rounded, size: 18),
-            ],
+              elevation: 0,
+            ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Text(
+                  'Open Android Settings',
+                  style: GoogleFonts.plusJakartaSans(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                const Icon(Icons.north_east_rounded, size: 18),
+              ],
+            ),
           ),
         ),
         const SizedBox(height: 12),
         Center(
-          child: TextButton(
-            onPressed: () => setState(() => _currentStep = 3),
-            child: Text(
-              'Continue to Rule Setup',
-              style: GoogleFonts.plusJakartaSans(
-                fontSize: 13.5,
-                color: textMuted,
-                fontWeight: FontWeight.w600,
+          child: TactilePress(
+            pressedScale: 0.96,
+            child: TextButton(
+              onPressed: () => setState(() => _currentStep = 3),
+              child: Text(
+                'Continue to Rule Setup',
+                style: GoogleFonts.plusJakartaSans(
+                  fontSize: 13.5,
+                  color: textMuted,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
             ),
           ),

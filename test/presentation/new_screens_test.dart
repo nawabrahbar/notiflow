@@ -22,6 +22,7 @@ import 'package:notification_handler/domain/models/managed_app.dart';
 import 'package:notification_handler/domain/models/rule_template.dart';
 import 'package:notification_handler/domain/models/schedule_rule.dart';
 import 'package:notification_handler/domain/models/temporary_override.dart';
+import 'package:notification_handler/platform/android_notification_platform.dart';
 import 'package:notification_handler/platform/notification_platform_interface.dart';
 import 'package:notification_handler/platform/platform_factory.dart';
 import 'package:notification_handler/presentation/screens/dashboard_screen.dart';
@@ -37,6 +38,8 @@ import 'package:notification_handler/presentation/screens/settings_screen.dart';
 import 'package:notification_handler/presentation/screens/app_details_screen.dart';
 import 'package:notification_handler/presentation/screens/schedule_editor_screen.dart';
 import 'package:notification_handler/domain/models/import_report.dart';
+import 'package:notification_handler/presentation/theme/app_page_route.dart';
+import 'package:notification_handler/presentation/widgets/app_icon_avatar.dart';
 import 'package:notification_handler/presentation/widgets/app_toast.dart';
 import 'package:notification_handler/presentation/widgets/import_summary_sheet.dart';
 import 'package:notification_handler/presentation/widgets/import_app_row.dart';
@@ -3393,7 +3396,7 @@ void main() {
     await tester.pump();
     expect(animation().value, 1);
     expect(tester.widget<Text>(count).data, '20');
-    await tester.pumpAndSettle();
+    await flushFontsAndSettle(tester);
   });
 
   testWidgets('Animation preference settles Dashboard greeting and counts', (
@@ -3695,6 +3698,42 @@ void main() {
       expect(find.text('Focus Shield Online'), findsOneWidget);
       expect(find.text('ACCESS RESTORED'), findsOneWidget);
       expect(find.text('Audit Health'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'SettingsScreen renders Focus Shield Active and summary subtitle on first frame when cached',
+    (WidgetTester tester) async {
+      mockPlatform.permissionGranted = true;
+      await repository.refreshNotificationAccess(force: true);
+      repository.updateCachedDigestSettings(
+        const DigestNotificationSettings(
+          enabled: true,
+          permissionGranted: true,
+          morningMinutes: 420,
+          eveningMinutes: 1140,
+          weeklyInsightsEnabled: true,
+        ),
+      );
+
+      await tester.pumpWidget(
+        wrapWithTheme(SettingsScreen(repository: repository)),
+      );
+
+      // Assert before any async pumpAndSettle so neither banner nor subtitle flashes.
+      expect(find.text('Focus Shield Active'), findsOneWidget);
+      expect(find.text('ACTIVE'), findsOneWidget);
+      expect(find.text('Focus Shield Paused'), findsNothing);
+      expect(find.text('NEEDS ACCESS'), findsNothing);
+      expect(
+        find.text('Summaries at 7:00 AM & 7:00 PM · Weekly Insights · Triage'),
+        findsOneWidget,
+      );
+      expect(
+        find.text('Unmanaged apps, Catch-up Digest, Weekly Insights, time format'),
+        findsNothing,
+      );
+      await flushFontsAndSettle(tester);
     },
   );
 
@@ -7455,6 +7494,136 @@ void main() {
       ],
     },
   ]);
+
+  testWidgets('Dashboard summary motion follows changes and animation setting', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 1400);
+    tester.view.devicePixelRatio = 1;
+    final enabled = ValueNotifier(true);
+    final dashboardKey = GlobalKey<DashboardScreenState>();
+    var unread = 0;
+    var failDigest = false;
+    const channel = MethodChannel('com.notificationhandler/bridge');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'getDigest') {
+        if (failDigest) throw PlatformException(code: 'DIGEST_UNAVAILABLE');
+        return unread == 0
+            ? '[]'
+            : digestJson(DateTime.now(), running: true, unreadCount: unread);
+      }
+      if (call.method == 'getActivityLog') return '[]';
+      return null;
+    });
+    addTearDown(() {
+      enabled.dispose();
+      messenger.setMockMethodCallHandler(channel, null);
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.lightTheme,
+        builder: (_, child) => PresentationMotion(
+          notifier: enabled,
+          child: child!,
+        ),
+        home: DashboardScreen(
+          key: dashboardKey,
+          repository: repository,
+          view: DashboardView.home,
+        ),
+      ),
+    );
+    final insightsMotion = find.byKey(
+      const ValueKey('dashboard-insights-icon-motion'),
+    );
+    Matrix4 transform() => tester.widget<Transform>(insightsMotion).transform;
+    expect(transform().getTranslation().y, greaterThan(0));
+    await flushFontsAndSettle(tester);
+    expect(transform().getTranslation().y, 0);
+
+    final highlight = find.byKey(
+      const ValueKey('dashboard-digest-icon-highlight'),
+    );
+    double highlightAlpha() =>
+        (tester.widget<DecoratedBox>(highlight).decoration as BoxDecoration)
+            .color!
+            .a;
+    expect(highlightAlpha(), 0);
+    unread = 2;
+    await dashboardKey.currentState!.refreshDigest();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(highlightAlpha(), greaterThan(0));
+    expect(find.text('2 silenced notifications'), findsOneWidget);
+
+    enabled.value = false;
+    await tester.pump();
+    expect(highlightAlpha(), 0);
+    unread = 0;
+    await dashboardKey.currentState!.refreshDigest();
+    await tester.pump();
+    expect(find.text('All caught up'), findsOneWidget);
+    expect(find.text('2 silenced notifications'), findsNothing);
+    enabled.value = true;
+    failDigest = true;
+    await dashboardKey.currentState!.refreshDigest();
+    await tester.pumpAndSettle();
+    expect(find.text('Digest unavailable'), findsOneWidget);
+    failDigest = false;
+    unread = 1;
+    await dashboardKey.currentState!.refreshDigest();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(highlightAlpha(), 0);
+    expect(find.text('1 silenced notification'), findsOneWidget);
+    await flushFontsAndSettle(tester);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Dashboard Insights motion settles when inactive or reduced', (
+    tester,
+  ) async {
+    mockEmptyActivityBridge();
+    tester.view.physicalSize = const Size(390, 1400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+    Widget dashboard({required bool active, required bool reduced}) =>
+        MaterialApp(
+          theme: AppTheme.lightTheme,
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context).copyWith(disableAnimations: reduced),
+            child: child!,
+          ),
+          home: DashboardScreen(
+            repository: repository,
+            view: DashboardView.home,
+            isActive: active,
+          ),
+        );
+    final icon = find.byKey(const ValueKey('dashboard-insights-icon-motion'));
+    double offset() => tester.widget<Transform>(icon).transform.getTranslation().y;
+    await tester.pumpWidget(dashboard(active: false, reduced: false));
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('dashboard-insights')),
+        matching: find.byIcon(Icons.insights_rounded),
+      ),
+      findsOneWidget,
+    );
+    expect(offset(), 0);
+    await tester.pumpWidget(dashboard(active: true, reduced: false));
+    expect(offset(), greaterThan(0));
+    await tester.pumpWidget(dashboard(active: true, reduced: true));
+    expect(offset(), 0);
+    await flushFontsAndSettle(tester);
+  });
 
   for (final scenario in [
     (name: 'light phone', size: const Size(390, 1400), mode: ThemeMode.light),
@@ -14342,5 +14511,146 @@ void main() {
         },
       );
     }
+
+    testWidgets(
+      'AppPageRoute and AppHeroIcon animate when enabled and skip when reduced',
+      (tester) async {
+        final animationsEnabled = ValueNotifier<bool>(true);
+        addTearDown(animationsEnabled.dispose);
+
+        await tester.pumpWidget(
+          PresentationMotion(
+            notifier: animationsEnabled,
+            child: MaterialApp(
+              home: Builder(
+                builder: (context) => Scaffold(
+                  body: Column(
+                    children: [
+                      const AppHeroIcon(
+                        tag: 'test-app-hero',
+                        child: SizedBox(width: 40, height: 40),
+                      ),
+                      TextButton(
+                        onPressed: () {
+                          Navigator.of(context).push(
+                            AppPageRoute<void>(
+                              builder: (_) => const Scaffold(
+                                body: Center(
+                                  child: AppHeroIcon(
+                                    tag: 'test-app-hero',
+                                    child: SizedBox(width: 52, height: 52),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          );
+                        },
+                        child: const Text('Push Route'),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+
+        expect(
+          tester.widget<HeroMode>(find.byType(HeroMode)).enabled,
+          isTrue,
+        );
+
+        await tester.tap(find.text('Push Route'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 120));
+        expect(find.byType(SlideTransition), findsWidgets);
+        await tester.pumpAndSettle();
+        expect(find.byType(Hero), findsOneWidget);
+
+        animationsEnabled.value = false;
+        await tester.pump();
+        expect(
+          tester.widget<HeroMode>(find.byType(HeroMode)).enabled,
+          isFalse,
+        );
+      },
+    );
+
+    testWidgets(
+      'ScheduleEditorScreen time picker obeys app 12h/24h format regardless of OS clock format',
+      (tester) async {
+        addTearDown(
+          tester.platformDispatcher.clearAlwaysUse24HourTestValue,
+        );
+
+        final now = DateTime.now();
+        final app = ManagedApp(
+          id: 'app_time_picker_format',
+          packageName: 'com.example.clocktest',
+          displayName: 'Clock Test App',
+          createdAt: now,
+          updatedAt: now,
+        );
+        await repository.addApp(app);
+
+        // Case 1: Phone is 24h, app is 12h -> picker must show AM/PM.
+        tester.platformDispatcher.alwaysUse24HourFormatTestValue = true;
+        await repository.setUse24HourFormat(false);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AppTheme.lightTheme,
+            home: ScheduleEditorScreen(
+              key: const ValueKey('picker-12h-editor'),
+              repository: repository,
+              targetApp: app,
+            ),
+          ),
+        );
+        await flushFontsAndSettle(tester);
+
+        expect(find.text('6 PM'), findsOneWidget);
+        expect(find.text('18:00'), findsNothing);
+
+        await tester.ensureVisible(find.text('STARTS AT'));
+        await tester.tap(find.text('STARTS AT'));
+        await tester.pumpAndSettle();
+
+        expect(find.text('AM'), findsOneWidget);
+        expect(find.text('PM'), findsOneWidget);
+
+        await tester.tap(find.text('Cancel'));
+        await tester.pumpAndSettle();
+
+        // Case 2: Phone is 12h, app is 24h -> picker must hide AM/PM.
+        tester.platformDispatcher.alwaysUse24HourFormatTestValue = false;
+        await repository.setUse24HourFormat(true);
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AppTheme.lightTheme,
+            home: ScheduleEditorScreen(
+              key: const ValueKey('picker-24h-editor'),
+              repository: repository,
+              targetApp: app,
+            ),
+          ),
+        );
+        await flushFontsAndSettle(tester);
+
+        expect(find.text('18:00'), findsOneWidget);
+        expect(find.text('6 PM'), findsNothing);
+
+        await tester.ensureVisible(find.text('STARTS AT'));
+        await tester.tap(find.text('STARTS AT'));
+        await tester.pumpAndSettle();
+
+        expect(find.text('AM'), findsNothing);
+        expect(find.text('PM'), findsNothing);
+
+        await tester.tap(find.text('Cancel'));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+      },
+    );
   });
 }

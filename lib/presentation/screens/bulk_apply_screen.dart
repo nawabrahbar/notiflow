@@ -11,13 +11,16 @@ import '../../domain/models/managed_app.dart';
 import '../../domain/models/rule_template.dart';
 import '../../domain/models/schedule_rule.dart';
 import '../../platform/notification_platform_interface.dart';
+import '../theme/app_page_route.dart';
 import '../theme/app_theme.dart';
+import '../theme/presentation_motion.dart';
 import 'schedule_editor_screen.dart';
 import 'settings_screen.dart';
 import '../widgets/stitch_header.dart';
 import '../widgets/app_category_chips.dart';
 import '../widgets/frosted_search_bar.dart';
 import '../widgets/frosted_search_list_fade.dart';
+import '../widgets/tactile_press.dart';
 
 /// Short "Block · 9:00 AM - 5:00 PM · Mon-Fri" line for a saved rule.
 String savedRuleSummary(ScheduleRepository repo, RuleTemplate t) {
@@ -308,11 +311,23 @@ class _BulkApplyScreenState extends State<BulkApplyScreen> {
                     color: p.textMain,
                   ),
                 ),
-                Text(
-                  subtitle,
-                  style: GoogleFonts.plusJakartaSans(
-                    fontSize: 12.5,
-                    color: p.textMuted,
+                AnimatedSwitcher(
+                  duration: PresentationMotion.reduce(context)
+                      ? Duration.zero
+                      : const Duration(milliseconds: 180),
+                  switchInCurve: Curves.easeOut,
+                  switchOutCurve: Curves.easeIn,
+                  layoutBuilder: (currentChild, previousChildren) => Stack(
+                    alignment: Alignment.centerLeft,
+                    children: [...previousChildren, ?currentChild],
+                  ),
+                  child: Text(
+                    subtitle,
+                    key: ValueKey(subtitle),
+                    style: GoogleFonts.plusJakartaSans(
+                      fontSize: 12.5,
+                      color: p.textMuted,
+                    ),
                   ),
                 ),
               ],
@@ -329,7 +344,7 @@ class _BulkApplyScreenState extends State<BulkApplyScreen> {
   // ---------------------------------------------------------------------------
   Future<void> _createRule() async {
     final created = await Navigator.of(context).push<RuleTemplate>(
-      MaterialPageRoute(
+      AppPageRoute(
         builder: (_) => ScheduleEditorScreen(
           repository: widget.repository,
           createTemplate: true,
@@ -497,26 +512,30 @@ class _BulkApplyScreenState extends State<BulkApplyScreen> {
                 : '${_plural(_packages.length, 'app')} selected',
             trailing: shown.isEmpty
                 ? null
-                : TextButton(
-                    key: const ValueKey('bulk-select-all'),
-                    onPressed: () => setState(() {
-                      if (allShownSelected) {
-                        _packages.removeAll(shown.map((c) => c.packageName));
-                      } else {
-                        _packages.addAll(shown.map((c) => c.packageName));
-                      }
-                    }),
-                    style: TextButton.styleFrom(
-                      foregroundColor: p.primary,
-                      padding: const EdgeInsets.symmetric(horizontal: 10),
-                      minimumSize: Size.zero,
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    ),
-                    child: Text(
-                      allShownSelected ? 'Clear' : 'Select all',
-                      style: GoogleFonts.plusJakartaSans(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w700,
+                : TactilePress(
+                    pressedScale: 0.96,
+                    enabled: true,
+                    child: TextButton(
+                      key: const ValueKey('bulk-select-all'),
+                      onPressed: () => setState(() {
+                        if (allShownSelected) {
+                          _packages.removeAll(shown.map((c) => c.packageName));
+                        } else {
+                          _packages.addAll(shown.map((c) => c.packageName));
+                        }
+                      }),
+                      style: TextButton.styleFrom(
+                        foregroundColor: p.primary,
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                        minimumSize: Size.zero,
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                      child: Text(
+                        allShownSelected ? 'Clear' : 'Select all',
+                        style: GoogleFonts.plusJakartaSans(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
                     ),
                   ),
@@ -537,7 +556,7 @@ class _BulkApplyScreenState extends State<BulkApplyScreen> {
                 counts: counts,
                 onSelected: (key) => setState(() => _category = key),
                 onManageCategories: () => Navigator.of(context).push(
-                  MaterialPageRoute<void>(
+                  AppPageRoute<void>(
                     builder: (_) => SettingsScreen(
                       repository: widget.repository,
                       showBackButton: true,
@@ -837,23 +856,27 @@ class _BulkApplyScreenState extends State<BulkApplyScreen> {
   ) {
     final ready = _ruleIds.isNotEmpty && _packages.isNotEmpty;
     final enabled = ready && preview.toAdd > 0 && !_applying;
-    return FilledButton(
-      key: const ValueKey('bulk-apply'),
-      onPressed: enabled ? () => _apply(all) : null,
-      style: _filledStyle(p),
-      child: _applying
-          ? SizedBox(
-              width: 18,
-              height: 18,
-              child: CircularProgressIndicator(
-                strokeWidth: 2,
-                color: p.onPrimary,
+    return TactilePress(
+      pressedScale: 0.96,
+      enabled: enabled,
+      child: FilledButton(
+        key: const ValueKey('bulk-apply'),
+        onPressed: enabled ? () => _apply(all) : null,
+        style: _filledStyle(p),
+        child: _applying
+            ? SizedBox(
+                width: 18,
+                height: 18,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  color: p.onPrimary,
+                ),
+              )
+            : Text(
+                ready && preview.toAdd == 0 ? 'Already applied' : 'Apply',
+                style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w700),
               ),
-            )
-          : Text(
-              ready && preview.toAdd == 0 ? 'Already applied' : 'Apply',
-              style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w700),
-            ),
+      ),
     );
   }
 
@@ -884,21 +907,25 @@ class _BulkApplyScreenState extends State<BulkApplyScreen> {
         children: [
           if (_step > 0) ...[
             Expanded(
-              child: OutlinedButton(
-                key: const ValueKey('bulk-back'),
-                onPressed: _applying ? null : () => setState(() => _step--),
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: p.textMain,
-                  side: BorderSide(color: p.border),
-                  padding: const EdgeInsets.symmetric(vertical: 14),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14),
+              child: TactilePress(
+                pressedScale: 0.96,
+                enabled: !_applying,
+                child: OutlinedButton(
+                  key: const ValueKey('bulk-back'),
+                  onPressed: _applying ? null : () => setState(() => _step--),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: p.textMain,
+                    side: BorderSide(color: p.border),
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
                   ),
-                ),
-                child: Text(
-                  'Back',
-                  style: GoogleFonts.plusJakartaSans(
-                    fontWeight: FontWeight.w700,
+                  child: Text(
+                    'Back',
+                    style: GoogleFonts.plusJakartaSans(
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
                 ),
               ),
@@ -908,14 +935,18 @@ class _BulkApplyScreenState extends State<BulkApplyScreen> {
           Expanded(
             child: _step == 2
                 ? _applyButton(p, all, preview)
-                : FilledButton(
-                    key: const ValueKey('bulk-next'),
-                    onPressed: canNext ? () => setState(() => _step++) : null,
-                    style: _filledStyle(p),
-                    child: Text(
-                      'Next',
-                      style: GoogleFonts.plusJakartaSans(
-                        fontWeight: FontWeight.w700,
+                : TactilePress(
+                    pressedScale: 0.96,
+                    enabled: canNext,
+                    child: FilledButton(
+                      key: const ValueKey('bulk-next'),
+                      onPressed: canNext ? () => setState(() => _step++) : null,
+                      style: _filledStyle(p),
+                      child: Text(
+                        'Next',
+                        style: GoogleFonts.plusJakartaSans(
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
                     ),
                   ),
@@ -944,23 +975,55 @@ class _BulkApplyScreenState extends State<BulkApplyScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
-                Text(
-                  ready ? _reviewHeadline() : 'Choose rules and apps',
-                  style: GoogleFonts.newsreader(
-                    fontSize: 20,
-                    fontWeight: FontWeight.w600,
-                    color: p.textMain,
+                AnimatedSwitcher(
+                  duration: PresentationMotion.reduce(context)
+                      ? Duration.zero
+                      : const Duration(milliseconds: 180),
+                  switchInCurve: Curves.easeOut,
+                  switchOutCurve: Curves.easeIn,
+                  layoutBuilder: (currentChild, previousChildren) => Stack(
+                    alignment: Alignment.centerLeft,
+                    children: [...previousChildren, ?currentChild],
+                  ),
+                  child: Text(
+                    ready ? _reviewHeadline() : 'Choose rules and apps',
+                    key: ValueKey(
+                      ready ? _reviewHeadline() : 'Choose rules and apps',
+                    ),
+                    style: GoogleFonts.newsreader(
+                      fontSize: 20,
+                      fontWeight: FontWeight.w600,
+                      color: p.textMain,
+                    ),
                   ),
                 ),
-                Text(
-                  ready
-                      ? _reviewDetail(preview)
-                      : 'Pick at least one rule and one app to continue.',
-                  key: const ValueKey('bulk-review-line'),
-                  style: GoogleFonts.plusJakartaSans(
-                    fontSize: 12.5,
-                    fontWeight: ready ? FontWeight.w600 : FontWeight.w400,
-                    color: ready ? p.primary : p.textMuted,
+                AnimatedSwitcher(
+                  duration: PresentationMotion.reduce(context)
+                      ? Duration.zero
+                      : const Duration(milliseconds: 180),
+                  switchInCurve: Curves.easeOut,
+                  switchOutCurve: Curves.easeIn,
+                  layoutBuilder: (currentChild, previousChildren) => Stack(
+                    alignment: Alignment.centerLeft,
+                    children: [...previousChildren, ?currentChild],
+                  ),
+                  child: KeyedSubtree(
+                    key: ValueKey(
+                      ready
+                          ? _reviewDetail(preview)
+                          : 'Pick at least one rule and one app to continue.',
+                    ),
+                    child: Text(
+                      ready
+                          ? _reviewDetail(preview)
+                          : 'Pick at least one rule and one app to continue.',
+                      key: const ValueKey('bulk-review-line'),
+                      style: GoogleFonts.plusJakartaSans(
+                        fontSize: 12.5,
+                        fontWeight: ready ? FontWeight.w600 : FontWeight.w400,
+                        color: ready ? p.primary : p.textMuted,
+                      ),
+                    ),
                   ),
                 ),
               ],
@@ -1055,7 +1118,9 @@ class _StepIndicator extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 AnimatedContainer(
-                  duration: const Duration(milliseconds: 200),
+                  duration: PresentationMotion.reduce(context)
+                      ? Duration.zero
+                      : const Duration(milliseconds: 200),
                   height: 4,
                   decoration: BoxDecoration(
                     color: i <= step ? p.primary : p.containerHigh,
@@ -1109,7 +1174,9 @@ class _SelectableTile extends StatelessWidget {
         onTap: onTap,
         borderRadius: BorderRadius.circular(14),
         child: AnimatedContainer(
-          duration: const Duration(milliseconds: 150),
+          duration: PresentationMotion.reduce(context)
+              ? Duration.zero
+              : const Duration(milliseconds: 150),
           padding: EdgeInsets.symmetric(
             horizontal: 12,
             vertical: dense ? 10 : 12,
@@ -1155,12 +1222,19 @@ class _SelectableTile extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 8),
-              Icon(
-                selected
-                    ? Icons.check_circle_rounded
-                    : Icons.radio_button_unchecked_rounded,
-                size: 22,
-                color: selected ? p.primary : p.textMuted,
+              AnimatedScale(
+                scale: selected ? 1.0 : 0.85,
+                duration: PresentationMotion.reduce(context)
+                    ? Duration.zero
+                    : const Duration(milliseconds: 180),
+                curve: Curves.easeOutBack,
+                child: Icon(
+                  selected
+                      ? Icons.check_circle_rounded
+                      : Icons.radio_button_unchecked_rounded,
+                  size: 22,
+                  color: selected ? p.primary : p.textMuted,
+                ),
               ),
             ],
           ),

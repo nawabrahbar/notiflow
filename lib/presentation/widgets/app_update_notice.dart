@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../data/services/app_update_controller.dart';
+import 'tactile_press.dart';
 
 class AppUpdateNotice extends StatelessWidget {
   const AppUpdateNotice({super.key, required this.controller});
@@ -53,15 +54,22 @@ class AppUpdateNotice extends StatelessWidget {
                           Wrap(
                             spacing: 8,
                             children: [
-                              TextButton(
-                                onPressed: controller.busy
-                                    ? null
-                                    : controller.act,
-                                child: Text(controller.actionLabel),
+                              TactilePress(
+                                pressedScale: 0.96,
+                                enabled: !controller.busy,
+                                child: TextButton(
+                                  onPressed: controller.busy
+                                      ? null
+                                      : controller.act,
+                                  child: Text(controller.actionLabel),
+                                ),
                               ),
-                              TextButton(
-                                onPressed: controller.dismiss,
-                                child: const Text('Later'),
+                              TactilePress(
+                                pressedScale: 0.96,
+                                child: TextButton(
+                                  onPressed: controller.dismiss,
+                                  child: const Text('Later'),
+                                ),
                               ),
                             ],
                           ),
@@ -69,10 +77,13 @@ class AppUpdateNotice extends StatelessWidget {
                     ),
                   ),
                   if (downloading || installing)
-                    IconButton(
-                      tooltip: 'Hide update progress',
-                      onPressed: controller.dismiss,
-                      icon: const Icon(Icons.close),
+                    TactilePress(
+                      pressedScale: 0.96,
+                      child: IconButton(
+                        tooltip: 'Hide update progress',
+                        onPressed: controller.dismiss,
+                        icon: const Icon(Icons.close),
+                      ),
                     ),
                 ],
               ),

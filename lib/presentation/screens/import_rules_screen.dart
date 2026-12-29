@@ -10,6 +10,7 @@ import '../../data/services/backup_inspection.dart';
 import '../../domain/models/managed_app.dart';
 import '../../domain/models/import_report.dart';
 import '../../domain/models/global_vip.dart';
+import '../theme/app_page_route.dart';
 import '../theme/app_theme.dart';
 import '../widgets/app_toast.dart';
 import '../widgets/app_dialog.dart';
@@ -17,6 +18,7 @@ import '../widgets/bottom_sheet_constraints.dart';
 import '../widgets/import_summary_sheet.dart';
 import '../widgets/selective_backup_dialogs.dart';
 import '../widgets/stitch_header.dart';
+import '../widgets/tactile_press.dart';
 import 'main_navigation_shell.dart';
 
 /// Onboarding step three: optional .notiflow backup import.
@@ -76,7 +78,7 @@ class _ImportRulesScreenState extends State<ImportRulesScreen> {
     if (!mounted) return;
     Navigator.pushAndRemoveUntil(
       context,
-      MaterialPageRoute(
+      AppPageRoute(
         builder: (context) => MainNavigationShell(
           repository: widget.repository,
           initialIndex: initialIndex,
@@ -269,38 +271,42 @@ class _ImportRulesScreenState extends State<ImportRulesScreen> {
                     child: SizedBox(
                       width: double.infinity,
                       height: 56,
-                      child: ElevatedButton(
-                        onPressed: _isProcessing ? null : _finishFlow,
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: isDark
-                              ? AppTheme.darkPrimaryContainer
-                              : AppTheme.lightPrimaryContainer,
-                          foregroundColor: isDark
-                              ? AppTheme.darkOnPrimary
-                              : AppTheme.lightOnPrimaryContainer,
-                          elevation: 3,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
+                      child: TactilePress(
+                        pressedScale: 0.96,
+                        enabled: !_isProcessing,
+                        child: ElevatedButton(
+                          onPressed: _isProcessing ? null : _finishFlow,
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: isDark
+                                ? AppTheme.darkPrimaryContainer
+                                : AppTheme.lightPrimaryContainer,
+                            foregroundColor: isDark
+                                ? AppTheme.darkOnPrimary
+                                : AppTheme.lightOnPrimaryContainer,
+                            elevation: 3,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12),
+                            ),
                           ),
-                        ),
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Text(
-                              'Done',
-                              style: GoogleFonts.plusJakartaSans(
-                                fontSize: 17,
-                                fontWeight: FontWeight.w700,
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Text(
+                                'Done',
+                                style: GoogleFonts.plusJakartaSans(
+                                  fontSize: 17,
+                                  fontWeight: FontWeight.w700,
+                                ),
                               ),
-                            ),
-                            const SizedBox(width: 10),
-                            Icon(
-                              isTablet
-                                  ? Icons.arrow_forward_rounded
-                                  : Icons.check_rounded,
-                              size: 21,
-                            ),
-                          ],
+                              const SizedBox(width: 10),
+                              Icon(
+                                isTablet
+                                    ? Icons.arrow_forward_rounded
+                                    : Icons.check_rounded,
+                                size: 21,
+                              ),
+                            ],
+                          ),
                         ),
                       ),
                     ),
@@ -397,37 +403,45 @@ class _ImportRulesScreenState extends State<ImportRulesScreen> {
             Row(
               children: [
                 Expanded(
-                  child: ElevatedButton.icon(
-                    onPressed: _isProcessing ? null : _handlePickFromDevice,
-                    icon: const Icon(Icons.folder_open_rounded),
-                    label: const Text('Select .notiflow File'),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: primary,
-                      foregroundColor: onPrimary,
-                      padding: const EdgeInsets.symmetric(vertical: 14),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
+                  child: TactilePress(
+                    pressedScale: 0.96,
+                    enabled: !_isProcessing,
+                    child: ElevatedButton.icon(
+                      onPressed: _isProcessing ? null : _handlePickFromDevice,
+                      icon: const Icon(Icons.folder_open_rounded),
+                      label: const Text('Select .notiflow File'),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: primary,
+                        foregroundColor: onPrimary,
+                        padding: const EdgeInsets.symmetric(vertical: 14),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
                       ),
                     ),
                   ),
                 ),
                 const SizedBox(width: 14),
                 Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: _isProcessing ? null : _handlePasteBackupJson,
-                    icon: Icon(
-                      Icons.data_object_rounded,
-                      color: isDark
-                          ? AppTheme.darkSecondary
-                          : AppTheme.lightSecondary,
-                    ),
-                    label: const Text('Or Paste Encoded Backup'),
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: textMain,
-                      side: BorderSide(color: border),
-                      padding: const EdgeInsets.symmetric(vertical: 14),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
+                  child: TactilePress(
+                    pressedScale: 0.96,
+                    enabled: !_isProcessing,
+                    child: OutlinedButton.icon(
+                      onPressed: _isProcessing ? null : _handlePasteBackupJson,
+                      icon: Icon(
+                        Icons.data_object_rounded,
+                        color: isDark
+                            ? AppTheme.darkSecondary
+                            : AppTheme.lightSecondary,
+                      ),
+                      label: const Text('Or Paste Encoded Backup'),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: textMain,
+                        side: BorderSide(color: border),
+                        padding: const EdgeInsets.symmetric(vertical: 14),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
                       ),
                     ),
                   ),
@@ -985,15 +999,21 @@ class _PasteBackupDialogState extends State<_PasteBackupDialog> {
       ),
     ),
     actions: [
-      OutlinedButton(
-        onPressed: () => Navigator.pop(context),
-        style: appDialogSecondaryStyle(context),
-        child: const Text('Cancel'),
+      TactilePress(
+        pressedScale: 0.96,
+        child: OutlinedButton(
+          onPressed: () => Navigator.pop(context),
+          style: appDialogSecondaryStyle(context),
+          child: const Text('Cancel'),
+        ),
       ),
-      FilledButton(
-        onPressed: () => Navigator.pop(context, _controller.text),
-        style: appDialogPrimaryStyle(context),
-        child: const Text('Restore'),
+      TactilePress(
+        pressedScale: 0.96,
+        child: FilledButton(
+          onPressed: () => Navigator.pop(context, _controller.text),
+          style: appDialogPrimaryStyle(context),
+          child: const Text('Restore'),
+        ),
       ),
     ],
   );

@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import '../theme/presentation_motion.dart';
@@ -27,10 +29,12 @@ class _AnimatedMetricCountState extends State<AnimatedMetricCount>
   int _from = 0;
   bool? _reduceMotion;
 
+  double get _curved => Curves.easeOutCubic.transform(_animation.value);
+
   int get _displayed => IntTween(
     begin: _from,
     end: widget.count ?? _from,
-  ).lerp(Curves.easeOut.transform(_animation.value));
+  ).lerp(_curved);
 
   @override
   void didChangeDependencies() {
@@ -58,7 +62,7 @@ class _AnimatedMetricCountState extends State<AnimatedMetricCount>
           : IntTween(
               begin: _from,
               end: oldWidget.count!,
-            ).lerp(Curves.easeOut.transform(_animation.value));
+            ).lerp(_curved);
       if (widget.count == null || !widget.active || _reduceMotion != false) {
         _animation.value = 1;
       } else {
@@ -79,10 +83,34 @@ class _AnimatedMetricCountState extends State<AnimatedMetricCount>
   Widget build(BuildContext context) {
     final value = widget.count;
     if (value == null) return Text('–', style: widget.style);
+    final reduced = PresentationMotion.reduce(context);
     return AnimatedBuilder(
       animation: _animation,
-      builder: (context, _) =>
-          Text('$_displayed', semanticsLabel: '$value', style: widget.style),
+      builder: (context, _) {
+        final t = _animation.value;
+        final text = Text(
+          '$_displayed',
+          semanticsLabel: '$value',
+          style: widget.style,
+        );
+        if (reduced || t <= 0 || t >= 1 || _from == value) {
+          return text;
+        }
+        final direction = value > _from ? 1.0 : -1.0;
+        final continuous = _from + (value - _from) * _curved;
+        final stepFrac = (continuous - continuous.floorToDouble());
+        // Smooth odometer roll synced to each integer tick, decaying to 0 at rest.
+        final envelope = math.sin(math.pi * t);
+        final rollOffset =
+            direction * (0.5 - stepFrac) * 5.0 * envelope;
+        final scale = 1.0 + 0.04 * envelope;
+        return ClipRect(
+          child: Transform.translate(
+            offset: Offset(0, rollOffset),
+            child: Transform.scale(scale: scale, child: text),
+          ),
+        );
+      },
     );
   }
 }

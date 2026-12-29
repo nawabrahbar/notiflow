@@ -6,9 +6,14 @@ import '../../data/services/installed_apps_cache.dart';
 import '../../domain/models/managed_app.dart';
 import '../../domain/models/schedule_rule.dart';
 import '../../domain/models/temporary_override.dart';
+import '../theme/app_page_route.dart';
 import '../theme/app_theme.dart';
+import '../theme/presentation_motion.dart';
+import '../widgets/app_icon_avatar.dart';
+import '../widgets/sliding_floating_action.dart';
 import '../widgets/stitch_header.dart';
 import '../widgets/stitch_switch.dart';
+import '../widgets/tactile_press.dart';
 import '../widgets/app_toast.dart';
 import '../widgets/app_dialog.dart';
 import '../widgets/app_icon_fallback.dart';
@@ -78,11 +83,13 @@ bool isCovered24x7ByBlockRules(List<ScheduleRule> rules) {
 class AppDetailsScreen extends StatelessWidget {
   final ScheduleRepository repository;
   final ManagedApp app;
+  final Object? heroTag;
 
   const AppDetailsScreen({
     super.key,
     required this.repository,
     required this.app,
+    this.heroTag,
   });
 
   @override
@@ -132,6 +139,47 @@ class AppDetailsScreen extends StatelessWidget {
         final rules = repository.getRulesForApp(currentApp.id);
         final hasFullWeekBlock = isCovered24x7ByBlockRules(rules);
         final override = repository.getOverrideForApp(currentApp.id);
+        final reducedMotion = PresentationMotion.reduce(context);
+        final animDuration = reducedMotion
+            ? Duration.zero
+            : const Duration(milliseconds: 220);
+        final shortAnimDuration = reducedMotion
+            ? Duration.zero
+            : const Duration(milliseconds: 180);
+
+        final isOverrideActive = override != null && override.isActive;
+        final shieldStatusKey = !currentApp.enabled
+            ? 'paused'
+            : isOverrideActive
+            ? 'muted'
+            : 'active';
+        final shieldLabel = !currentApp.enabled
+            ? 'Shield Paused'
+            : isOverrideActive
+            ? 'Temporarily Muted'
+            : 'Shield Active';
+        final shieldIcon = !currentApp.enabled
+            ? Icons.pause_circle_outline_rounded
+            : isOverrideActive
+            ? Icons.notifications_off_rounded
+            : Icons.shield_rounded;
+        final shieldBg = !currentApp.enabled
+            ? cardBgHighest
+            : isOverrideActive
+            ? (isDark
+                  ? AppTheme.signalHeld.withValues(alpha: 0.18)
+                  : const Color(0xFFFEE2E2))
+            : primaryCol.withValues(alpha: isDark ? 0.2 : 0.12);
+        final shieldFg = !currentApp.enabled
+            ? textMuted
+            : isOverrideActive
+            ? AppTheme.signalHeld
+            : primaryCol;
+        final shieldBorder = !currentApp.enabled
+            ? borderCol
+            : isOverrideActive
+            ? AppTheme.signalHeld.withValues(alpha: 0.35)
+            : primaryCol.withValues(alpha: 0.35);
 
         return PopScope(
           canPop: false,
@@ -141,7 +189,7 @@ class AppDetailsScreen extends StatelessWidget {
               Navigator.of(context).pop();
             } else {
               Navigator.of(context).pushReplacement(
-                MaterialPageRoute(
+                AppPageRoute(
                   builder: (_) => MainNavigationShell(
                     repository: repository,
                     initialIndex: MainNavigationShell.rulesTab,
@@ -152,34 +200,38 @@ class AppDetailsScreen extends StatelessWidget {
           },
           child: Scaffold(
             backgroundColor: bg,
-            floatingActionButton: FloatingActionButton.extended(
-              key: const ValueKey('app-details-done-fab'),
-              heroTag: 'app-details-done-fab',
-              onPressed: () {
-                if (Navigator.of(context).canPop()) {
-                  Navigator.of(context).pop();
-                } else {
-                  Navigator.of(context).pushReplacement(
-                    MaterialPageRoute(
-                      builder: (_) => MainNavigationShell(
-                        repository: repository,
-                        initialIndex: MainNavigationShell.rulesTab,
+            floatingActionButton: SlidingFloatingAction(
+              isVisible: true,
+              exitWithRoute: true,
+              child: FloatingActionButton.extended(
+                key: const ValueKey('app-details-done-fab'),
+                heroTag: 'app-details-done-fab',
+                onPressed: () {
+                  if (Navigator.of(context).canPop()) {
+                    Navigator.of(context).pop();
+                  } else {
+                    Navigator.of(context).pushReplacement(
+                      AppPageRoute(
+                        builder: (_) => MainNavigationShell(
+                          repository: repository,
+                          initialIndex: MainNavigationShell.rulesTab,
+                        ),
                       ),
-                    ),
-                  );
-                }
-              },
-              backgroundColor: primaryCol,
-              foregroundColor: isDark
-                  ? AppTheme.darkOnPrimary
-                  : AppTheme.lightOnPrimary,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(14),
-              ),
-              icon: const Icon(Icons.check_rounded, size: 20),
-              label: Text(
-                'Done',
-                style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w700),
+                    );
+                  }
+                },
+                backgroundColor: primaryCol,
+                foregroundColor: isDark
+                    ? AppTheme.darkOnPrimary
+                    : AppTheme.lightOnPrimary,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                icon: const Icon(Icons.check_rounded, size: 20),
+                label: Text(
+                  'Done',
+                  style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w700),
+                ),
               ),
             ),
             appBar: PreferredSize(
@@ -230,35 +282,38 @@ class AppDetailsScreen extends StatelessWidget {
                         ),
                         child: Row(
                           children: [
-                            Container(
-                              width: 52,
-                              height: 52,
-                              decoration: BoxDecoration(
-                                color: isDark
-                                    ? AppTheme.darkSurfaceContainer
-                                    : AppTheme.lightSurfaceContainer,
-                                borderRadius: BorderRadius.circular(14),
-                                border: Border.all(
-                                  color: borderCol,
-                                  width: 1.0,
+                            AppHeroIcon(
+                              tag: heroTag,
+                              child: Container(
+                                width: 52,
+                                height: 52,
+                                decoration: BoxDecoration(
+                                  color: isDark
+                                      ? AppTheme.darkSurfaceContainer
+                                      : AppTheme.lightSurfaceContainer,
+                                  borderRadius: BorderRadius.circular(14),
+                                  border: Border.all(
+                                    color: borderCol,
+                                    width: 1.0,
+                                  ),
                                 ),
-                              ),
-                              clipBehavior: Clip.antiAlias,
-                              child: currentApp.iconBytes != null
-                                  ? Image.memory(
-                                      currentApp.iconBytes!,
-                                      width: 52,
-                                      height: 52,
-                                      fit: BoxFit.cover,
-                                    )
-                                  : Icon(
-                                      appIconFallback(
-                                        currentApp.displayName,
-                                        context: AppIconContext.details,
+                                clipBehavior: Clip.antiAlias,
+                                child: currentApp.iconBytes != null
+                                    ? Image.memory(
+                                        currentApp.iconBytes!,
+                                        width: 52,
+                                        height: 52,
+                                        fit: BoxFit.cover,
+                                      )
+                                    : Icon(
+                                        appIconFallback(
+                                          currentApp.displayName,
+                                          context: AppIconContext.details,
+                                        ),
+                                        color: textMain,
+                                        size: 26,
                                       ),
-                                      color: textMain,
-                                      size: 26,
-                                    ),
+                              ),
                             ),
                             const SizedBox(width: 14),
                             Expanded(
@@ -283,6 +338,61 @@ class AppDetailsScreen extends StatelessWidget {
                                       fontSize: 12,
                                       fontWeight: FontWeight.w500,
                                       color: textMuted,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 6),
+                                  AnimatedSwitcher(
+                                    duration: shortAnimDuration,
+                                    switchInCurve: Curves.easeOut,
+                                    switchOutCurve: Curves.easeIn,
+                                    transitionBuilder: (child, animation) =>
+                                        FadeTransition(
+                                          opacity: animation,
+                                          child: ScaleTransition(
+                                            scale: Tween<double>(
+                                              begin: 0.94,
+                                              end: 1.0,
+                                            ).animate(animation),
+                                            alignment: Alignment.centerLeft,
+                                            child: child,
+                                          ),
+                                        ),
+                                    child: Container(
+                                      key: ValueKey(
+                                        'app-header-shield-status-$shieldStatusKey',
+                                      ),
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 8,
+                                        vertical: 3,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: shieldBg,
+                                        borderRadius: BorderRadius.circular(
+                                          20,
+                                        ),
+                                        border: Border.all(
+                                          color: shieldBorder,
+                                        ),
+                                      ),
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Icon(
+                                            shieldIcon,
+                                            size: 12,
+                                            color: shieldFg,
+                                          ),
+                                          const SizedBox(width: 5),
+                                          Text(
+                                            shieldLabel,
+                                            style: GoogleFonts.plusJakartaSans(
+                                              fontSize: 11,
+                                              fontWeight: FontWeight.w700,
+                                              color: shieldFg,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
                                     ),
                                   ),
                                 ],
@@ -314,35 +424,50 @@ class AppDetailsScreen extends StatelessWidget {
                               ),
                             ),
                           ),
-                          if (override != null && override.isActive)
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 7,
-                                vertical: 2,
-                              ),
-                              decoration: BoxDecoration(
-                                color: isDark
-                                    ? AppTheme.signalHeld.withValues(alpha: 0.2)
-                                    : const Color(0xFFFEE2E2),
-                                borderRadius: BorderRadius.circular(4),
-                                border: Border.all(
-                                  color: AppTheme.signalHeld.withValues(
-                                    alpha: 0.4,
-                                  ),
-                                ),
-                              ),
-                              child: Text(
-                                _formatRemainingBadge(
-                                  override.remainingMinutes,
-                                ),
-                                style: GoogleFonts.plusJakartaSans(
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.w800,
-                                  letterSpacing: 0.5,
-                                  color: AppTheme.signalHeld,
-                                ),
-                              ),
+                          AnimatedSize(
+                            duration: shortAnimDuration,
+                            curve: Curves.easeOutCubic,
+                            child: AnimatedSwitcher(
+                              duration: shortAnimDuration,
+                              child: isOverrideActive
+                                  ? Container(
+                                      key: const ValueKey(
+                                        'override-badge-active',
+                                      ),
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 7,
+                                        vertical: 2,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: isDark
+                                            ? AppTheme.signalHeld.withValues(
+                                                alpha: 0.2,
+                                              )
+                                            : const Color(0xFFFEE2E2),
+                                        borderRadius: BorderRadius.circular(4),
+                                        border: Border.all(
+                                          color: AppTheme.signalHeld.withValues(
+                                            alpha: 0.4,
+                                          ),
+                                        ),
+                                      ),
+                                      child: Text(
+                                        _formatRemainingBadge(
+                                          override.remainingMinutes,
+                                        ),
+                                        style: GoogleFonts.plusJakartaSans(
+                                          fontSize: 10,
+                                          fontWeight: FontWeight.w800,
+                                          letterSpacing: 0.5,
+                                          color: AppTheme.signalHeld,
+                                        ),
+                                      ),
+                                    )
+                                  : const SizedBox.shrink(
+                                      key: ValueKey('override-badge-none'),
+                                    ),
                             ),
+                          ),
                         ],
                       ),
                       const SizedBox(height: 10),
@@ -509,25 +634,50 @@ class AppDetailsScreen extends StatelessWidget {
                           );
                         },
                       ),
-                      if (override != null) ...[
-                        const SizedBox(height: 8),
-                        TextButton.icon(
-                          onPressed: () {
-                            repository.clearOverride(currentApp.id);
-                            AppToast.show(
-                              context,
-                              message:
-                                  'Cleared temporary override for "${currentApp.displayName}"',
-                              type: AppToastType.info,
-                            );
-                          },
-                          icon: const Icon(Icons.refresh_rounded, size: 16),
-                          label: const Text('Clear Temporary Override'),
-                          style: TextButton.styleFrom(
-                            foregroundColor: primaryCol,
-                          ),
+                      AnimatedSize(
+                        duration: animDuration,
+                        curve: Curves.easeOutCubic,
+                        alignment: Alignment.topCenter,
+                        child: AnimatedSwitcher(
+                          duration: shortAnimDuration,
+                          switchInCurve: Curves.easeOut,
+                          switchOutCurve: Curves.easeIn,
+                          child: override != null
+                              ? Padding(
+                                  key: const ValueKey(
+                                    'clear-override-visible',
+                                  ),
+                                  padding: const EdgeInsets.only(top: 8),
+                                  child: TactilePress(
+                                    pressedScale: 0.96,
+                                    child: TextButton.icon(
+                                      onPressed: () {
+                                        repository.clearOverride(currentApp.id);
+                                        AppToast.show(
+                                          context,
+                                          message:
+                                              'Cleared temporary override for "${currentApp.displayName}"',
+                                          type: AppToastType.info,
+                                        );
+                                      },
+                                      icon: const Icon(
+                                        Icons.refresh_rounded,
+                                        size: 16,
+                                      ),
+                                      label: const Text(
+                                        'Clear Temporary Override',
+                                      ),
+                                      style: TextButton.styleFrom(
+                                        foregroundColor: primaryCol,
+                                      ),
+                                    ),
+                                  ),
+                                )
+                              : const SizedBox.shrink(
+                                  key: ValueKey('clear-override-empty'),
+                                ),
                         ),
-                      ],
+                      ),
                     ],
                   );
 
@@ -549,56 +699,74 @@ class AppDetailsScreen extends StatelessWidget {
                       const SizedBox(height: 8),
 
                       // Multi-Schedule Rules List
-                      if (rules.isEmpty) ...[
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            vertical: 28,
-                            horizontal: 16,
-                          ),
-                          decoration: BoxDecoration(
-                            color: cardBg,
-                            borderRadius: BorderRadius.circular(16),
-                            border: Border.all(color: borderCol),
-                            boxShadow: [
-                              BoxShadow(
-                                color: Colors.black.withValues(
-                                  alpha: isDark ? 0.2 : 0.03,
-                                ),
-                                blurRadius: 4,
-                                offset: const Offset(0, 1),
-                              ),
-                            ],
-                          ),
-                          child: Column(
-                            children: [
-                              Icon(
-                                Icons.event_busy_rounded,
-                                color: textMuted,
-                                size: 36,
-                              ),
-                              const SizedBox(height: 10),
-                              Text(
-                                'No schedule rules configured',
-                                style: GoogleFonts.plusJakartaSans(
-                                  fontWeight: FontWeight.w700,
-                                  color: textMain,
-                                  fontSize: 15,
-                                ),
-                              ),
-                              const SizedBox(height: 4),
-                              Text(
-                                'Define custom quiet hours to automatically silence notifications.',
-                                style: GoogleFonts.plusJakartaSans(
-                                  fontSize: 13,
-                                  color: textMuted,
-                                ),
-                                textAlign: TextAlign.center,
-                              ),
-                            ],
-                          ),
-                        ),
-                      ] else ...[
-                        ...rules.map((rule) {
+                      AnimatedSize(
+                        duration: animDuration,
+                        curve: Curves.easeOutCubic,
+                        alignment: Alignment.topCenter,
+                        child: AnimatedSwitcher(
+                          duration: shortAnimDuration,
+                          switchInCurve: Curves.easeOut,
+                          switchOutCurve: Curves.easeIn,
+                          layoutBuilder: (currentChild, previousChildren) {
+                            return Stack(
+                              alignment: Alignment.topCenter,
+                              children: [...previousChildren, ?currentChild],
+                            );
+                          },
+                          child: rules.isEmpty
+                              ? Container(
+                                  key: const ValueKey('rules-empty-state'),
+                                  padding: const EdgeInsets.symmetric(
+                                    vertical: 28,
+                                    horizontal: 16,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: cardBg,
+                                    borderRadius: BorderRadius.circular(16),
+                                    border: Border.all(color: borderCol),
+                                    boxShadow: [
+                                      BoxShadow(
+                                        color: Colors.black.withValues(
+                                          alpha: isDark ? 0.2 : 0.03,
+                                        ),
+                                        blurRadius: 4,
+                                        offset: const Offset(0, 1),
+                                      ),
+                                    ],
+                                  ),
+                                  child: Column(
+                                    children: [
+                                      Icon(
+                                        Icons.event_busy_rounded,
+                                        color: textMuted,
+                                        size: 36,
+                                      ),
+                                      const SizedBox(height: 10),
+                                      Text(
+                                        'No schedule rules configured',
+                                        style: GoogleFonts.plusJakartaSans(
+                                          fontWeight: FontWeight.w700,
+                                          color: textMain,
+                                          fontSize: 15,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 4),
+                                      Text(
+                                        'Define custom quiet hours to automatically silence notifications.',
+                                        style: GoogleFonts.plusJakartaSans(
+                                          fontSize: 13,
+                                          color: textMuted,
+                                        ),
+                                        textAlign: TextAlign.center,
+                                      ),
+                                    ],
+                                  ),
+                                )
+                              : Column(
+                                  key: const ValueKey('rules-list-column'),
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  children: rules.map((rule) {
                           final isBlock =
                               rule.mode == ScheduleMode.blockDuring ||
                               rule.mode == ScheduleMode.allDayBlock;
@@ -622,24 +790,34 @@ class AppDetailsScreen extends StatelessWidget {
                               ? 'Silent Hold'
                               : 'Allow Window';
 
-                          return Container(
-                            margin: const EdgeInsets.only(bottom: 12),
-                            padding: const EdgeInsets.all(16),
-                            decoration: BoxDecoration(
-                              color: cardBg,
-                              borderRadius: BorderRadius.circular(16),
-                              border: Border.all(color: borderCol),
-                              boxShadow: [
-                                BoxShadow(
-                                  color: Colors.black.withValues(
-                                    alpha: isDark ? 0.2 : 0.03,
+                          return TactilePress(
+                            key: ValueKey('rule-card-${rule.id}'),
+                            child: AnimatedOpacity(
+                              opacity: rule.enabled ? 1.0 : 0.65,
+                              duration: shortAnimDuration,
+                              child: AnimatedContainer(
+                                duration: shortAnimDuration,
+                                margin: const EdgeInsets.only(bottom: 12),
+                                padding: const EdgeInsets.all(16),
+                                decoration: BoxDecoration(
+                                  color: cardBg,
+                                  borderRadius: BorderRadius.circular(16),
+                                  border: Border.all(
+                                    color: rule.enabled
+                                        ? borderCol
+                                        : borderCol.withValues(alpha: 0.6),
                                   ),
-                                  blurRadius: 4,
-                                  offset: const Offset(0, 1),
+                                  boxShadow: [
+                                    BoxShadow(
+                                      color: Colors.black.withValues(
+                                        alpha: isDark ? 0.2 : 0.03,
+                                      ),
+                                      blurRadius: 4,
+                                      offset: const Offset(0, 1),
+                                    ),
+                                  ],
                                 ),
-                              ],
-                            ),
-                            child: Column(
+                                child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Row(
@@ -651,7 +829,7 @@ class AppDetailsScreen extends StatelessWidget {
                                         onTap: () {
                                           Navigator.push(
                                             context,
-                                            MaterialPageRoute(
+                                            AppPageRoute(
                                               builder: (_) =>
                                                   ScheduleEditorScreen(
                                                     repository: repository,
@@ -802,53 +980,62 @@ class AppDetailsScreen extends StatelessWidget {
                                     Expanded(
                                       child: Row(
                                         children: [
-                                          Container(
-                                            padding: const EdgeInsets.symmetric(
-                                              horizontal: 8,
-                                              vertical: 3,
-                                            ),
-                                            decoration: BoxDecoration(
-                                              color: isBlock
-                                                  ? secondaryContainerCol
-                                                  : (isDark
-                                                        ? const Color(
-                                                            0xFF052E16,
-                                                          )
-                                                        : const Color(
-                                                            0xFFDCFCE7,
-                                                          )),
-                                              borderRadius:
-                                                  BorderRadius.circular(20),
-                                            ),
-                                            child: Row(
-                                              mainAxisSize: MainAxisSize.min,
-                                              children: [
-                                                Container(
-                                                  width: 5,
-                                                  height: 5,
-                                                  decoration: BoxDecoration(
-                                                    color: isBlock
-                                                        ? onSecondaryContainerCol
-                                                        : const Color(
-                                                            0xFF22C55E,
-                                                          ),
-                                                    shape: BoxShape.circle,
+                                          AnimatedSwitcher(
+                                            duration: shortAnimDuration,
+                                            child: Container(
+                                              key: ValueKey(
+                                                '${rule.id}-${rule.enabled}-$badgeLabel',
+                                              ),
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                    horizontal: 8,
+                                                    vertical: 3,
                                                   ),
-                                                ),
-                                                const SizedBox(width: 5),
-                                                Text(
-                                                  badgeLabel,
-                                                  style: GoogleFonts.plusJakartaSans(
-                                                    fontSize: 11.5,
-                                                    fontWeight: FontWeight.w700,
-                                                    color: isBlock
-                                                        ? onSecondaryContainerCol
-                                                        : const Color(
-                                                            0xFF16A34A,
-                                                          ),
+                                              decoration: BoxDecoration(
+                                                color: isBlock
+                                                    ? secondaryContainerCol
+                                                    : (isDark
+                                                          ? const Color(
+                                                              0xFF052E16,
+                                                            )
+                                                          : const Color(
+                                                              0xFFDCFCE7,
+                                                            )),
+                                                borderRadius:
+                                                    BorderRadius.circular(20),
+                                              ),
+                                              child: Row(
+                                                mainAxisSize: MainAxisSize.min,
+                                                children: [
+                                                  Container(
+                                                    width: 5,
+                                                    height: 5,
+                                                    decoration: BoxDecoration(
+                                                      color: isBlock
+                                                          ? onSecondaryContainerCol
+                                                          : const Color(
+                                                              0xFF22C55E,
+                                                            ),
+                                                      shape: BoxShape.circle,
+                                                    ),
                                                   ),
-                                                ),
-                                              ],
+                                                  const SizedBox(width: 5),
+                                                  Text(
+                                                    badgeLabel,
+                                                    style:
+                                                        GoogleFonts.plusJakartaSans(
+                                                          fontSize: 11.5,
+                                                          fontWeight:
+                                                              FontWeight.w700,
+                                                          color: isBlock
+                                                              ? onSecondaryContainerCol
+                                                              : const Color(
+                                                                  0xFF16A34A,
+                                                                ),
+                                                        ),
+                                                  ),
+                                                ],
+                                              ),
                                             ),
                                           ),
                                           const SizedBox(width: 8),
@@ -874,143 +1061,175 @@ class AppDetailsScreen extends StatelessWidget {
                                     Row(
                                       mainAxisSize: MainAxisSize.min,
                                       children: [
-                                        IconButton(
-                                          icon: Icon(
-                                            Icons.edit_outlined,
-                                            size: 18,
-                                            color: textMuted,
-                                          ),
-                                          tooltip: 'Edit Schedule',
-                                          onPressed: () {
-                                            Navigator.push(
-                                              context,
-                                              MaterialPageRoute(
-                                                builder: (_) =>
-                                                    ScheduleEditorScreen(
-                                                      repository: repository,
-                                                      targetApp: currentApp,
-                                                      existingRule: rule,
-                                                    ),
-                                              ),
-                                            );
-                                          },
-                                          constraints: const BoxConstraints(
-                                            minWidth: 32,
-                                            minHeight: 32,
-                                          ),
-                                          padding: EdgeInsets.zero,
-                                          style: const ButtonStyle(
-                                            tapTargetSize: MaterialTapTargetSize
-                                                .shrinkWrap,
+                                        TactilePress(
+                                          pressedScale: 0.96,
+                                          child: IconButton(
+                                            icon: Icon(
+                                              Icons.edit_outlined,
+                                              size: 18,
+                                              color: textMuted,
+                                            ),
+                                            tooltip: 'Edit Schedule',
+                                            onPressed: () {
+                                              Navigator.push(
+                                                context,
+                                                AppPageRoute(
+                                                  builder: (_) =>
+                                                      ScheduleEditorScreen(
+                                                        repository: repository,
+                                                        targetApp: currentApp,
+                                                        existingRule: rule,
+                                                      ),
+                                                ),
+                                              );
+                                            },
+                                            constraints: const BoxConstraints(
+                                              minWidth: 32,
+                                              minHeight: 32,
+                                            ),
+                                            padding: EdgeInsets.zero,
+                                            style: const ButtonStyle(
+                                              tapTargetSize:
+                                                  MaterialTapTargetSize
+                                                      .shrinkWrap,
+                                            ),
                                           ),
                                         ),
-                                        IconButton(
-                                          icon: const Icon(
-                                            Icons.delete_outline_rounded,
-                                            size: 18,
-                                            color: Color(0xFFEF4444),
-                                          ),
-                                          tooltip: 'Delete Rule',
-                                          onPressed: () async {
-                                            await repository.deleteRule(
-                                              rule.id,
-                                            );
-                                            if (!context.mounted) return;
-                                            AppToast.show(
-                                              context,
-                                              message: 'Schedule rule removed.',
-                                            );
-                                          },
-                                          constraints: const BoxConstraints(
-                                            minWidth: 32,
-                                            minHeight: 32,
-                                          ),
-                                          padding: EdgeInsets.zero,
-                                          alignment: Alignment.centerRight,
-                                          style: const ButtonStyle(
-                                            tapTargetSize: MaterialTapTargetSize
-                                                .shrinkWrap,
+                                        TactilePress(
+                                          pressedScale: 0.96,
+                                          child: IconButton(
+                                            icon: const Icon(
+                                              Icons.delete_outline_rounded,
+                                              size: 18,
+                                              color: Color(0xFFEF4444),
+                                            ),
+                                            tooltip: 'Delete Rule',
+                                            onPressed: () async {
+                                              await repository.deleteRule(
+                                                rule.id,
+                                              );
+                                              if (!context.mounted) return;
+                                              AppToast.show(
+                                                context,
+                                                message:
+                                                    'Schedule rule removed.',
+                                              );
+                                            },
+                                            constraints: const BoxConstraints(
+                                              minWidth: 32,
+                                              minHeight: 32,
+                                            ),
+                                            padding: EdgeInsets.zero,
+                                            alignment: Alignment.centerRight,
+                                            style: const ButtonStyle(
+                                              tapTargetSize:
+                                                  MaterialTapTargetSize
+                                                      .shrinkWrap,
+                                            ),
                                           ),
                                         ),
                                       ],
                                     ),
                                   ],
                                 ),
-                              ],
+                                ],
+                              ),
+                            ),
                             ),
                           );
-                        }),
-                      ],
-
-                      if (hasFullWeekBlock) ...[
-                        Container(
-                          key: const ValueKey('app-details-24-7-info-note'),
-                          margin: const EdgeInsets.only(bottom: 12),
-                          padding: const EdgeInsets.all(14),
-                          decoration: BoxDecoration(
-                            color: isDark
-                                ? AppTheme.darkSurfaceContainerHigh
-                                : AppTheme.lightSurfaceContainerHigh,
-                            borderRadius: BorderRadius.circular(14),
-                            border: Border.all(
-                              color: primaryCol.withValues(alpha: 0.35),
-                            ),
-                          ),
-                          child: Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Padding(
-                                padding: const EdgeInsets.only(top: 1),
-                                child: Icon(
-                                  Icons.info_outline_rounded,
-                                  size: 18,
-                                  color: primaryCol,
-                                ),
+                        }).toList(),
                               ),
-                              const SizedBox(width: 10),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      '24/7 silencing active',
-                                      style: GoogleFonts.plusJakartaSans(
-                                        fontSize: 13,
-                                        fontWeight: FontWeight.w700,
-                                        color: textMain,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 2),
-                                    Text(
-                                      'Notifications are cancelled immediately and saved to Activity rather than held for Catch-up Digest.',
-                                      style: GoogleFonts.plusJakartaSans(
-                                        fontSize: 12.5,
-                                        height: 1.4,
-                                        color: textMuted,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ],
-                          ),
                         ),
-                      ],
+                      ),
+
+                      AnimatedSize(
+                        duration: animDuration,
+                        curve: Curves.easeOutCubic,
+                        alignment: Alignment.topCenter,
+                        child: AnimatedSwitcher(
+                          duration: shortAnimDuration,
+                          child: hasFullWeekBlock
+                              ? Container(
+                                  key: const ValueKey(
+                                    'app-details-24-7-info-note',
+                                  ),
+                                  margin: const EdgeInsets.only(bottom: 12),
+                                  padding: const EdgeInsets.all(14),
+                                  decoration: BoxDecoration(
+                                    color: isDark
+                                        ? AppTheme.darkSurfaceContainerHigh
+                                        : AppTheme.lightSurfaceContainerHigh,
+                                    borderRadius: BorderRadius.circular(14),
+                                    border: Border.all(
+                                      color: primaryCol.withValues(alpha: 0.35),
+                                    ),
+                                  ),
+                                  child: Row(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Padding(
+                                        padding: const EdgeInsets.only(top: 1),
+                                        child: Icon(
+                                          Icons.info_outline_rounded,
+                                          size: 18,
+                                          color: primaryCol,
+                                        ),
+                                      ),
+                                      const SizedBox(width: 10),
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Text(
+                                              '24/7 silencing active',
+                                              style:
+                                                  GoogleFonts.plusJakartaSans(
+                                                    fontSize: 13,
+                                                    fontWeight: FontWeight.w700,
+                                                    color: textMain,
+                                                  ),
+                                            ),
+                                            const SizedBox(height: 2),
+                                            Text(
+                                              'Notifications are cancelled immediately and saved to Activity rather than held for Catch-up Digest.',
+                                              style:
+                                                  GoogleFonts.plusJakartaSans(
+                                                    fontSize: 12.5,
+                                                    height: 1.4,
+                                                    color: textMuted,
+                                                  ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                )
+                              : const SizedBox.shrink(
+                                  key: ValueKey('app-details-24-7-empty'),
+                                ),
+                        ),
+                      ),
 
                       const SizedBox(height: 12),
 
                       // Dashed "+ Add Schedule Rule" Card Button
-                      Semantics(
-                        button: true,
+                      TactilePress(
                         enabled: !hasFullWeekBlock,
-                        child: GestureDetector(
-                          key: const ValueKey('add-schedule-rule'),
+                        pressedScale: 0.97,
+                        child: Semantics(
+                          button: true,
+                          enabled: !hasFullWeekBlock,
+                          child: GestureDetector(
+                            key: const ValueKey('add-schedule-rule'),
                           onTap: hasFullWeekBlock
                               ? null
                               : () {
                                   Navigator.push(
                                     context,
-                                    MaterialPageRoute(
+                                    AppPageRoute(
                                       builder: (_) => ScheduleEditorScreen(
                                         repository: repository,
                                         targetApp: currentApp,
@@ -1106,49 +1325,53 @@ class AppDetailsScreen extends StatelessWidget {
                           ),
                         ),
                       ),
+                    ),
                     ],
                   );
 
                   // Destructive "Remove from Apps Page" Button
-                  final removeFromRulesButton = OutlinedButton.icon(
-                    onPressed: () async {
-                      await repository.deleteAppsAndRules([currentApp.id]);
-                      if (!context.mounted) return;
-                      AppToast.show(
-                        context,
-                        message:
-                            'Removed "${currentApp.displayName}" from Apps page!',
-                      );
-                      if (Navigator.of(context).canPop()) {
-                        Navigator.of(context).pop();
-                      } else {
-                        Navigator.of(context).pushReplacement(
-                          MaterialPageRoute(
-                            builder: (_) => MainNavigationShell(
-                              repository: repository,
-                              initialIndex: MainNavigationShell.rulesTab,
-                            ),
-                          ),
+                  final removeFromRulesButton = TactilePress(
+                    pressedScale: 0.97,
+                    child: OutlinedButton.icon(
+                      onPressed: () async {
+                        await repository.deleteAppsAndRules([currentApp.id]);
+                        if (!context.mounted) return;
+                        AppToast.show(
+                          context,
+                          message:
+                              'Removed "${currentApp.displayName}" from Apps page!',
                         );
-                      }
-                    },
-                    icon: const Icon(
-                      Icons.delete_sweep_rounded,
-                      size: 18,
-                      color: Color(0xFFEF4444),
-                    ),
-                    label: const Text(
-                      'Remove from Apps Page',
-                      style: TextStyle(color: Color(0xFFEF4444)),
-                    ),
-                    style: OutlinedButton.styleFrom(
-                      side: const BorderSide(
+                        if (Navigator.of(context).canPop()) {
+                          Navigator.of(context).pop();
+                        } else {
+                          Navigator.of(context).pushReplacement(
+                            AppPageRoute(
+                              builder: (_) => MainNavigationShell(
+                                repository: repository,
+                                initialIndex: MainNavigationShell.rulesTab,
+                              ),
+                            ),
+                          );
+                        }
+                      },
+                      icon: const Icon(
+                        Icons.delete_sweep_rounded,
+                        size: 18,
                         color: Color(0xFFEF4444),
-                        width: 1.0,
                       ),
-                      padding: const EdgeInsets.symmetric(vertical: 14),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(14),
+                      label: const Text(
+                        'Remove from Apps Page',
+                        style: TextStyle(color: Color(0xFFEF4444)),
+                      ),
+                      style: OutlinedButton.styleFrom(
+                        side: const BorderSide(
+                          color: Color(0xFFEF4444),
+                          width: 1.0,
+                        ),
+                        padding: const EdgeInsets.symmetric(vertical: 14),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14),
+                        ),
                       ),
                     ),
                   );
@@ -1341,16 +1564,20 @@ class AppDetailsScreen extends StatelessWidget {
                       child: Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          IconButton(
-                            onPressed: selectedHours > 2
-                                ? () => setDialogState(() => selectedHours--)
-                                : null,
-                            icon: const Icon(
-                              Icons.remove_circle_outline_rounded,
+                          TactilePress(
+                            pressedScale: 0.96,
+                            enabled: selectedHours > 2,
+                            child: IconButton(
+                              onPressed: selectedHours > 2
+                                  ? () => setDialogState(() => selectedHours--)
+                                  : null,
+                              icon: const Icon(
+                                Icons.remove_circle_outline_rounded,
+                              ),
+                              color: primaryCol,
+                              disabledColor: textMuted.withValues(alpha: 0.3),
+                              tooltip: 'Decrease 1 hour',
                             ),
-                            color: primaryCol,
-                            disabledColor: textMuted.withValues(alpha: 0.3),
-                            tooltip: 'Decrease 1 hour',
                           ),
                           Flexible(
                             child: Column(
@@ -1380,14 +1607,20 @@ class AppDetailsScreen extends StatelessWidget {
                               ],
                             ),
                           ),
-                          IconButton(
-                            onPressed: selectedHours < 24
-                                ? () => setDialogState(() => selectedHours++)
-                                : null,
-                            icon: const Icon(Icons.add_circle_outline_rounded),
-                            color: primaryCol,
-                            disabledColor: textMuted.withValues(alpha: 0.3),
-                            tooltip: 'Increase 1 hour',
+                          TactilePress(
+                            pressedScale: 0.96,
+                            enabled: selectedHours < 24,
+                            child: IconButton(
+                              onPressed: selectedHours < 24
+                                  ? () => setDialogState(() => selectedHours++)
+                                  : null,
+                              icon: const Icon(
+                                Icons.add_circle_outline_rounded,
+                              ),
+                              color: primaryCol,
+                              disabledColor: textMuted.withValues(alpha: 0.3),
+                              tooltip: 'Increase 1 hour',
+                            ),
                           ),
                         ],
                       ),
@@ -1399,38 +1632,44 @@ class AppDetailsScreen extends StatelessWidget {
               actions: [
                 Row(
                   children: [
-                    OutlinedButton(
-                      onPressed: () => Navigator.of(dialogContext).pop(),
-                      style: appDialogSecondaryStyle(context).copyWith(
-                        padding: const WidgetStatePropertyAll(
-                          EdgeInsets.symmetric(horizontal: 8, vertical: 14),
+                    TactilePress(
+                      pressedScale: 0.96,
+                      child: OutlinedButton(
+                        onPressed: () => Navigator.of(dialogContext).pop(),
+                        style: appDialogSecondaryStyle(context).copyWith(
+                          padding: const WidgetStatePropertyAll(
+                            EdgeInsets.symmetric(horizontal: 8, vertical: 14),
+                          ),
                         ),
+                        child: const Text('Cancel'),
                       ),
-                      child: const Text('Cancel'),
                     ),
                     const SizedBox(width: 8),
                     Expanded(
-                      child: FilledButton(
-                        onPressed: () async {
-                          Navigator.of(dialogContext).pop();
-                          await repository.setTemporaryMute(
-                            appId: app.id,
-                            duration: Duration(hours: selectedHours),
-                          );
-                          if (!context.mounted) return;
-                          AppToast.show(
-                            context,
-                            message:
-                                'Muted "${app.displayName}" for $selectedHours hours',
-                          );
-                        },
-                        child: Text(
-                          'Mute for $selectedHours hrs',
-                          textAlign: TextAlign.center,
-                        ),
-                        style: appDialogPrimaryStyle(context).copyWith(
-                          padding: const WidgetStatePropertyAll(
-                            EdgeInsets.symmetric(horizontal: 8, vertical: 14),
+                      child: TactilePress(
+                        pressedScale: 0.96,
+                        child: FilledButton(
+                          onPressed: () async {
+                            Navigator.of(dialogContext).pop();
+                            await repository.setTemporaryMute(
+                              appId: app.id,
+                              duration: Duration(hours: selectedHours),
+                            );
+                            if (!context.mounted) return;
+                            AppToast.show(
+                              context,
+                              message:
+                                  'Muted "${app.displayName}" for $selectedHours hours',
+                            );
+                          },
+                          style: appDialogPrimaryStyle(context).copyWith(
+                            padding: const WidgetStatePropertyAll(
+                              EdgeInsets.symmetric(horizontal: 8, vertical: 14),
+                            ),
+                          ),
+                          child: Text(
+                            'Mute for $selectedHours hrs',
+                            textAlign: TextAlign.center,
                           ),
                         ),
                       ),
@@ -1457,9 +1696,11 @@ class AppDetailsScreen extends StatelessWidget {
     IconData? icon,
   }) {
     return Expanded(
-      child: GestureDetector(
-        onTap: onTap,
-        child: Container(
+      child: TactilePress(
+        pressedScale: 0.95,
+        child: GestureDetector(
+          onTap: onTap,
+          child: Container(
           height: 48,
           padding: const EdgeInsets.symmetric(horizontal: 8),
           decoration: BoxDecoration(
@@ -1500,6 +1741,7 @@ class AppDetailsScreen extends StatelessWidget {
           ),
         ),
       ),
+    ),
     );
   }
 }

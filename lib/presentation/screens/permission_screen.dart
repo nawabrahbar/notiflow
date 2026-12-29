@@ -2,8 +2,11 @@ import 'package:flutter/material.dart';
 import '../../data/repositories/schedule_repository.dart';
 import '../../platform/notification_platform_interface.dart';
 import '../../platform/platform_factory.dart';
+import '../theme/app_page_route.dart';
 import '../theme/app_theme.dart';
+import '../theme/presentation_motion.dart';
 import '../widgets/stitch_header.dart';
+import '../widgets/tactile_press.dart';
 import '../widgets/app_toast.dart';
 import 'main_navigation_shell.dart';
 
@@ -64,7 +67,7 @@ class _PermissionScreenState extends State<PermissionScreen> with WidgetsBinding
     if (granted && mounted) {
       AppToast.show(context, message: 'Access Restored · Focus Shield Online');
       Navigator.of(context).pushReplacement(
-        MaterialPageRoute(
+        AppPageRoute(
           builder: (_) => MainNavigationShell(
             repository: widget.repository,
             showRestorationBanner: true,
@@ -379,79 +382,131 @@ class _PermissionScreenState extends State<PermissionScreen> with WidgetsBinding
                               style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppTheme.onSurface),
                             ),
                           ),
-                          Icon(
-                            _isOemAccordionExpanded ? Icons.expand_less_rounded : Icons.expand_more_rounded,
-                            color: AppTheme.onSurfaceVariant,
+                          AnimatedSwitcher(
+                            duration: PresentationMotion.reduce(context)
+                                ? Duration.zero
+                                : const Duration(milliseconds: 200),
+                            switchInCurve: Curves.easeOutCubic,
+                            switchOutCurve: Curves.easeInCubic,
+                            child: Icon(
+                              _isOemAccordionExpanded
+                                  ? Icons.expand_less_rounded
+                                  : Icons.expand_more_rounded,
+                              key: ValueKey(_isOemAccordionExpanded),
+                              color: AppTheme.onSurfaceVariant,
+                            ),
                           ),
                         ],
                       ),
                     ),
                   ),
-                  if (_isOemAccordionExpanded)
-                    Padding(
-                      padding: const EdgeInsets.only(left: 16, right: 16, bottom: 16),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Text(
-                            'Custom battery managers on One UI, MIUI, and OxygenOS aggressively terminate dormant listener services during deep sleep.',
-                            style: TextStyle(fontSize: 12, color: AppTheme.onSurfaceVariant, height: 1.35),
-                          ),
-                          const SizedBox(height: 10),
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                            decoration: BoxDecoration(
-                              color: AppTheme.surfaceContainerLowest,
-                              borderRadius: BorderRadius.circular(10),
+                  AnimatedSize(
+                    duration: PresentationMotion.reduce(context)
+                        ? Duration.zero
+                        : const Duration(milliseconds: 200),
+                    curve: Curves.easeOutCubic,
+                    alignment: Alignment.topCenter,
+                    child: _isOemAccordionExpanded
+                        ? Padding(
+                            padding: const EdgeInsets.only(
+                              left: 16,
+                              right: 16,
+                              bottom: 16,
                             ),
-                            child: Row(
-                              children: const [
-                                Icon(Icons.check_circle_rounded, size: 16, color: AppTheme.primaryTeal),
-                                SizedBox(width: 8),
-                                Expanded(
-                                  child: Text(
-                                    'Set App Battery Usage to ‘Unrestricted’',
-                                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppTheme.onSurface),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Text(
+                                  'Custom battery managers on One UI, MIUI, and OxygenOS aggressively terminate dormant listener services during deep sleep.',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: AppTheme.onSurfaceVariant,
+                                    height: 1.35,
+                                  ),
+                                ),
+                                const SizedBox(height: 10),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 12,
+                                    vertical: 8,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: AppTheme.surfaceContainerLowest,
+                                    borderRadius: BorderRadius.circular(10),
+                                  ),
+                                  child: Row(
+                                    children: const [
+                                      Icon(
+                                        Icons.check_circle_rounded,
+                                        size: 16,
+                                        color: AppTheme.primaryTeal,
+                                      ),
+                                      SizedBox(width: 8),
+                                      Expanded(
+                                        child: Text(
+                                          'Set App Battery Usage to ‘Unrestricted’',
+                                          style: TextStyle(
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.w700,
+                                            color: AppTheme.onSurface,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
                                   ),
                                 ),
                               ],
                             ),
-                          ),
-                        ],
-                      ),
-                    ),
+                          )
+                        : const SizedBox.shrink(),
+                  ),
                 ],
               ),
             ),
             const SizedBox(height: 20),
 
             // Interactive Action Buttons
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppTheme.primaryTeal,
-                foregroundColor: Colors.white,
-                padding: const EdgeInsets.symmetric(vertical: 14),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-              ),
-              onPressed: _openSettings,
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: const [
-                  Text('Open Android Settings', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
-                  SizedBox(width: 8),
-                  Icon(Icons.open_in_new_rounded, size: 18),
-                ],
+            TactilePress(
+              pressedScale: 0.97,
+              child: ElevatedButton(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppTheme.primaryTeal,
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(vertical: 14),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                ),
+                onPressed: _openSettings,
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: const [
+                    Text(
+                      'Open Android Settings',
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    SizedBox(width: 8),
+                    Icon(Icons.open_in_new_rounded, size: 18),
+                  ],
+                ),
               ),
             ),
             const SizedBox(height: 8),
-            OutlinedButton(
-              style: OutlinedButton.styleFrom(
-                foregroundColor: AppTheme.onSurface,
-                side: const BorderSide(color: AppTheme.outlineVariant),
-                padding: const EdgeInsets.symmetric(vertical: 13),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-              ),
-              onPressed: _checkPermission,
+            TactilePress(
+              pressedScale: 0.97,
+              child: OutlinedButton(
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: AppTheme.onSurface,
+                  side: const BorderSide(color: AppTheme.outlineVariant),
+                  padding: const EdgeInsets.symmetric(vertical: 13),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                ),
+                onPressed: _checkPermission,
               child: _isChecking
                   ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: AppTheme.primaryTeal))
                   : Row(
@@ -462,6 +517,7 @@ class _PermissionScreenState extends State<PermissionScreen> with WidgetsBinding
                         Text('Re-check Permission Status', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
                       ],
                     ),
+              ),
             ),
             const SizedBox(height: 12),
             const Center(

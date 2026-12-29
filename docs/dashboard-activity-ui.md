@@ -45,6 +45,32 @@ effect settles when Dashboard is inactive and is skipped when the platform
 requests reduced motion or Appearance → Animations is Off. The existing greeting text and time ranges remain
 unchanged. See the [animation protocol](animation-protocol.md).
 
+## Quick Mute and summary motion
+
+Quick Mute smoothly morphs (scale + fade + size over 320 ms) from the duration
+choices into the active sanctuary panel, and reverses cleanly on ending, expiry
+or interruption. When Quick Mute activates, extends, or returns to the
+foreground, its paused-bell icon plays a calm two-cycle breathing aura over
+1.6 s before settling to rest.
+Its remaining-progress bar eases to a changed value over 250 ms, including
+after an extension. The countdown and progress continue to update when
+decorative animations are disabled.
+
+Dashboard sections enter with a brief staggered cascade (45 ms step, 10 dp
+rise), metric counts roll vertically like an odometer while exposing the final
+value to accessibility services, and interactive cards and Quick Mute pills
+respond with tactile press-down spring feedback (`TactilePress`).
+
+The Digest title crossfades over 220 ms when its count or state changes. A
+520 ms, one-time icon highlight and gentle tilt mark an increase after a
+successful initial load. Errors and recovery do not imply new notifications.
+The accessibility label always exposes the current title, not an outgoing
+value. The Weekly Insights card keeps its `Icons.insights_rounded` icon with a
+subtle 520 ms entrance rise when the Dashboard becomes active.
+These effects settle immediately when Dashboard is inactive, the platform
+requests reduced motion, or Appearance → Animations is Off. They do not
+change card navigation or the underlying data.
+
 ## Navigation and details
 
 Phone and tablet navigation is **Dashboard | Apps | Activity | Settings**.
@@ -58,14 +84,17 @@ than stacking the old fixed bottom spacers on top of the overlay clearance.
 Apps actions (including Apply rules and selection deletion) and Activity's
 History Manage apps action float above the navigation pill, not underneath it.
 Settings category pages opened as separate routes retain their own spacing.
+Switching top-level tabs plays a subtle 220 ms crossfade and 8 dp upward glide
+while keeping each tab's state in the `IndexedStack`.
 The phone navigation uses one selection highlight that slides beneath the
-destination's icon and label over 500 ms with `easeInOutCubic`, matching the
-Apps Rules/History selector. Icon and label colors transition with the slide.
+destination's icon and label over 320 ms with `easeOutCubic`, with tactile
+press feedback on tap. Icon and label colors transition with the slide.
 At Dashboard and Settings, the highlight's outer side gap matches its top and
 bottom gaps, keeping its rounded corners aligned with the navigation pill.
 Page switching and selected accessibility semantics update immediately;
 rapid selections redirect the in-progress slide. Platform reduced motion or
-Appearance → Animations Off shows the final highlight and colors immediately.
+Appearance → Animations Off shows the final highlight, tab and colors
+immediately.
 The tablet rail is unchanged.
 The Apps page header is **Apps**. Its Rules and History tabs have no counts or
 selected checkmark and default to Rules on each visit. Rules groups managed apps
@@ -148,10 +177,11 @@ a sender-row pill.
 Both shortcuts open the shared Add or Edit VIP editor without navigating to
 Settings.
 
-Expanded Digest entries show their time below the app icon, to the left of the
-sender. Sender and message alignment stays unchanged at normal text sizes.
-The time column expands when needed for enlarged text. The entry keeps its
-existing open and notification-details actions.
+Expanded Digest entries center their time below the app icon when it fits
+beside the sender, keeping the sender and message aligned with the app name.
+The time column expands when a longer label or enlarged text needs more room,
+avoiding overlap. The entry keeps its existing open and notification-details
+actions.
 The phone Activity section heading and Clear Log action wrap when needed.
 
 In **Apps → Rules**, apps with Permanent / Always Block (`allDayBlock`) rules
@@ -242,6 +272,8 @@ truncate). During an active global mute they are replaced by a green status
 panel with **All apps muted**, an ACTIVE badge, remaining time, end time and a
 remaining-duration progress indicator. **+15m** extends the existing mute;
 **End now** ends it. Buttons stack on narrow layouts or with large text.
+The active panel uses compact vertical padding and progress-bar spacing to
+reduce the height difference from the presets, without enforcing a fixed height.
 Existing global-mute behavior and call limitations remain unchanged.
 
 Tapping **Overnight** during the configured window (default `9:00 PM` –

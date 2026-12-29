@@ -4,6 +4,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../theme/app_theme.dart';
 import 'bottom_sheet_constraints.dart';
+import 'tactile_press.dart';
 
 enum WhatsNewDestination {
   history,
@@ -141,11 +142,15 @@ class _WhatsNewSheetState extends State<_WhatsNewSheet> {
                         ),
                       ),
                     ),
-                    IconButton(
-                      key: const ValueKey('whats-new-close'),
-                      tooltip: 'Close',
-                      onPressed: () => Navigator.pop(context),
-                      icon: const Icon(Icons.close_rounded),
+                    TactilePress(
+                      pressedScale: 0.96,
+                      enabled: true,
+                      child: IconButton(
+                        key: const ValueKey('whats-new-close'),
+                        tooltip: 'Close',
+                        onPressed: () => Navigator.pop(context),
+                        icon: const Icon(Icons.close_rounded),
+                      ),
                     ),
                   ],
                 ),
@@ -327,16 +332,20 @@ class _WhatsNewSheetState extends State<_WhatsNewSheet> {
                         : _highlights(context),
                   ),
                 const SizedBox(height: 12),
-                FilledButton(
-                  key: const ValueKey('whats-new-done'),
-                  onPressed: () => Navigator.pop(context),
-                  style: FilledButton.styleFrom(
-                    backgroundColor: accent,
-                    foregroundColor: dark
-                        ? AppTheme.darkOnPrimary
-                        : AppTheme.lightOnPrimary,
+                TactilePress(
+                  pressedScale: 0.96,
+                  enabled: true,
+                  child: FilledButton(
+                    key: const ValueKey('whats-new-done'),
+                    onPressed: () => Navigator.pop(context),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: accent,
+                      foregroundColor: dark
+                          ? AppTheme.darkOnPrimary
+                          : AppTheme.lightOnPrimary,
+                    ),
+                    child: const Text('Done'),
                   ),
-                  child: const Text('Done'),
                 ),
               ],
             ),
@@ -543,18 +552,22 @@ class _WhatsNewSheetState extends State<_WhatsNewSheet> {
                   ),
                 ),
                 if (action != null && destination != null)
-                  TextButton(
-                    key: ValueKey('whats-new-${destination.name}'),
-                    onPressed: () => Navigator.pop(context, destination),
-                    style: TextButton.styleFrom(
-                      foregroundColor: accent,
-                      padding: EdgeInsets.zero,
-                      alignment: Alignment.centerLeft,
-                    ),
-                    child: Text(
-                      action,
-                      style: GoogleFonts.plusJakartaSans(
-                        fontWeight: FontWeight.w700,
+                  TactilePress(
+                    pressedScale: 0.96,
+                    enabled: true,
+                    child: TextButton(
+                      key: ValueKey('whats-new-${destination.name}'),
+                      onPressed: () => Navigator.pop(context, destination),
+                      style: TextButton.styleFrom(
+                        foregroundColor: accent,
+                        padding: EdgeInsets.zero,
+                        alignment: Alignment.centerLeft,
+                      ),
+                      child: Text(
+                        action,
+                        style: GoogleFonts.plusJakartaSans(
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
                     ),
                   ),

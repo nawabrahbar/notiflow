@@ -8,7 +8,6 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'data/repositories/schedule_repository.dart';
 import 'platform/android_notification_platform.dart';
-import 'platform/platform_factory.dart';
 import 'presentation/screens/main_navigation_shell.dart';
 import 'presentation/screens/onboarding_screen.dart';
 import 'presentation/screens/permission_screen.dart';
@@ -112,8 +111,11 @@ Future<Widget> resolveStartScreen(
   if (!(prefs.getBool('pref_onboarding_completed') ?? false)) {
     return OnboardingScreen(repository: repository);
   }
-  final isGranted =
-      await PlatformFactory.createPlatformService().isNotificationAccessGranted();
+  final results = await Future.wait<Object?>([
+    repository.refreshNotificationAccess(force: true),
+    repository.refreshDigestSettings(force: true),
+  ]);
+  final isGranted = results[0] as bool;
   if (!isGranted) {
     return PermissionScreen(repository: repository, isInitialSetup: false);
   }
