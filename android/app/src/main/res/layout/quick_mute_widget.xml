@@ -4,96 +4,117 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:contentDescription="@string/quick_mute_widget_description">
-  <LinearLayout
-    android:id="@+id/quick_mute_card"
-    android:layout_width="match_parent"
-    android:layout_height="40dp"
-    android:layout_gravity="top"
-    android:padding="4dp"
-    android:background="@drawable/quick_mute_widget_background_light"
-    android:orientation="vertical">
     <LinearLayout
-        android:id="@+id/quick_mute_content"
         android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_weight="1"
-        android:orientation="horizontal"
-        android:gravity="center_vertical">
+        android:layout_height="wrap_content"
+        android:layout_gravity="center_vertical"
+        android:orientation="vertical">
+        <!-- Keep the tap area taller than the visible card when the host allows. -->
+        <FrameLayout
+            android:id="@+id/quick_mute_row"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:layout_weight="1">
+            <FrameLayout
+                android:id="@+id/quick_mute_card"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center_vertical"
+                android:minHeight="44dp"
+                android:background="@drawable/quick_mute_widget_background_light" />
+            <TextView
+                android:id="@+id/quick_mute_status"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center"
+                android:gravity="center"
+                android:paddingHorizontal="8dp"
+                android:maxLines="1"
+                android:ellipsize="end"
+                android:includeFontPadding="false"
+                android:visibility="gone"
+                android:text="@string/quick_mute_widget_open_app"
+                android:textSize="12sp" />
+            <LinearLayout
+                android:id="@+id/quick_mute_buttons"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:baselineAligned="false"
+                android:orientation="horizontal"
+                android:gravity="center_vertical">
+                <ImageView
+                    android:id="@+id/quick_mute_badge"
+                    android:layout_width="34dp"
+                    android:layout_height="34dp"
+                    android:layout_marginStart="@dimen/quick_mute_icon_inset"
+                    android:padding="7dp"
+                    android:background="@drawable/quick_mute_widget_badge_light"
+                    android:src="@drawable/quick_mute_widget_bell"
+                    android:importantForAccessibility="no" />
+                <TextView
+                    android:id="@+id/quick_mute_target_1"
+                    style="@style/QuickMutePreset"
+                    android:text="@string/quick_mute_widget_15" />
+                <FrameLayout
+                    android:id="@+id/quick_mute_divider"
+                    style="@style/QuickMuteDivider" />
+                <TextView
+                    android:id="@+id/quick_mute_target_2"
+                    style="@style/QuickMutePreset"
+                    android:text="@string/quick_mute_widget_30" />
+                <FrameLayout
+                    android:id="@+id/quick_mute_divider_2"
+                    style="@style/QuickMuteDivider" />
+                <TextView
+                    android:id="@+id/quick_mute_target_3"
+                    style="@style/QuickMutePreset"
+                    android:text="@string/quick_mute_widget_60" />
+                <LinearLayout
+                    android:id="@+id/quick_mute_end"
+                    android:layout_width="48dp"
+                    android:layout_height="match_parent"
+                    android:layout_weight="4"
+                    android:visibility="gone"
+                    android:focusable="true"
+                    android:orientation="horizontal"
+                    android:gravity="center_vertical">
+                    <Chronometer
+                        android:id="@+id/quick_mute_button_countdown"
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_weight="1"
+                        android:gravity="center"
+                        android:maxLines="1"
+                        android:includeFontPadding="false"
+                        android:fontFeatureSettings="tnum"
+                        android:textStyle="bold" />
+                    <ImageView
+                        android:id="@+id/quick_mute_stop"
+                        android:layout_width="34dp"
+                        android:layout_height="34dp"
+                        android:layout_marginEnd="@dimen/quick_mute_icon_inset"
+                        android:padding="11dp"
+                        android:background="@drawable/quick_mute_widget_end_light"
+                        android:src="@drawable/quick_mute_widget_stop"
+                        android:importantForAccessibility="no" />
+                </LinearLayout>
+            </LinearLayout>
+        </FrameLayout>
         <TextView
-            android:id="@+id/quick_mute_status"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
+            android:id="@+id/quick_mute_caption"
+            android:layout_width="match_parent"
+            android:layout_height="12dp"
             android:gravity="center"
+            android:includeFontPadding="false"
+            android:importantForAccessibility="no"
             android:maxLines="1"
             android:ellipsize="end"
-            android:includeFontPadding="false"
-            android:visibility="gone"
-            android:textColor="#50453B"
-            android:textSize="12sp" />
-        <LinearLayout
-            android:id="@+id/quick_mute_buttons"
-            android:layout_width="0dp"
-            android:layout_height="match_parent"
-            android:layout_weight="2"
-            android:orientation="horizontal"
-            android:gravity="center_vertical">
-            <LinearLayout
-                android:id="@+id/quick_mute_button_1"
-                android:layout_width="0dp"
-                android:layout_height="match_parent"
-                android:layout_weight="1"
-                android:gravity="center"
-                android:orientation="horizontal"
-                android:focusable="true"
-                android:background="@drawable/quick_mute_widget_button_light">
-                <ImageView
-                    android:id="@+id/quick_mute_icon_1"
-                    android:layout_width="16dp"
-                    android:layout_height="18dp"
-                    android:src="@drawable/quick_mute_widget_bell"
-                    android:importantForAccessibility="no" />
-                <TextView
-                    android:id="@+id/quick_mute_label_1"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:maxLines="1"
-                    android:text="@string/quick_mute_widget_15"
-                    android:textColor="#7D562D"
-                    android:textSize="16sp"
-                    android:paddingStart="4dp"
-                    android:textStyle="bold"
-                    android:importantForAccessibility="no" />
-            </LinearLayout>
-            <LinearLayout
-                android:id="@+id/quick_mute_button_2"
-                android:layout_width="0dp"
-                android:layout_height="match_parent"
-                android:layout_weight="1"
-                android:layout_marginStart="2dp"
-                android:gravity="center"
-                android:orientation="horizontal"
-                android:focusable="true"
-                android:background="@drawable/quick_mute_widget_button_light">
-                <ImageView
-                    android:id="@+id/quick_mute_icon_2"
-                    android:layout_width="16dp"
-                    android:layout_height="18dp"
-                    android:src="@drawable/quick_mute_widget_bell"
-                    android:importantForAccessibility="no" />
-                <TextView
-                    android:id="@+id/quick_mute_label_2"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:maxLines="1"
-                    android:text="@string/quick_mute_widget_30"
-                    android:textColor="#7D562D"
-                    android:textSize="16sp"
-                    android:paddingStart="4dp"
-                    android:textStyle="bold"
-                    android:importantForAccessibility="no" />
-            </LinearLayout>
-        </LinearLayout>
+            android:fontFamily="sans-serif-medium"
+            android:text="@string/quick_mute_widget_caption"
+            android:textSize="10dp"
+            android:textColor="@android:color/white"
+            android:shadowColor="#B3000000"
+            android:shadowDy="1"
+            android:shadowRadius="3" />
     </LinearLayout>
-  </LinearLayout>
 </FrameLayout>

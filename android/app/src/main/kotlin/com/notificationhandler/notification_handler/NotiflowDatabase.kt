@@ -1307,6 +1307,26 @@ class NotiflowDatabase private constructor(context: Context, prepared: PreparedD
         }
     }
 
+    /** Only count visible Activity rows. A nearby real message supersedes its group summary. */
+    private val visibleActivityRow =
+        "(e.is_group_summary = 0 OR e.suppressed_summary_revision IS NULL OR e.suppressed_summary_revision != e.activity_revision) " +
+            "AND NOT (e.is_group_summary = 1 AND EXISTS (" +
+            "SELECT 1 FROM notification_events s WHERE s.package_name = e.package_name AND s.user_id = e.user_id AND s.is_group_summary = 0 " +
+            "AND s.post_time_ms BETWEEN e.post_time_ms - ? AND e.post_time_ms + ?))"
+
+    @Synchronized
+    internal fun widgetUnreadCount(): Int = readableDatabase.rawQuery(
+        "SELECT COUNT(*) FROM notification_events e JOIN rule_windows w ON e.window_id = w.id " +
+            "WHERE e.is_group_summary = 0 AND e.digest_read = 0", null
+    ).use { it.moveToFirst(); it.getInt(0) }
+
+    @Synchronized
+    internal fun widgetSilencedCount(startMs: Long, nowMs: Long): Int = readableDatabase.rawQuery(
+        "SELECT COUNT(*) FROM notification_events e WHERE e.post_time_ms BETWEEN ? AND ? " +
+            "AND e.action != 'allowed' AND $visibleActivityRow",
+        arrayOf(startMs.toString(), nowMs.toString(), SUMMARY_SIBLING_MS.toString(), SUMMARY_SIBLING_MS.toString())
+    ).use { it.moveToFirst(); it.getInt(0) }
+
     /** Activity log JSON (newest first) in the shape the Flutter Activity screen expects. */
     @Synchronized
     fun getEventsJson(sinceMs: Long): String {
@@ -1317,10 +1337,7 @@ class NotiflowDatabase private constructor(context: Context, prepared: PreparedD
             "SELECT id, package_name, app_name, title, message, sub_text, category, post_time_ms, action, " +
                 "reason, rule_name, time_window, window_id, delivery, conversation_key, history_only, notification_key, user_id, activity_revision, " +
                 "sender_name FROM notification_events e " +
-                "WHERE post_time_ms >= ? AND (is_group_summary = 0 OR suppressed_summary_revision IS NULL OR suppressed_summary_revision != activity_revision) " +
-                "AND NOT (is_group_summary = 1 AND EXISTS (" +
-                "SELECT 1 FROM notification_events s WHERE s.package_name = e.package_name AND s.user_id = e.user_id AND s.is_group_summary = 0 " +
-                "AND s.post_time_ms BETWEEN e.post_time_ms - ? AND e.post_time_ms + ?)) " +
+                "WHERE post_time_ms >= ? AND $visibleActivityRow " +
                 "ORDER BY post_time_ms DESC, id DESC",
             arrayOf(sinceMs.toString(), SUMMARY_SIBLING_MS.toString(), SUMMARY_SIBLING_MS.toString())
         ).use { c ->

@@ -215,6 +215,10 @@ class AndroidNotificationBridge(
         }
     }
 
+    fun notifyOpenWidget() {
+        mainHandler.post { methodChannel.invokeMethod("openWidget", null) }
+    }
+
     /** Tells Flutter a digest notification was tapped; Flutter then consumes the pending open. */
     fun notifyOpenDigest() {
         mainHandler.post {
@@ -507,7 +511,7 @@ class AndroidNotificationBridge(
                             result.error("RESET_ERROR", "Could not reset local data", e.message)
                         }
                     } finally {
-                        NativeScheduleStore.onActivityUpdatedListener?.invoke()
+                        NativeScheduleStore.notifyActivityUpdated(context)
                     }
                 }
             }
@@ -577,6 +581,9 @@ class AndroidNotificationBridge(
             "setAppThemeMode" -> {
                 AppThemePrefs.setMode(context, activity, call.argument<String>("mode") ?: AppThemePrefs.SYSTEM)
                 result.success(null)
+            }
+            "consumePendingWidgetDestination" -> {
+                result.success((activity as? MainActivity)?.consumePendingWidgetDestination())
             }
             "consumePendingDigestOpen" -> {
                 result.success((activity as? MainActivity)?.consumePendingDigestOpen() ?: false)
@@ -684,7 +691,7 @@ class AndroidNotificationBridge(
                             snapshot, activityPackages.toSet(), categories.toSet(), activityReplace,
                             insightsPackages.toSet(), insightsReplace, System.currentTimeMillis()
                         )
-                        NativeScheduleStore.onActivityUpdatedListener?.invoke()
+                        NativeScheduleStore.notifyActivityUpdated(context)
                         mainHandler.post { result.success(output.toString()) }
                     } catch (e: Exception) {
                         mainHandler.post { result.error("BACKUP_RESTORE_ERROR", "Could not restore selected local data", e.message) }
@@ -743,7 +750,7 @@ class AndroidNotificationBridge(
                                 null
                             }
                         }
-                        if (call.method != "getInsights") NativeScheduleStore.onActivityUpdatedListener?.invoke()
+                        if (call.method != "getInsights") NativeScheduleStore.notifyActivityUpdated(context)
                         mainHandler.post { result.success(output) }
                     } catch (e: Exception) {
                         mainHandler.post { result.error("INSIGHTS_ERROR", "Could not complete local activity operation", e.message) }

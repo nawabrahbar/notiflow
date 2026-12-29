@@ -1,0 +1,133 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/large_overview_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:paddingLeft="8dp"
+    android:paddingRight="8dp"
+    android:paddingTop="8dp"
+    android:paddingBottom="3dp"
+    android:background="@drawable/quick_mute_widget_background_light">
+
+    <LinearLayout
+        android:id="@+id/large_overview_metrics"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:baselineAligned="false"
+        android:background="@drawable/quick_mute_widget_badge_dark">
+        <TextView
+            android:id="@+id/large_overview_silenced"
+            style="@style/LargeOverviewMetric"
+            android:text="@string/large_overview_silenced" />
+        <FrameLayout
+            android:id="@+id/large_overview_metric_divider"
+            style="@style/QuickMuteDivider"
+            android:layout_height="28dp" />
+        <TextView
+            android:id="@+id/large_overview_digest"
+            style="@style/LargeOverviewMetric"
+            android:text="@string/large_overview_unread" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:id="@+id/large_overview_apps"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:orientation="vertical"
+        android:focusable="true">
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:orientation="vertical"
+            android:gravity="center_vertical"
+            android:paddingLeft="6dp"
+            android:paddingRight="6dp">
+            <LinearLayout
+                android:id="@+id/large_overview_app_heading"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:minHeight="26dp"
+                android:orientation="horizontal"
+                android:baselineAligned="false"
+                android:gravity="center_vertical">
+                <TextView
+                    android:id="@+id/large_overview_muted_count"
+                    style="@style/LargeOverviewText"
+                    android:layout_marginEnd="7dp"
+                    android:importantForAccessibility="no"
+                    android:textStyle="bold"
+                    android:textSize="19sp"
+                    android:text="@string/large_overview_unknown" />
+                <TextView
+                    android:id="@+id/large_overview_muted_label"
+                    style="@style/LargeOverviewText"
+                    android:layout_width="0dp"
+                    android:layout_weight="1"
+                    android:textStyle="bold"
+                    android:text="@string/large_overview_muted" />
+                <TextView
+                    android:id="@+id/large_overview_more"
+                    style="@style/LargeOverviewText"
+                    android:fontFamily="sans-serif-medium"
+                    android:visibility="gone" />
+            </LinearLayout>
+            <LinearLayout
+                android:id="@+id/large_overview_rows"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:visibility="gone" />
+            <TextView
+                android:id="@+id/large_overview_empty"
+                style="@style/LargeOverviewText"
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1"
+                android:gravity="center"
+                android:text="@string/large_overview_see_apps" />
+        </LinearLayout>
+        <LinearLayout
+            android:id="@+id/large_overview_next_strip"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="1dp"
+            android:minHeight="22dp"
+            android:background="@drawable/quick_mute_widget_badge_dark"
+            android:paddingLeft="6dp"
+            android:paddingRight="6dp"
+            android:orientation="horizontal"
+            android:baselineAligned="false"
+            android:gravity="center_vertical">
+            <TextView
+                android:id="@+id/large_overview_next"
+                style="@style/LargeOverviewText"
+                android:layout_marginEnd="7dp"
+                android:textStyle="bold"
+                android:text="@string/large_overview_next_preview" />
+            <TextView
+                android:id="@+id/large_overview_next_name"
+                style="@style/LargeOverviewText"
+                android:layout_width="0dp"
+                android:layout_weight="1"
+                android:layout_marginEnd="6dp"
+                android:fontFamily="sans-serif-medium" />
+            <TextView
+                android:id="@+id/large_overview_change"
+                style="@style/LargeOverviewText" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <FrameLayout
+        android:id="@+id/large_overview_controls"
+        android:layout_width="match_parent"
+        android:layout_height="48dp"
+        android:layout_marginStart="4dp"
+        android:layout_marginEnd="4dp">
+        <include layout="@layout/quick_mute_widget" />
+    </FrameLayout>
+</LinearLayout>

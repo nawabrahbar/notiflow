@@ -172,12 +172,23 @@ while loading. Do not expose package identifiers as fallback names.
 
 ## Android surfaces
 
-- `android/app/src/main/res/layout/quick_mute_widget.xml` and its button
-  variants, drawables and `QuickMuteWidgetProvider.kt` render the native
+- `android/app/src/main/res/layout/quick_mute_widget.xml`, its drawables
+  and `QuickMuteWidgetProvider.kt` render the native
   launcher widget, not Flutter widgets. It is a non-resizable requested 3×1
-  shortcut with two controls, 12 dp corners, theme-aware states and native
-  accessibility descriptions. Exact state and sizing behavior is in
-  [Quick Mute widget](quick-mute-widget.md); launchers own placement and labels.
+  shortcut with a 44 dp rounded rectangle and three equal presets
+  (**15m**, **30m**, **1hr**) separated by two short dividers. The bell and
+  stop backgrounds follow the card's rounded corners. While muted, the timer
+  and stop icon share the **End now** action. Notiflow centers a
+  **Quick Mute** caption below the card when space allows.
+  Launchers control placement and may add their
+  own label. See [Quick Mute widget](quick-mute-widget.md) for sizing and states.
+- `MediumOverviewWidget` (4×2 Quick Overview) and `LargeOverviewWidget`
+  (4×4 Live Dashboard) use `OverviewControls` to size the same captionless
+  Quick Mute row to the available width and height. Both adjust their
+  metrics for available space and use **Digest** with **Caught up** at zero.
+  The larger layout adds today's silenced count, compact muted app rows
+  and a highlighted next change. They share the rounded card, dividers
+  and light/dark colors.
 - `DigestNotifier.kt` builds Catch-up Digest and Weekly Insights system
   notifications with a small icon, title, body/expanded text, private
   visibility and a separate public version. Tapping routes to the relevant

@@ -87,6 +87,7 @@ class MainNavigationShellState extends State<MainNavigationShell>
     _currentIndex = widget.initialIndex;
     _rating = widget.ratingController ?? AppRatingController();
     AndroidNotificationPlatform.addOpenDigestListener(_onOpenDigest);
+    AndroidNotificationPlatform.addOpenWidgetListener(_onOpenWidget);
     AndroidNotificationPlatform.addOpenInsightsListener(_onOpenInsights);
     WidgetsBinding.instance.addObserver(this);
     widget.repository.addListener(_onRepositoryChanged);
@@ -103,6 +104,7 @@ class MainNavigationShellState extends State<MainNavigationShell>
   @override
   void dispose() {
     AndroidNotificationPlatform.removeOpenDigestListener(_onOpenDigest);
+    AndroidNotificationPlatform.removeOpenWidgetListener(_onOpenWidget);
     AndroidNotificationPlatform.removeOpenInsightsListener(_onOpenInsights);
     WidgetsBinding.instance.removeObserver(this);
     widget.repository.removeListener(_onRepositoryChanged);
@@ -142,6 +144,8 @@ class MainNavigationShellState extends State<MainNavigationShell>
       );
 
   Future<void> _startupChecks() async {
+    await _onOpenWidget();
+    if (!mounted) return;
     await _onOpenDigest();
     if (!mounted) return;
     await _onOpenInsights();
@@ -277,10 +281,26 @@ class MainNavigationShellState extends State<MainNavigationShell>
     }
   }
 
+  Future<void> _onOpenWidget() async {
+    final destination =
+        await AndroidNotificationPlatform.consumePendingWidgetDestination();
+    if (!mounted) return;
+    if (destination == 'apps') {
+      switchTab(MainNavigationShell.rulesTab);
+      _appsKey.currentState?.resetAppsTab();
+    } else if (destination == 'digest') {
+      _showPendingDigest();
+    }
+  }
+
   Future<void> _onOpenDigest() async {
     final pending =
         await AndroidNotificationPlatform.consumePendingDigestOpen();
     if (!pending || !mounted) return;
+    _showPendingDigest();
+  }
+
+  void _showPendingDigest() {
     openDigest();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _activityKey.currentState?.showDigest();

@@ -107,6 +107,9 @@ Verified against the repository's existing test files:
 | `android/app/src/test/kotlin/com/notificationhandler/notification_handler/DigestPlannerTest.kt` | JVM unit tests for snooze release math, re-snooze reconciliation, alarm timing, digest wording |
 | `android/app/src/test/kotlin/com/notificationhandler/notification_handler/NativeScheduleEvaluatorTest.kt` | JVM unit tests for Kotlin rule evaluation and precedence |
 | `android/app/src/test/kotlin/com/notificationhandler/notification_handler/QuickMutePayloadTest.kt` | Global-override authority, stale-sync/reset protection, legacy-field cleanup, extension boundaries and existing exceptions |
+| `android/app/src/test/kotlin/com/notificationhandler/notification_handler/WidgetScheduleTest.kt` | Muted managed profiles, exceptions, overlaps, weekly boundaries, clock changes and scheduled widget refreshes |
+| `android/app/src/androidTest/kotlin/com/notificationhandler/notification_handler/MediumOverviewWidgetTest.kt` | 4×2 Quick Overview metrics, reapplication, tap targets and embedded Quick Mute controls |
+| `android/app/src/androidTest/kotlin/com/notificationhandler/notification_handler/LargeOverviewWidgetTest.kt` | 4×4 Live Dashboard app rows, metrics, timing states and Quick Mute controls |
 | `android/app/src/androidTest/kotlin/com/notificationhandler/notification_handler/QuickMuteWidgetTest.kt` | Real RemoteViews inflation/reapplication, fixed 3x1 provider metadata, compact card and controls at multiple launcher sizes, live countdown in red End now, padding/radii, themes and enlarged-text layouts without changing user schedules |
 | `android/app/src/test/kotlin/com/notificationhandler/notification_handler/SilencedWindowTest.kt` | JVM unit tests for silenced window detection (`findSilencedWindow`) |
 | `android/app/src/test/kotlin/com/notificationhandler/notification_handler/SensitiveContentTest.kt` | Local sensitive-content detection examples and ordinary-content controls |
@@ -176,6 +179,14 @@ flutter test --reporter expanded test/presentation/new_screens_test.dart \
 ./android/gradlew -p android :app:testDebugUnitTest \
   --tests 'com.notificationhandler.notification_handler.QuickMutePayloadTest' \
   :app:compileDebugKotlin :app:compileDebugAndroidTestKotlin
+
+# Overview schedule logic and the two larger widget layouts
+./android/gradlew -p android :app:testDebugUnitTest \
+  --tests 'com.notificationhandler.notification_handler.WidgetScheduleTest'
+# After verifying and installing matching debug and instrumentation APKs
+adb shell am instrument -w \
+  -e class com.notificationhandler.notification_handler.MediumOverviewWidgetTest,com.notificationhandler.notification_handler.LargeOverviewWidgetTest \
+  com.notificationhandler.notification_handler.test/androidx.test.runner.AndroidJUnitRunner
 
 # Verify release packaging when required by the change or installation
 flutter build apk --release --android-skip-build-dependency-validation

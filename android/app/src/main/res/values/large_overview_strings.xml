@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="large_overview_widget_description">See today’s silenced notifications, unread Digest count, muted apps and upcoming changes. Control Quick Mute.</string>
+    <string name="large_overview_silenced">Silenced today</string>
+    <string name="large_overview_unread">Unread in Digest</string>
+    <string name="large_overview_digest">Digest</string>
+    <string name="large_overview_none_yet">None yet</string>
+    <string name="large_overview_caught_up">Caught up</string>
+    <string name="large_overview_muted">Muted apps</string>
+    <string name="large_overview_more">+%1$d more</string>
+    <string name="large_overview_none">No apps muted</string>
+    <string name="large_overview_see_apps">View apps</string>
+    <string name="large_overview_unavailable">Unavailable</string>
+    <string name="large_overview_unknown">—</string>
+    <string name="large_overview_app">App</string>
+    <string name="large_overview_until">Until %1$s</string>
+    <string name="large_overview_no_end">No end set</string>
+    <string name="large_overview_next">Next</string>
+    <string name="large_overview_next_preview">Next change</string>
+    <string name="large_overview_mutes">Mutes at %1$s</string>
+    <string name="large_overview_unmutes">Unmutes at %1$s</string>
+    <string name="large_overview_mutes_day">Mutes %1$s</string>
+    <string name="large_overview_unmutes_day">Unmutes %1$s</string>
+    <string name="large_overview_no_changes">No scheduled changes</string>
+    <string name="large_overview_schedule_unavailable">Schedule unavailable</string>
+    <string name="large_overview_metric_description">%1$s: %2$s</string>
+
+    <style name="LargeOverviewText">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:ellipsize">end</item>
+        <item name="android:includeFontPadding">false</item>
+        <item name="android:textColor">@color/quick_mute_olive</item>
+        <item name="android:textSize">12sp</item>
+    </style>
+
+    <style name="LargeOverviewMetric" parent="LargeOverviewText">
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_weight">1</item>
+        <item name="android:minHeight">48dp</item>
+        <item name="android:maxLines">2</item>
+        <item name="android:gravity">center</item>
+        <item name="android:focusable">true</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:paddingTop">2dp</item>
+        <item name="android:paddingBottom">2dp</item>
+    </style>
+</resources>

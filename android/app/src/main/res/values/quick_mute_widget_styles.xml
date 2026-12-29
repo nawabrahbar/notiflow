@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The icon corners follow the card's curve across the 5 dp inset. -->
+    <dimen name="quick_mute_card_radius">16dp</dimen>
+    <dimen name="quick_mute_icon_radius">11dp</dimen>
+    <dimen name="quick_mute_icon_inset">5dp</dimen>
+
+    <style name="QuickMutePreset">
+        <item name="android:layout_width">48dp</item>
+        <item name="android:layout_height">match_parent</item>
+        <item name="android:layout_weight">1</item>
+        <item name="android:focusable">true</item>
+        <item name="android:gravity">center</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:includeFontPadding">false</item>
+        <item name="android:textColor">@color/quick_mute_olive</item>
+        <item name="android:textSize">17sp</item>
+    </style>
+
+    <style name="QuickMuteDivider">
+        <item name="android:layout_width">1dp</item>
+        <item name="android:layout_height">18dp</item>
+        <item name="android:background">@color/quick_mute_olive</item>
+        <item name="android:alpha">0.24</item>
+        <item name="android:importantForAccessibility">no</item>
+    </style>
+</resources>

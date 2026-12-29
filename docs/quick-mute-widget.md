@@ -1,65 +1,124 @@
-# Quick Mute Android widget
+# Android home-screen widgets
 
 ## Status and scope
 
-The shared Quick Mute flow is integrated, and the compact 3x1 renderer has
-been verified on an Android 17 phone. Live launcher interactions, OEM
+The shared Quick Mute flow is integrated, and the small 3x1 widget has
+passed on-device layout tests. Live launcher alignment and interactions, OEM
 background behavior and accessibility checks remain pending.
 See [verification](#verification-and-maintenance) and the
 [test protocol](test-protocol.md); rendering tests alone do not establish
 end-to-end notification behavior.
 
-The Android home-screen widget is a shortcut to Dashboard Quick Mute, not a
-second mute setting. It uses the existing notification policy. It does not
+Each widget is a shortcut to Dashboard Quick Mute, not a second mute setting.
+It uses the existing notification policy. It does not
 explicitly change alarms or media volume, per-app recurring rules, or the exceptions for
 paused apps, per-app temporary allows and recognized call notifications.
 Quick Mute is notification-only and never changes the phone's ringer mode.
 
 ## Confirmed controls and layout
 
-Add **Notiflow Quick Mute** from the launcher's widget picker. Its requested
-footprint is three columns by one row (3x1), with resizing disabled. Launchers
-control actual placement and may handle existing widget instances differently;
-an existing placement may need to be removed and added again.
+Choose a separate entry in the Android widget picker. The existing small
+widget stays in place. All three request fixed sizes without resize handles.
+Launchers control actual placement and available space.
+
+| Widget | Requested size | Content above the shared Quick Mute controls |
+| --- | --- | --- |
+| Notiflow Quick Mute | 3×1 | Controls only, with a caption below when space permits |
+| Notiflow Quick Overview | 4×2 | Two tappable metrics with icons: muted apps and unread Digest items |
+| Notiflow Live Dashboard | 4×4 | Silenced today, unread Digest items, muted apps and the next change |
+
+### Overview data and navigation
+
+Tap the muted-app count or list to open **Apps → Rules**. Tap the unread
+count to open **Activity → Digest** without marking a notification or Digest
+item read. These shortcuts work on launch and while the app is running.
+Widgets display app names and counts, never notification text or senders.
+
+- **Muted apps** counts enabled managed profiles whose ordinary notifications
+  would currently be blocked. Dual copies count separately. Paused apps and
+  unmanaged packages are not counted. Quick Mute can affect more apps than
+  this count indicates. Notification-specific exceptions like VIP senders
+  cannot be inferred from the app alone.
+- **Unread in Digest** counts unread non-summary events in active and ended
+  Digest windows, not windows or the number of currently held notifications.
+- **Silenced today** counts visible silenced Activity entries since local
+  midnight, excluding duplicate group summaries. This is not an Insights
+  total. Reviewing Digest doesn't lower it, but deleting Activity can.
+- **Live Dashboard** lists up to three muted apps, earliest resume first,
+  with display names, icons and end times. It shows how many more are muted.
+  Short rows and enlarged text can reduce the number shown. An unavailable
+  icon uses a bell. **No end set** means no resume was found. **Next** shows
+  the earliest effective mute or resume across managed profiles. Overlapping
+  rules that leave the app muted do not produce a false resume. Times use
+  Android's local clock format.
+
+The two larger widgets show the same three presets or active controls at
+the bottom, without the small widget's caption. Missing Notification Access
+shows setup instead of a false muted-app total. A failed count is unavailable,
+not zero. There are no pinned rules, Focus Sessions or Quiet Events.
+
+### Sizing the overview widgets
+
+The overview layouts use the launcher's width and height together. On
+Android 12 and newer, each supplied widget size gets its own layout. When
+the launcher provides only ranges, portrait uses the narrow width with
+the tall height, and landscape uses the wide width with the short height.
+
+- Quick Overview uses the room above the controls for larger icons, count
+  text and labels. Both widgets pair **Caught up** with **Digest** at zero,
+  and show **Unread in Digest** when there are waiting items.
+- Live Dashboard starts directly with the statistics, without repeating the
+  app name or logo. App icons and names grow without spreading a short list across
+  the entire card. The next change has a separate highlighted status area.
+- On Android 12 and newer, `OverviewControls` scales the 48 dp action row
+  up to 64 dp on Quick Overview and 72 dp on Live Dashboard. Presets, the
+  timer, dividers and icons scale with the row. Short hosts and older Android
+  versions keep the compact row. The standalone 3×1 design is unchanged.
+
+Launchers can still scale each widget differently after rendering. The
+layout checks measure the supplied Android sizes, not final screen pixels.
+
+### Shared controls
 
 | State | Controls and result |
 | --- | --- |
-| Inactive | **15m** and **30m** start the shared global notification mute |
-| Active | **+15m** to extend and a red **End now** button containing the live countdown; tapping the timer ends the global override |
+| Inactive | **15m**, **30m** and **1hr** start the shared global notification mute for 15, 30 or 60 minutes |
+| Active | **+15m** extends the mute. The red countdown and stop icon share one **End now** action. |
 | Notification Access missing | **Set up** opens Android Notification Access settings; no mute is created |
 | State unavailable | An unavailable message links back to Notiflow instead of displaying invented success |
 
-The widget contains no title or subtitle. Its provider name is **Notiflow
-Quick Mute**; whether the name appears below the card is controlled by the
-launcher and is not guaranteed. The shorter card leaves unused transparent
-space in the widget area; it does not force the launcher to show a label.
-Inactive preset buttons pair the Dashboard's outlined paused-bell icon with **15m** and
-**30m**; the original 1h widget preset was removed while Dashboard's 1h preset
-remains available. Active state keeps the countdown and both actions on one
-row. The red button's visible text is the live timer; its accessibility
-description remains **End now**, and tapping it ends Quick Mute. When narrower
-than the 3x1 default, the **+15m** label shortens visually to **+15** while its
-accessibility description stays **+15m**. Preset icons hide at the narrowest
-width or enlarged text to preserve readable labels. Missing-access state shows
-the **Set up** control.
+On the small widget, Notiflow centers **Quick Mute** below the card on a transparent background.
+The caption uses white medium-weight text with a dark shadow. If the launcher
+reports less than 56 dp of available height, the widget hides the caption to
+keep the controls usable. A launcher may also draw its own label, so two
+names can appear. The widget picker name remains **Notiflow Quick Mute**.
 
-The card follows Notiflow's light/dark setting, including System mode.
-The widget and button corners use the same 12 dp radius. The root has 4 dp of
-padding on all four sides; the two controls have a 2 dp gap. On Android 12
-and newer the card is at most 56 dp tall, or shorter if the launcher reports
-less available height; older Android versions use 40 dp. Buttons fill the
-card height inside its padding. Countdown, preset and action text reduce at
-narrower widths and with enlarged system text rather than wrapping.
-Tapping unused card space opens Notiflow through its normal startup route.
-There is no destructive confirmation: End now stops only the temporary global
-override and retains app-specific overrides and recurring schedules.
+The small widget uses one rounded rectangle. Light mode pairs a warm ivory
+surface with deep olive, dark mode pairs charcoal with pale pistachio, and
+System follows the device. The card and caption are centered vertically
+as a group. The visible card is 44 dp tall with a 16 dp corner radius and
+shrinks on shorter rows. The bell and stop backgrounds are 34 dp rounded
+squares with an 11 dp radius so their corners follow the card's curve
+across the usual 5 dp inset. Tap targets extend to 48 dp tall when space allows.
 
-**End now** uses the Dashboard's red error-container background, matching
-foreground and subtle red border in each theme; while active, its text is the
-countdown rather than the words "End now." Presets and **+15m** keep their
-existing palette. Reapplying the inactive state restores the ordinary preset
-styling. There is no seek/progress bar. No ACTIVE badge or extra action icons
-are added. The bell vector is Google's
+When idle, a single paused-bell badge leads three equal-width presets
+separated by two short dividers. Bold numbers use a 17 dp base size with
+smaller **m** and **hr** suffixes. Below 180 dp wide, the badge hides and
+the base size drops to 16 dp, then 14 dp below 150 dp. All three presets
+remain available. Tapping the badge, caption or space outside the controls
+opens Notiflow. **Overnight** remains a Dashboard-only preset.
+
+During a mute, the wider end control shows a live countdown and a stop
+icon on a contrasting rounded square. Tapping either ends only the temporary
+global override without confirmation. App-specific overrides and recurring
+schedules remain intact. The countdown reserves space for hours on long
+mutes. Below 180 dp wide, **+15m** shortens to **+15** while retaining its
+full accessibility description. Below 150 dp the stop icon hides
+to preserve text and tap areas. The red timer still ends the mute and is
+labeled **End now** for accessibility. Missing access replaces the controls
+with a full-width **Set up** action.
+
+The bell vector is Google's
 [Material notifications_paused outlined icon](https://github.com/google/material-design-icons),
 licensed under [Apache 2.0](https://github.com/google/material-design-icons/blob/master/LICENSE).
 
@@ -115,6 +174,14 @@ listener connection changes, reboot, app replacement and clock/time-zone
 changes request widget refreshes. Removing the last widget cancels its expiry
 alarm; it does not end Quick Mute or delete schedules.
 
+For the overview widgets, activity changes, reviews and deletions request a
+background refresh. Bursts share a 500 ms update window. The renderer queries
+aggregate counts rather than loading notification content and only looks up
+icons for the first three muted apps when a large widget is present. One
+inexact, non-waking alarm requests the next scheduled change or local midnight
+for the daily count. The existing Quick Mute expiry alarm stays active even if
+only an overview widget remains. No separate widget database is maintained.
+
 A native countdown is rendered by Android, without a repeating per-second
 app worker. One inexact expiry alarm requests refresh and held-notification
 reconciliation. Android also requests normal widget updates at a 30-minute
@@ -145,9 +212,40 @@ See the [Reset All protocol](reset-all-protocol.md).
 
 ## Verification and maintenance
 
+### Responsive layout refinement (NF-033)
+
+All 16 targeted widget tests passed on the connected phone. They include
+340×160 dp and 384×410 dp layout measurements, reduced and enlarged control
+rows, sparse app lists, Digest label changes and reapplying compact sizes.
+The updated debug build was installed in place and launched. These checks
+did not inspect the final home-screen appearance.
+
+### Initial Quick Overview and Live Dashboard integration (NF-033)
+
+The focused run passed 17 JVM tests (`WidgetScheduleTest` and
+`QuickMutePayloadTest`), two Flutter navigation tests and 15 Android
+instrumentation tests on the connected phone. The latter covered all three
+widget renderers and three isolated database cases for counts, review,
+deletion and group summaries. Debug and release APKs included all three
+providers. The debuggable build was installed in place and launched.
+
+These checks exercised Android layout inflation and reapplication, not
+launcher placement, real home-screen taps or alarm timing under Doze.
+
+### Initial small 3x1 widget redesign (NF-033)
+
+The focused `QuickMuteWidgetTest` run passed six tests on the connected
+phone. The 504-case renderer matrix checks both themes, three text scales
+and idle, active and setup states, including a two-digit hour countdown.
+Separate checks cover all three preset expiry times in an isolated payload,
+corner alignment, smaller unit suffixes, the shared timer/stop action,
+55/56 dp caption boundary, recovery from the unavailable state and tap target
+bounds. These tests measure Android `RemoteViews` without changing real mutes.
+They do not establish exact placement relative to a launcher's icons.
+
 ### Fixed compact 3x1 widget (2026-12-10)
 
-The selected launcher-label approach was built and installed in place on an
+The previous launcher-label approach was built and installed in place on an
 Android 17 CPH2573. Focused `QuickMutePayloadTest` passed 9 tests and
 `QuickMuteWidgetTest` passed 4 tests, including a 504-case renderer matrix.
 The installed provider reports resizing disabled. The shortened card and
@@ -266,6 +364,8 @@ Do not reset a user's real data to perform these checks. Never uninstall
 Notiflow when installing a verified current build.
 
 Implementation files: `QuickMutePayload.kt`, `QuickMuteWidgetProvider.kt`,
+`OverviewWidgets.kt`, `WidgetSchedule.kt`, `MediumOverviewWidget.kt`,
+`LargeOverviewWidget.kt`, `NotiflowDatabase.kt`, `main_navigation_shell.dart`,
 `NativeScheduleStore.kt`, `AndroidNotificationBridge.kt`, Android widget
 resources/manifest, `quick_mute_platform.dart`, `schedule_repository.dart`,
 `android_notification_platform.dart` and `quick_mute_card.dart`.

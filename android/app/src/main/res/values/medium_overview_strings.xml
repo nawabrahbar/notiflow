@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="medium_overview_widget_description">See muted apps and unread Digest items, and control Quick Mute.</string>
+    <string name="medium_overview_apps">Muted apps</string>
+    <string name="medium_overview_digest">Unread in Digest</string>
+    <string name="medium_overview_digest_name">Digest</string>
+    <string name="medium_overview_apps_empty">None</string>
+    <string name="medium_overview_digest_empty">Caught up</string>
+    <string name="medium_overview_pending">—</string>
+    <string name="medium_overview_unavailable">Unavailable</string>
+    <string name="medium_overview_apps_action">Muted managed apps: %1$s. Open Apps.</string>
+    <string name="medium_overview_digest_action">Unread in Digest: %1$s. Open Digest.</string>
+
+    <style name="MediumOverviewMetric">
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_height">match_parent</item>
+        <item name="android:layout_weight">1</item>
+        <item name="android:orientation">vertical</item>
+        <item name="android:gravity">center</item>
+        <item name="android:focusable">true</item>
+    </style>
+
+    <style name="MediumOverviewHeadline">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:minHeight">30dp</item>
+        <item name="android:orientation">horizontal</item>
+        <item name="android:gravity">center</item>
+        <item name="android:baselineAligned">false</item>
+    </style>
+
+    <style name="MediumOverviewIcon">
+        <item name="android:layout_width">20dp</item>
+        <item name="android:layout_height">20dp</item>
+        <item name="android:layout_marginEnd">6dp</item>
+        <item name="android:importantForAccessibility">no</item>
+    </style>
+
+    <style name="MediumOverviewLabel">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:includeFontPadding">false</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:textColor">@color/quick_mute_olive</item>
+        <item name="android:textSize">13sp</item>
+        <item name="android:importantForAccessibility">no</item>
+    </style>
+
+    <style name="MediumOverviewValue" parent="MediumOverviewLabel">
+        <item name="android:fontFamily">sans-serif</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:fontFeatureSettings">tnum</item>
+        <item name="android:textSize">24sp</item>
+        <item name="android:text">@string/medium_overview_pending</item>
+    </style>
+</resources>

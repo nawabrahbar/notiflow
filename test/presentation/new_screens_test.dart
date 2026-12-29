@@ -5307,6 +5307,51 @@ void main() {
     expect(find.byType(MainNavigationShell), findsOneWidget);
   });
 
+  testWidgets('Overview widgets open Apps on startup and Digest on a warm tap', (
+    tester,
+  ) async {
+    const channel = MethodChannel('com.notificationhandler/bridge');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    String? destination = 'apps';
+    var reviews = 0;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'consumePendingWidgetDestination') {
+        final value = destination;
+        destination = null;
+        return value;
+      }
+      if (call.method == 'getActivityLog' || call.method == 'getDigest') {
+        return '[]';
+      }
+      if (call.method == 'markDigestReviewed') reviews++;
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.lightTheme,
+        home: MainNavigationShell(repository: repository),
+      ),
+    );
+    await flushFontsAndSettle(tester);
+    expect(find.text('History'), findsOneWidget);
+    expect(destination, isNull);
+
+    destination = 'digest';
+    await messenger.handlePlatformMessage(
+      channel.name,
+      const StandardMethodCodec().encodeMethodCall(
+        const MethodCall('openWidget'),
+      ),
+      (_) {},
+    );
+    await flushFontsAndSettle(tester);
+    expect(find.textContaining('Nothing to catch up on'), findsOneWidget);
+    expect(destination, isNull);
+    expect(reviews, 0);
+  });
+
   testWidgets("What's New defers to a pending Digest destination", (
     tester,
   ) async {

@@ -345,6 +345,7 @@ class AndroidNotificationPlatform
   static final Set<VoidCallback> _dualAppsChangedListeners = {};
   static final Set<VoidCallback> _globalOverridesListeners = {};
   static final Set<VoidCallback> _openDigestListeners = {};
+  static final Set<VoidCallback> _openWidgetListeners = {};
   static final Set<VoidCallback> _openInsightsListeners = {};
   static bool _isMethodCallHandlerRegistered = false;
 
@@ -357,6 +358,7 @@ class AndroidNotificationPlatform
         'onDualAppsChanged' => _dualAppsChangedListeners,
         'onGlobalOverridesUpdated' => _globalOverridesListeners,
         'openDigest' => _openDigestListeners,
+        'openWidget' => _openWidgetListeners,
         'openInsights' => _openInsightsListeners,
         _ => const <VoidCallback>{},
       };
@@ -384,6 +386,28 @@ class AndroidNotificationPlatform
 
   static void removeDualAppsChangedListener(VoidCallback listener) {
     _dualAppsChangedListeners.remove(listener);
+  }
+
+  static void addOpenWidgetListener(VoidCallback listener) {
+    _openWidgetListeners.add(listener);
+    _ensureMethodCallHandler();
+  }
+
+  static void removeOpenWidgetListener(VoidCallback listener) {
+    _openWidgetListeners.remove(listener);
+  }
+
+  static Future<String?> consumePendingWidgetDestination() async {
+    try {
+      return await _channel.invokeMethod<String>(
+        'consumePendingWidgetDestination',
+      );
+    } on MissingPluginException {
+      return null;
+    } on PlatformException catch (error) {
+      debugPrint('Could not open widget destination: $error');
+      return null;
+    }
   }
 
   /// Registers a listener invoked when the catch-up notification is tapped

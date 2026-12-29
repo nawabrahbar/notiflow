@@ -20,7 +20,7 @@ the current navigation and metric UI are described in
 
 - [Planning backlog](docs/backlog.md)
 - [Dashboard and Activity UI](docs/dashboard-activity-ui.md)
-- [Quick Mute Android widget](docs/quick-mute-widget.md)
+- [Android home-screen widgets: Quick Mute, Quick Overview and Live Dashboard](docs/quick-mute-widget.md)
 - [Settings layout](docs/settings-layout.md)
 - [Catch-Up Digest](docs/catch-up-digest.md)
 - [VIP breakthrough](docs/sender-rules-and-signal-digest.md)
@@ -281,9 +281,10 @@ flowchart TD
     - **Allowed Notifications Card**: Counter with `Icons.notifications_active_rounded`.
   * **Quick Mute · All apps** (`QuickMuteAllCard`, `lib/presentation/widgets/quick_mute_card.dart`, phone and tablet). Replaced the old Quick Session Overrides (phone) and Overrides / Mute All (tablet) sections.
     - Header "QUICK MUTE · ALL APPS"; the subtitle explains that call ringing is not controlled.
-    - Idle: four Dashboard presets `15m` / `30m` / `1h` / **Overnight** (the compact 3×1 home-screen widget stays `15m` / `30m`). They set the shared `global_mute` override, which silences every app (Rules apps and apps you haven't added). Only paused apps still ring through. Tapping **Overnight** inside the configured window (default `9:00 PM`–`6:00 AM`) mutes immediately until end time; tapping during the day schedules it for tonight with a **Cancel** banner. Long-pressing **Overnight** jumps directly to **Settings → Notifications & Behavior → Overnight Quick Mute**.
+    - Idle: four Dashboard presets `15m` / `30m` / `1h` / **Overnight** (the compact 3×1 home-screen widget offers `15m` / `30m` / `1hr`). They set the shared `global_mute` override, which silences every app (Rules apps and apps you haven't added). Only paused apps still ring through. Tapping **Overnight** inside the configured window (default `9:00 PM`–`6:00 AM`) mutes immediately until end time; tapping during the day schedules it for tonight with a **Cancel** banner. Long-pressing **Overnight** jumps directly to **Settings → Notifications & Behavior → Overnight Quick Mute**.
     - Active: the presets become a status card *"All apps muted · N min left · until HH:MM"* (refreshed every 15 s) with **+15m** (extends the end time, `ScheduleRepository.extendTemporaryMute`) and **End now** (clears it).
     - Recognized call notifications are left untouched. Call ringing and repeat callers are not controlled; not all calling apps provide recognizable metadata.
+  * **[Android home-screen widgets](docs/quick-mute-widget.md)**: Choose Quick Mute (3×1), Quick Overview (4×2) or Live Dashboard (4×4). All share the three Quick Mute presets, countdown, extend and stop actions. The larger two show muted managed apps and unread Digest counts. Live Dashboard adds today's silenced total, up to three app names/icons with mute-end times, and the next scheduled change.
   * **Active Monitoring Cards (Managed Apps List)**:
     - Lists separately configured Dual/Cloned apps (`(packageName, userId)` keying). Add Apps offers to copy an original app's rules when adding its clone; detection never opens an unsolicited sheet. Unconfigured clones remain unmanaged by default.
     - App icon, display name, and current status chip (`SCHEDULED`, `MUTED`, or `ALWAYS ALLOWED`).

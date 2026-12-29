@@ -51,6 +51,29 @@ class NotiflowDatabaseTest {
     }
 
     @Test
+    fun widgetCountsSeparateTodayFromUnreadAndFollowReviewsAndDeletes() {
+        val now = System.currentTimeMillis()
+        val start = now - 60_000
+        val old = database.upsertWindow("com.example.chat", "Chat", null, start - 90_000, start - 10_000)
+        val current = database.upsertWindow("com.example.chat", "Chat", null, start, now + 60_000)
+        database.recordEvent(event("yesterday", start - 20_000), old, 0)
+        database.recordEvent(event("allowed", start + 10_000).copy(isBlocked = false), null, 0)
+        database.recordEvent(event("summary", start + 29_000, "Group").copy(isGroupSummary = true), current, 0)
+        database.recordEvent(event("today", start + 30_000), current, 0)
+        database.recordEvent(event("outside-digest", now), null, 0)
+        assertEquals(2, database.widgetUnreadCount())
+        assertEquals(2, database.widgetSilencedCount(start, now))
+        database.markWindowsReviewed(listOf(old), now)
+        assertEquals(1, database.widgetUnreadCount())
+        assertEquals(2, database.widgetSilencedCount(start, now))
+        database.deleteWindowEvents(listOf(current))
+        assertEquals(0, database.widgetUnreadCount())
+        assertEquals(1, database.widgetSilencedCount(start, now))
+        database.resetAllData()
+        assertEquals(0, database.widgetSilencedCount(start, now))
+    }
+
+    @Test
     fun notificationPaddingIsCleanedForNewRecordsWithoutRewritingExistingRows() {
         val now = System.currentTimeMillis()
         val padding = ("\u200c\u2003 ").repeat(400)

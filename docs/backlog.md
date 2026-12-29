@@ -15,7 +15,7 @@ fields. Priorities marked **Unconfirmed** need a user decision.
 - **Status:** Done
 - **Priority:** High
 - **Request:** Offer an Android home-screen widget for the Dashboard's
-  all-app Quick Mute. The final widget presets are 15m and 30m.
+  all-app Quick Mute. The current widget presets are 15m, 30m and 1hr.
 - **Context:** The existing Dashboard control uses a shared temporary mute;
   paused apps and recognized call notifications have exceptions. See
   [Dashboard and Activity UI](dashboard-activity-ui.md) and
@@ -24,16 +24,15 @@ fields. Priorities marked **Unconfirmed** need a user decision.
   support; OEM background timing and live interactions need verification.
 - **Confirmed behavior:** A 3x1 Android widget with resizing disabled, subject
   to launcher support.
-  Show 15m and 30m presets while inactive; the widget's original 1h preset was
-  removed by user request without changing Dashboard presets. Remove the widget
-  heading and subtitle. Keep the countdown inside the red End now button beside
-  +15m while active, and remove the seek bar. The compact card contains no
-  title; the launcher decides whether to display its **Notiflow Quick Mute**
-  name below it. Share state with Dashboard in both
+  Show 15m, 30m and 1hr presets while inactive. NF-033 restored the one-hour
+  option without changing Dashboard presets. Remove the widget
+  heading and subtitle. Keep the countdown in the End now action beside
+  +15m while active, without a seek bar. The widget now draws its own
+  **Quick Mute** caption when space permits. Share state with Dashboard in both
   directions and preserve existing Quick Mute exceptions. Missing Notification Access guides
   to setup rather than reporting a successful mute.
-  Keep paused-bell preset icons when space permits and Dashboard-matched red
-  styling for End now.
+  NF-033 updates the small layout to use a single paused-bell badge and
+  a red stop control, both on rounded squares.
   The widget is notification-only and does not change the phone's sound mode.
 - **Implementation:** Widget and shared native persistence are integrated and
   documented in [Quick Mute Android widget](quick-mute-widget.md). Full Flutter
@@ -627,8 +626,8 @@ TalkBack and manual device interaction were not exercised in this pass.
 
 - **Status:** Done
 - **Priority:** Medium
-- **Request:** Add an **Overnight** preset to Dashboard Quick Mute (leaving the
-  3×1 home-screen widget unchanged at `15m`/`30m`), with customizable start/end
+- **Request:** Add an **Overnight** preset to Dashboard Quick Mute (not the
+  3×1 home-screen widget), with customizable start/end
   times (default `9:00 PM` – `6:00 AM`) under Settings → Notifications &
   Behavior, and long-pressing the Overnight button jumping straight to that
   setting.
@@ -700,9 +699,15 @@ TalkBack and manual device interaction were not exercised in this pass.
 
 ### NF-033: Home Screen Widget Upgrade
 
-- **Status:** To do
+- **Status:** Implemented for the agreed scope
 - **Priority:** Medium
-- **Request:** Expand the home-screen widget into small, medium, and large layouts supporting rule toggles (with undo), Focus Session start/countdown, next Quiet Event, and Digest waiting count.
+- **Agreed scope:** Three [home-screen widgets](quick-mute-widget.md) share
+  Quick Mute presets, countdown, extend and stop. The 3x1 Quick Mute keeps
+  the compact rounded card. The 4x2 Quick Overview adds muted managed apps
+  and unread Digest counts. The 4x4 Live Dashboard adds today's silenced
+  count, muted app details and the next actual mute or resume.
+- **Scope change:** Show live status rather than pinned rule toggles. Focus
+  Sessions and Quiet Events are separate roadmap items, not widget controls.
 
 ## Settings: About & Updates
 

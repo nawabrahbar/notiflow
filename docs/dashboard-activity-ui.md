@@ -337,10 +337,12 @@ start and end times.
 
 Quick Mute changes notification delivery only; it does not change the phone's
 ringer mode. Dashboard retains all four presets (`15m`, `30m`, `1h`,
-`Overnight`); the compact 3×1 home-screen widget uses only `15m` and `30m`.
+`Overnight`); the three home-screen widgets offer `15m`, `30m` and `1hr`.
 
-The [Android home-screen widget](quick-mute-widget.md) uses this same native
-global mute. Changes from either surface refresh the other, including after
+The [Android home-screen widgets](quick-mute-widget.md) use this same native
+global mute. Quick Overview and Live Dashboard open Apps or Activity → Digest
+from their metrics. Opening Digest from a widget does not acknowledge a
+summary notification. Changes from either surface refresh the other, including after
 foreground resume. Quick Mute actions await native persistence; failures show
 an error, missing Notification Access offers setup, and stale hydration cannot
 overwrite a newer Dashboard action. The countdown returns to presets at expiry.
