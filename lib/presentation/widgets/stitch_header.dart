@@ -2,6 +2,7 @@ import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+
 import '../../main.dart';
 import '../theme/app_theme.dart';
 
@@ -17,6 +18,7 @@ class StitchHeader extends StatelessWidget implements PreferredSizeWidget {
   final List<Widget>? actions;
   final bool showThemeToggle;
   final bool showEmblem;
+  final Widget? content;
 
   const StitchHeader({
     super.key,
@@ -25,6 +27,7 @@ class StitchHeader extends StatelessWidget implements PreferredSizeWidget {
     this.actions,
     this.showThemeToggle = true,
     this.showEmblem = false,
+    this.content,
   });
 
   @override
@@ -48,7 +51,9 @@ class StitchHeader extends StatelessWidget implements PreferredSizeWidget {
         // Seamless design: NO bottom border and NO divider line
         border: null,
       ),
-      child: Row(
+      child:
+          content ??
+          Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
           Expanded(
@@ -91,12 +96,7 @@ class StitchHeader extends StatelessWidget implements PreferredSizeWidget {
             ),
           ),
           const SizedBox(width: 8),
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              ...?actions,
-            ],
-          ),
+              Row(mainAxisSize: MainAxisSize.min, children: [...?actions]),
         ],
       ),
     );
@@ -277,7 +277,11 @@ class StitchThemeSwitch extends StatelessWidget {
                 const Icon(Icons.dark_mode, size: 16, color: Color(0xFFF59E0B)),
               ]
             : [
-                const Icon(Icons.light_mode_outlined, size: 16, color: AppTheme.lightPrimary),
+                const Icon(
+                  Icons.light_mode_outlined,
+                  size: 16,
+                  color: AppTheme.lightPrimary,
+                ),
                 const SizedBox(width: 6),
                 label,
               ],

@@ -18,6 +18,7 @@ import '../widgets/stitch_header.dart';
 import '../widgets/tactile_press.dart';
 import '../widgets/whats_new_sheet.dart';
 import '../widgets/app_update_notice.dart';
+import '../widgets/activity_search_header.dart';
 import 'activity_screen.dart';
 import 'dashboard_screen.dart';
 import 'insights_screen.dart';
@@ -72,6 +73,7 @@ class MainNavigationShellState extends State<MainNavigationShell>
   late final AppRatingController _rating;
   final ValueNotifier<int> _overnightSettingsTrigger = ValueNotifier<int>(0);
   final ValueNotifier<bool> _activityFilterActive = ValueNotifier<bool>(false);
+  final ActivitySearchController _activitySearch = ActivitySearchController();
   final GlobalKey<ActivityScreenState> _activityKey =
       GlobalKey<ActivityScreenState>();
   final GlobalKey<DashboardScreenState> _dashboardKey =
@@ -106,6 +108,7 @@ class MainNavigationShellState extends State<MainNavigationShell>
     widget.repository.removeListener(_onRepositoryChanged);
     _overnightSettingsTrigger.dispose();
     _activityFilterActive.dispose();
+    _activitySearch.dispose();
     _updates.dispose();
     super.dispose();
   }
@@ -332,6 +335,10 @@ class MainNavigationShellState extends State<MainNavigationShell>
           index != MainNavigationShell.rulesTab) {
         _appsKey.currentState?.resetAppsTab();
       }
+      if (_currentIndex == MainNavigationShell.activityTab &&
+          index != MainNavigationShell.activityTab) {
+        _activitySearch.focus.unfocus();
+      }
       setState(() => _currentIndex = index);
       if (index == MainNavigationShell.activityTab) {
         _activityKey.currentState?.refreshLogs();
@@ -399,7 +406,11 @@ class MainNavigationShellState extends State<MainNavigationShell>
       case WhatsNewDestination.privacySettings:
       case WhatsNewDestination.backupSettings:
       case WhatsNewDestination.savedRules:
-        openWhatsNewSettingsDestination(context, widget.repository, destination);
+        openWhatsNewSettingsDestination(
+          context,
+          widget.repository,
+          destination,
+        );
     }
   }
 
@@ -418,16 +429,17 @@ class MainNavigationShellState extends State<MainNavigationShell>
     }
   }
 
-  List<Widget> _activityHeaderActions() =>
+  Widget? _activityHeaderContent() =>
       _currentIndex == MainNavigationShell.activityTab
-      ? [
-          ActivityFilterButton(
+      ? ActivitySearchHeader(
+          controller: _activitySearch,
+          filterButton: ActivityFilterButton(
             active: _activityFilterActive,
             onPressed: () => _activityKey.currentState?.openFilters(),
             onClear: () => _activityKey.currentState?.clearFilters(),
           ),
-        ]
-      : const [];
+        )
+      : null;
 
   @override
   Widget build(BuildContext context) {
@@ -468,6 +480,7 @@ class MainNavigationShellState extends State<MainNavigationShell>
             isEmbedded: true,
             isActive: _currentIndex == MainNavigationShell.activityTab,
             filterActiveNotifier: _activityFilterActive,
+            searchController: _activitySearch,
           ),
           SettingsScreen(
             repository: widget.repository,
@@ -579,7 +592,7 @@ class MainNavigationShellState extends State<MainNavigationShell>
                       StitchHeader(
                         title: _getTitle(),
                         showEmblem: false,
-                        actions: _activityHeaderActions(),
+                        content: _activityHeaderContent(),
                       ),
                       if (_updatesReady) AppUpdateNotice(controller: _updates),
                       Expanded(
@@ -618,7 +631,7 @@ class MainNavigationShellState extends State<MainNavigationShell>
             appBar: StitchHeader(
               title: _getTitle(),
               showEmblem: false,
-              actions: _activityHeaderActions(),
+              content: _activityHeaderContent(),
             ),
             body: Column(
               children: [

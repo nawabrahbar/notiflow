@@ -74,7 +74,7 @@ component can be shared only when both presentation **and** behavior fit.
 
 | Component | Existing design, states and use |
 | --- | --- |
-| `stitch_header.dart` | `StitchHeader` and `HeaderScrollTransition`; Activity supplies its filter action in the header. |
+| `stitch_header.dart` | `StitchHeader` and `HeaderScrollTransition`; Activity supplies its animated search and filter controls in the header. |
 | `stitch_switch.dart` | `StitchSwitch` has a 48 × 28 dp animated track and a 24 dp thumb; it exposes its toggled state. Rules, App Details and Settings use it for different settings. The component currently uses its own legacy colors, not exclusively `AppTheme` tokens; disabled behavior is supplied by the caller. |
 | `animated_fab_label.dart` | `AnimatedFabLabel` animates label width and opacity for 250 ms, or immediately with reduced motion. Apps and Activity use it on right-anchored floating actions. Preserve tooltips when the label is collapsed. |
 | `apps_floating_actions.dart` | `AppsFloatingActions` coordinates Add app's vertical movement with Apply rules sliding right across Rules/History, and slides the group horizontally on Apps entry/exit over 500 ms. It respects reduced motion; the shell uses a non-interactive exit copy without delaying page navigation. Dashboard retains callbacks, empty-state visibility and selection-mode deletion. |
@@ -88,7 +88,7 @@ component can be shared only when both presentation **and** behavior fit.
 | `app_toast.dart` | `AppToast`, `AppToastHost` and `AppToastBottomBar` provide one replaceable overlay toast, with success/info/warning/error variants, countdown, close and optional action. Default duration is 3 seconds, or 4 seconds with an action; tablet width is limited to 420 dp. Only the action result indicates an Undo tap. |
 | `quick_mute_card.dart` | Dashboard's `QuickMuteAllCard` has 15m/30m/1h/Overnight presets, active status, remaining time, progress, +15m and End now. The active panel uses compact vertical spacing while remaining content-sized. Its reversible fluid morph, sanctuary breathing icon aura, tactile press feedback and progress easing respect reduced motion without stopping countdown updates. Busy, missing-access and refresh-error states are distinct. Buttons stack on narrow content or enlarged text. The Android launcher widget is a separate native rendering of the same state. |
 | `tactile_press.dart` | Shared `TactilePress` pointer-driven spring scale feedback (`0.97` default, `easeOutBack` release) used on Dashboard cards, Quick Mute controls and phone navigation items without competing in the gesture arena; respects reduced motion. |
-| `frosted_search_bar.dart` | Rounded, blurred search field shared by Add Apps, Apply Rules, the Move In sheet and Activity's app filter. Each parent controls its placement. |
+| `frosted_search_bar.dart` | Rounded, blurred search field shared by Add Apps, Apply Rules, the Move In sheet and Activity search and app filter. Activity header uses its compact surface variant. Each parent controls placement and focus. |
 | `frosted_search_list_fade.dart` | Shared bottom fade for lists behind the Add Apps and Apply Rules search fields; each screen retains its own fade length and search placement. |
 | `move_apps_sheet.dart` | Category assignment sheet with a shared search, compact app icon/name/current-category rows and matched Cancel/Move In actions. |
 | `app_update_notice.dart` | Conditional secondary-container update banner, progress or error text, update action, Later, and a close action during progress. |

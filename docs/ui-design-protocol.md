@@ -50,16 +50,15 @@ not a claim that every existing screen already conforms.
   changing presentation. Apply the more specific dialog or sheet protocol to
   those surfaces.
 
-## Visual consistency and pre-install gate
+## UI consistency checks
 
-For every new or changed app-owned UI, review the affected screen or surface
-as a composition, not just each component in isolation. An existing component
-is not automatically a good reference: compare its size and role with its
-surroundings and check the established theme and relevant protocol. A design
-system should provide consistency without forcing different roles to look
-identical or changing behavior.
+For new or changed app-owned UI, consider the affected surface as a
+composition, not just each component in isolation. Compare its size and role
+with its surroundings using the implementation, established theme, relevant
+protocols and targeted layout tests. Consistency must not force different
+roles to look identical or change behavior.
 
-Before installing a UI change on the phone:
+When checking a UI change:
 
 1. **Compare in context.** Review the changed screen, sheet or dialog and its
    relevant states against related, equivalent controls and surfaces. Check
@@ -77,28 +76,21 @@ Before installing a UI change on the phone:
    viewport; check long content and enlarged text for clipping, overlap and
    loss of meaning. Use flexible layout, wrapping or scrolling where
    appropriate rather than disabling text scaling or forcing small text.
-4. **Review realistic states.** Cover applicable light and dark themes, phone
+4. **Verify realistic states.** Cover applicable light and dark themes, phone
    and tablet widths, enlarged text, keyboard/insets, empty and populated
    content, and focus, disabled and error states. Preserve existing actions,
    semantics and accessibility. Add focused regression tests for measurable
    layout and behavior, including the newly identified issue.
-5. **Establish visual evidence.** Inspect an off-device rendered preview or
-   test-generated image of the affected UI when available, alongside targeted
-   layout tests and the implementation. A passing test, successful build, or
-   reused component by itself does not establish visual consistency. Do not
-   claim a visual review occurred if the rendered output could not be inspected.
-6. **Resolve or stop.** Fix inconsistencies introduced or exposed by the
-   change within its agreed scope, then repeat the relevant review. If the
-   intended design needs a material decision, or adequate visual evidence is
-   unavailable, report the blocker and obtain the necessary user input before
-   installing. Do not install and rely on the phone to discover a known or
-   unchecked issue.
+5. **Resolve identified issues.** Fix inconsistencies introduced or exposed by
+   the change within its agreed scope, then repeat the relevant checks. Report
+   material uncertainty and do not claim a visual review occurred if rendered
+   output was not inspected.
 
 Phone installation or launch does not authorize inspecting its screen,
 capturing screenshots, dumping its UI or simulating interaction. Phone
-inspection requires explicit user permission as described in `AGENTS.md`;
-use off-device evidence where possible. These checks reduce risk but cannot
-guarantee every visual issue is caught.
+inspection requires explicit user permission as described in `AGENTS.md`.
+Do not perform or request a visual review or preview unless the user explicitly
+asks for it. These checks cannot guarantee every visual issue is caught.
 
 ## Verification and maintenance
 

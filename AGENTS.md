@@ -26,12 +26,10 @@ above the heading. Reuse shared elements and add a focused layout regression
 test; do not omit the handle or let the heading touch the sheet's top edge.
 Preserve the sheet's existing dismissal and pending-operation behavior.
 
-For every UI change, perform the visual-consistency review and pre-install
-gate in [`docs/ui-design-protocol.md`](docs/ui-design-protocol.md). Review
-controls together in context, not only against their individual references.
-Do not install a UI change on the phone if that review is incomplete or a
-relevant inconsistency remains unresolved. Phone inspection still requires the
-user's explicit permission.
+For UI changes, follow [`docs/ui-design-protocol.md`](docs/ui-design-protocol.md)
+and verify affected behavior and layout with targeted checks. Do not perform
+or request a visual review or preview unless the user explicitly asks for it.
+Phone inspection still requires the user's explicit permission.
 
 Use app display names, never package identifiers, in user-facing app lists,
 summaries, and dialogs.

@@ -219,6 +219,38 @@ the primary profile.
 
 ## Activity filters and deletion
 
+The Activity header has a search action immediately before the filter controls.
+Opening it fades the title early as the search icon glides left and a rounded
+capsule expands from it into the field. The placeholder fades in near the end.
+The compact search surface aligns with the adjacent filter outline while
+retaining a 48 dp interaction area, with the icon and text vertically centered.
+Empty search closes on focus loss with the
+transition reversed. A nonempty query stays visible when it loses focus.
+Reduced motion or Animations Off shows the final state immediately.
+Search matches app display name, title, sender, message and subtext without
+case sensitivity. It combines with app, date and Digest unread filters across
+all five tabs. Search is session-only and Reset All clears it. Clearing search
+and clearing filters are separate actions.
+
+Search applies before Activity grouping and to individual Digest entries.
+Counts, Digest review and Clear Log reflect the matching results. Clear Log
+warns when search limits its scope. Search does not modify existing records.
+When no results match, Activity shows a search-specific empty state.
+
+Activity waits 200 ms after the last meaningful edit before searching. Clearing
+the query restores the cached unsearched results immediately. The screen caches
+display data and normalized fields in memory, and rebuilds the search index
+when the underlying records, app metadata or effective filters change. Normal
+tab switches reuse the results. Above 500 eligible Activity and Digest entries
+combined, matching, counts and conversation grouping run in a background
+isolate. Only the latest query and data snapshot can update results. While
+results are pending, list actions and Clear Log are unavailable.
+
+Activity cards and Digest windows are built on demand, without a search result
+cap. The index still scans the eligible text for each settled query. Loading,
+refreshing and indexing a large history still require time and memory, and
+expanding a Digest window displays its matching messages together.
+
 The Activity header opens a filter sheet for app profiles and dates. The Apps
 section starts expanded; its **Apps** heading toggles the list, with a chevron
 aligned to the right. Screen readers receive the selection

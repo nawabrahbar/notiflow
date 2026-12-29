@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'dart:isolate' show RemoteError;
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show ValueListenable;
@@ -9,6 +11,7 @@ import 'package:google_fonts/google_fonts.dart';
 import '../../data/repositories/schedule_repository.dart';
 import '../../data/services/installed_apps_cache.dart';
 import '../../domain/engine/activity_grouping.dart';
+import '../../domain/engine/activity_search.dart';
 import '../../domain/models/activity_filters.dart';
 import '../../domain/models/digest_window.dart';
 import '../../domain/models/global_vip.dart';
@@ -29,6 +32,7 @@ import '../widgets/sheet_elements.dart';
 import '../widgets/app_icon_fallback.dart';
 import '../widgets/activity_filter_sheet.dart';
 import '../widgets/global_vip_sheet.dart';
+import '../widgets/activity_search_header.dart';
 import 'add_apps_screen.dart';
 
 final _trailingNotificationPadding = RegExp(
@@ -256,6 +260,7 @@ class ActivityScreen extends StatefulWidget {
   final bool isEmbedded;
   final bool isActive;
   final ValueNotifier<bool>? filterActiveNotifier;
+  final ActivitySearchController? searchController;
 
   const ActivityScreen({
     super.key,
@@ -263,6 +268,7 @@ class ActivityScreen extends StatefulWidget {
     this.isEmbedded = false,
     this.isActive = true,
     this.filterActiveNotifier,
+    this.searchController,
   });
 
   @override
@@ -275,12 +281,18 @@ class ActivityScreenState extends State<ActivityScreen>
   bool _historyFabExtended = true;
   final _historyActionKey = GlobalKey<SlidingFloatingActionState>();
   final ScrollController _filterScrollController = ScrollController();
-  final List<Map<String, dynamic>> _events = [];
-  final List<DigestWindow> _digest = [];
-  final Map<int, List<Map<String, dynamic>>> _digestEvents = {};
+  List<ActivityEvent> _logs = const [];
+  List<ActivityEvent> _digestRows = const [];
+  Map<int, DigestWindow> _windows = const {};
+  ActivitySearchIndex _index = ActivitySearchIndex([], [], [], {});
+  ActivityMatches _all = ActivityMatches.empty;
+  ActivityMatches _matches = ActivityMatches.empty;
+  Timer? _debounce;
+  String _query = '';
+  int _request = 0;
+  bool _searchPending = false;
   final Set<int> _expandedDigest = {};
   final Map<int, Map<String, int>> _pinnedDigestVersions = {};
-  final Map<int, List<Map<String, dynamic>>> _matchingDigestEvents = {};
   final Set<String> _expandedGroups = {};
   static const double _uninstalledOpacity = 0.55;
   List<Map<String, dynamic>> _rawLogs = const [];
@@ -293,6 +305,7 @@ class ActivityScreenState extends State<ActivityScreen>
   final InstalledAppsCache _appsCache = InstalledAppsCache.instance;
   late int _resetGeneration;
   late final ValueNotifier<bool> _filterActive;
+  late final ActivitySearchController _search;
   bool _deferFilterIndicator = false;
   late final AnimationController _entranceController;
   bool _disableAnimations = false;
@@ -309,6 +322,9 @@ class ActivityScreenState extends State<ActivityScreen>
     );
     _resetGeneration = widget.repository.resetGeneration;
     _filterActive = widget.filterActiveNotifier ?? ValueNotifier<bool>(false);
+    _search = widget.searchController ?? ActivitySearchController();
+    _query = _search.text.text.trim().toLowerCase();
+    _search.text.addListener(_onSearchChanged);
     WidgetsBinding.instance.addObserver(this);
     widget.repository.addListener(_onRepositoryChanged);
     activityFilters.addListener(_onFiltersChanged);
@@ -331,10 +347,13 @@ class ActivityScreenState extends State<ActivityScreen>
 
   @override
   void dispose() {
+    _debounce?.cancel();
     _entranceController.dispose();
     WidgetsBinding.instance.removeObserver(this);
     widget.repository.removeListener(_onRepositoryChanged);
     activityFilters.removeListener(_onFiltersChanged);
+    _search.text.removeListener(_onSearchChanged);
+    if (widget.searchController == null) _search.dispose();
     if (widget.filterActiveNotifier == null) _filterActive.dispose();
     _appsCache.removeListener(_onAppsCacheChanged);
     _filterScrollController.dispose();
@@ -348,6 +367,7 @@ class ActivityScreenState extends State<ActivityScreen>
     if (_resetGeneration != widget.repository.resetGeneration) {
       _resetGeneration = widget.repository.resetGeneration;
       activityFilters.value = ActivityFilters();
+      _search.reset();
     }
     _loadNativeEvents();
   }
@@ -360,6 +380,47 @@ class ActivityScreenState extends State<ActivityScreen>
     setState(_rebuildDisplay);
     _updateFilterIndicator();
     _triggerEntrance();
+  }
+
+  void _onSearchChanged() {
+    if (!mounted) return;
+    final query = _search.text.text.trim().toLowerCase();
+    if (query == _query) return;
+    _query = query;
+    _debounce?.cancel();
+    final request = ++_request;
+    if (query.isEmpty) {
+      setState(() => _applyMatches(_all));
+      return;
+    }
+    if (!_searchPending) setState(() => _searchPending = true);
+    _debounce = Timer(const Duration(milliseconds: 200), () {
+      unawaited(_runSearch(request));
+    });
+  }
+
+  Future<void> _runSearch(int request) async {
+    final ActivityMatches result;
+    try {
+      result = await _index.search(_query);
+    } on Exception catch (error) {
+      _onSearchFailure(request, error);
+      return;
+    } on RemoteError catch (error) {
+      _onSearchFailure(request, error);
+      return;
+    }
+    if (!mounted || request != _request) return;
+    setState(() => _applyMatches(result));
+  }
+
+  void _onSearchFailure(int request, Object error) {
+    debugPrint('Activity search failed: $error');
+    if (!mounted || request != _request) return;
+    setState(() {
+      _searchPending = false;
+      _loadFailed = true;
+    });
   }
 
   void _triggerEntrance() {
@@ -422,7 +483,7 @@ class ActivityScreenState extends State<ActivityScreen>
       },
       child: KeyedSubtree(
         key: ValueKey((_selectedFilter, _filterEpoch, isEmpty)),
-        child: child,
+        child: IgnorePointer(ignoring: _searchPending, child: child),
       ),
     );
   }
@@ -539,7 +600,7 @@ class ActivityScreenState extends State<ActivityScreen>
   }
 
   void _onAppsCacheChanged() {
-    if (mounted) setState(_rebuildDisplay);
+    if (mounted) setState(_cacheDisplay);
   }
 
   @override
@@ -660,12 +721,13 @@ class ActivityScreenState extends State<ActivityScreen>
       ]);
       if (!mounted || version != _nativeLoadVersion) return;
       _rawLogs = results[0] as List<Map<String, dynamic>>;
-      _rawDigest = results[1] as List<DigestWindow>;
+      _rawDigest = DigestWindow.sorted(results[1] as List<DigestWindow>);
+      _windows = {for (final window in _rawDigest) window.id: window};
       final isInitialLoad = !_hasLoadedInitialEvents;
       _hasLoadedInitialEvents = true;
       setState(() {
         _loadFailed = false;
-        _rebuildDisplay();
+        _cacheDisplay();
       });
       if (isInitialLoad) _triggerEntrance();
       _loadAppDetails();
@@ -694,7 +756,10 @@ class ActivityScreenState extends State<ActivityScreen>
     ]);
   }
 
-  void _rebuildDisplay() {
+  List<ActivityEvent> _cachedLogs = const [];
+  Map<int, List<ActivityEvent>> _cachedDigest = const {};
+
+  void _cacheDisplay() {
     final Map<String, ManagedApp> appsByKey = {
       for (final a in widget.repository.allManagedApps) a.appKey: a,
     };
@@ -761,31 +826,37 @@ class ActivityScreenState extends State<ActivityScreen>
       };
     }
 
+    _cachedLogs = _rawLogs.map(toDisplay).toList(growable: false);
+    _cachedDigest = {
+      for (final window in _rawDigest)
+        window.id: [
+          for (final event in window.events)
+            toDisplay({...event, 'appName': event['appName'] ?? window.appName}),
+        ],
+    };
+    _rebuildDisplay();
+  }
+
+  void _rebuildDisplay() {
     bool visible(Map<String, dynamic> raw) => !_hiddenEventVersions.contains((
       id: raw['id']?.toString() ?? '',
       revision: (raw['activityRevision'] as num?)?.toInt() ?? -1,
     ));
 
-    _events
-      ..clear()
-      ..addAll(
-        _rawLogs
-            .where(
-              (event) =>
-                  visible(event) &&
-                  activityFilters.value.matches(event, isDigest: false),
-            )
-            .map(toDisplay),
-      );
-    _digestEvents.clear();
-    _matchingDigestEvents.clear();
-    final windows = <DigestWindow>[];
+    _logs = [
+      for (var i = 0; i < _rawLogs.length; i++)
+        if (visible(_rawLogs[i]) &&
+            activityFilters.value.matches(_rawLogs[i], isDigest: false))
+          _cachedLogs[i],
+    ];
+    final windowIds = <int>[];
+    _digestRows = [];
+    final pinnedRows = <int>{};
     final filterUnread = _selectedFilter == 'digest';
     for (final window in _rawDigest) {
-      final matching = <Map<String, dynamic>>[];
-      final displayed = <Map<String, dynamic>>[];
       final pins = _pinnedDigestVersions[window.id];
-      for (final event in window.events) {
+      for (var i = 0; i < window.events.length; i++) {
+        final event = window.events[i];
         if (!visible(event)) continue;
         final matches = activityFilters.value.matches(
           event,
@@ -798,48 +869,38 @@ class ActivityScreenState extends State<ActivityScreen>
             activityFilters.value.unreadOnly &&
             pins?[id] == revision &&
             activityFilters.value.matches(event, isDigest: false);
-        if (matches) matching.add(event);
-        if (matches || pinned) displayed.add(event);
+        if (!matches && !pinned) continue;
+        if (!matches) pinnedRows.add(_digestRows.length);
+        _digestRows.add(_cachedDigest[window.id]![i]);
+        windowIds.add(window.id);
       }
-      if (matching.isNotEmpty) {
-        _matchingDigestEvents[window.id] = [
-          for (final event in matching)
-            toDisplay({
-              ...event,
-              'appName': event['appName'] ?? window.appName,
-            }),
-        ];
-      }
-      if (displayed.isEmpty) continue;
-      _digestEvents[window.id] = [
-        for (final event in displayed)
-          toDisplay({...event, 'appName': event['appName'] ?? window.appName}),
-      ];
-      windows.add(
-        DigestWindow(
-          id: window.id,
-          packageName: window.packageName,
-          appName: window.appName,
-          ruleName: window.ruleName,
-          start: window.start,
-          end: window.end,
-          reviewed: displayed.every((event) => event['digestRead'] == true),
-          isPriority: window.isPriority,
-          events: displayed,
-        ),
-      );
     }
-    _digest
-      ..clear()
-      ..addAll(DigestWindow.sorted(windows));
-    _expandedDigest.retainWhere(_digestEvents.containsKey);
-    _pinnedDigestVersions.removeWhere((id, _) => !_expandedDigest.contains(id));
+    _index = ActivitySearchIndex(_logs, _digestRows, windowIds, pinnedRows);
+    _all = _index.match('');
+    if (_query.isEmpty) {
+      _applyMatches(_all);
+    } else {
+      // The previous positions belong to a different snapshot.
+      _searchPending = true;
+      _matches = ActivityMatches.empty;
+      if (_debounce?.isActive != true) unawaited(_runSearch(++_request));
+    }
   }
 
-  int get _silencedCount => _events.where(isSilencedActivityEvent).length;
-  int get _allowedCount => _events.where(isAllowedActivityEvent).length;
-  int get _historyCount =>
-      _events.where((e) => e['isHistoryOnly'] == true).length;
+  void _applyMatches(ActivityMatches result) {
+    _searchPending = false;
+    _matches = result;
+    _expandedDigest.retainWhere(result.digest.containsKey);
+    final pinned = _pinnedDigestVersions.length;
+    _pinnedDigestVersions.removeWhere((id, _) => !_expandedDigest.contains(id));
+    // A search can close an unread window. Do not restore its read rows
+    // from the cached unfiltered snapshot when the query is cleared.
+    if (_pinnedDigestVersions.length != pinned) _rebuildDisplay();
+  }
+
+  int get _silencedCount => _matches.silenced;
+  int get _allowedCount => _matches.allowed;
+  int get _historyCount => _matches.history;
 
   List<Map<String, dynamic>> _filterByTab(List<Map<String, dynamic>> events) {
     if (_selectedFilter == 'history') {
@@ -852,17 +913,20 @@ class ActivityScreenState extends State<ActivityScreen>
     return events;
   }
 
-  List<Map<String, dynamic>> get _filteredEvents => _filterByTab(_events);
+  List<ActivityEvent> get _filteredEvents =>
+      _filterByTab([for (final i in _matches.hits) _logs[i]]);
 
   void _selectFilter(String filter) {
     final changed = _selectedFilter != filter;
+    final changesUnread = activityFilters.value.unreadOnly &&
+        (_selectedFilter == 'digest' || filter == 'digest');
     if (changed) _filterEpoch++;
     setState(() {
       _selectedFilter = filter;
       _historyFabExtended = true;
       _pinnedDigestVersions.clear();
       _expandedDigest.clear();
-      _rebuildDisplay();
+      if (changesUnread) _rebuildDisplay();
     });
     _updateFilterIndicator();
     if (changed) _triggerEntrance();
@@ -906,8 +970,9 @@ class ActivityScreenState extends State<ActivityScreen>
           .withValues(alpha: alpha);
     }
     if (isBlocked) {
-      return (isDark ? AppTheme.darkPrimary : AppTheme.lightPrimary)
-          .withValues(alpha: alpha);
+      return (isDark ? AppTheme.darkPrimary : AppTheme.lightPrimary).withValues(
+        alpha: alpha,
+      );
     }
     return (isDark ? const Color(0xFFA7D4A3) : AppTheme.lightSecondary)
         .withValues(alpha: alpha);
@@ -1030,9 +1095,14 @@ class ActivityScreenState extends State<ActivityScreen>
   }
 
   void _confirmClearActivity() {
+    if (_searchPending) return;
     final scope = _selectedFilter;
+    final searchActive = _search.text.text.trim().isNotEmpty;
     final scopedEvents = scope == 'digest'
-        ? [for (final events in _matchingDigestEvents.values) ...events]
+        ? [
+            for (final id in _matches.matching.keys)
+              ..._matches.digestRows(_digestRows, id),
+          ]
         : _filteredEvents;
     final appsByPackage =
         <
@@ -1136,7 +1206,9 @@ class ActivityScreenState extends State<ActivityScreen>
                               const SizedBox(width: 10),
                               Expanded(
                                 child: Text(
-                                  copy.warningText,
+                                  searchActive
+                                      ? '${copy.warningText} Only search results are included.'
+                                      : copy.warningText,
                                   style: Theme.of(context).textTheme.bodyMedium,
                                 ),
                               ),
@@ -1188,7 +1260,9 @@ class ActivityScreenState extends State<ActivityScreen>
                                           AppConfirmationDialog(
                                             title: copy.confirmTitle,
                                             icon: Icons.delete_forever_outlined,
-                                            message: copy.confirmMessage,
+                                            message: searchActive
+                                                ? '${copy.confirmMessage} Only search results are included.'
+                                                : copy.confirmMessage,
                                             confirmLabel: 'Clear All',
                                             confirmKey: const ValueKey(
                                               'confirm-clear-all-activity',
@@ -1216,7 +1290,9 @@ class ActivityScreenState extends State<ActivityScreen>
                                   style: IconButton.styleFrom(
                                     foregroundColor: colors.error,
                                     side: BorderSide(
-                                      color: colors.error.withValues(alpha: 0.45),
+                                      color: colors.error.withValues(
+                                        alpha: 0.45,
+                                      ),
                                     ),
                                     shape: RoundedRectangleBorder(
                                       borderRadius: BorderRadius.circular(12),
@@ -1355,7 +1431,9 @@ class ActivityScreenState extends State<ActivityScreen>
                                     context,
                                     destructive: true,
                                   ),
-                                  icon: const Icon(Icons.delete_outline_rounded),
+                                  icon: const Icon(
+                                    Icons.delete_outline_rounded,
+                                  ),
                                   label: Text(
                                     'Clear selected (${selected.length})',
                                     textAlign: TextAlign.center,
@@ -1458,6 +1536,7 @@ class ActivityScreenState extends State<ActivityScreen>
   }
 
   void _deleteLogCard(Map<String, dynamic> evt) {
+    if (_searchPending) return;
     final events =
         (evt['groupEvents'] as List?)?.cast<Map<String, dynamic>>() ?? [evt];
     if (events.isEmpty) return;
@@ -1469,7 +1548,8 @@ class ActivityScreenState extends State<ActivityScreen>
   }
 
   void _deleteDigestWindow(DigestWindow window) {
-    final events = _matchingDigestEvents[window.id] ?? const [];
+    if (_searchPending) return;
+    final events = _matches.digestRows(_digestRows, window.id);
     if (events.isEmpty) return;
     final count = events.length;
     _deleteWithUndo(
@@ -1960,7 +2040,9 @@ class ActivityScreenState extends State<ActivityScreen>
                               pressedScale: 0.96,
                               enabled: true,
                               child: OutlinedButton.icon(
-                                key: const ValueKey('activity-detail-vip-button'),
+                                key: const ValueKey(
+                                  'activity-detail-vip-button',
+                                ),
                                 style: OutlinedButton.styleFrom(
                                   shape: RoundedRectangleBorder(
                                     borderRadius: BorderRadius.circular(12),
@@ -2150,7 +2232,7 @@ class ActivityScreenState extends State<ActivityScreen>
         ? AppTheme.darkOnSecondaryContainer
         : AppTheme.lightOnSecondaryContainer;
 
-    final events = _filterByTab(groupActivityEvents(_events));
+    final events = _matches.cards(_logs, _selectedFilter);
 
     return Scaffold(
       backgroundColor: bg,
@@ -2162,7 +2244,13 @@ class ActivityScreenState extends State<ActivityScreen>
       ),
       appBar: widget.isEmbedded
           ? null
-          : StitchHeader(title: 'Activity Log', actions: [_filterButton()]),
+          : StitchHeader(
+              title: 'Activity Log',
+              content: ActivitySearchHeader(
+                controller: _search,
+                filterButton: _filterButton(),
+              ),
+            ),
       floatingActionButton: _buildHistoryAction(),
       body: _loadFailed
           ? Center(
@@ -2279,15 +2367,14 @@ class ActivityScreenState extends State<ActivityScreen>
                                                   _buildFilterPill(
                                                     'all',
                                                     'All',
-                                                    _events.length,
+                                                    _matches.hits.length,
                                                     isDark,
                                                   ),
                                                   const SizedBox(width: 6),
                                                   _buildFilterPill(
                                                     'digest',
                                                     'Digest',
-                                                    _matchingDigestEvents
-                                                        .length,
+                                                    _matches.matching.length,
                                                     isDark,
                                                   ),
                                                   const SizedBox(width: 6),
@@ -2318,7 +2405,7 @@ class ActivityScreenState extends State<ActivityScreen>
                                           const SizedBox(width: 8),
                                           // Clear Button
                                           GestureDetector(
-                                            onTap: _confirmClearActivity,
+                                            onTap: _searchPending ? null : _confirmClearActivity,
                                             child: Container(
                                               padding:
                                                   const EdgeInsets.symmetric(
@@ -2363,7 +2450,7 @@ class ActivityScreenState extends State<ActivityScreen>
                                       child: _wrapFilterTransition(
                                         context,
                                         isEmpty: _selectedFilter == 'digest'
-                                            ? _digest.isEmpty
+                                            ? _matches.digest.isEmpty
                                             : events.isEmpty,
                                         child: _selectedFilter == 'digest'
                                             ? _buildDigestList(
@@ -2385,7 +2472,11 @@ class ActivityScreenState extends State<ActivityScreen>
                                                     ),
                                                     const SizedBox(height: 10),
                                                     Text(
-                                                      'No notification events recorded',
+                                                      _search.text.text
+                                                              .trim()
+                                                              .isNotEmpty
+                                                          ? 'No search results'
+                                                          : 'No notification events recorded',
                                                       style:
                                                           GoogleFonts.plusJakartaSans(
                                                             fontSize: 15,
@@ -2396,7 +2487,11 @@ class ActivityScreenState extends State<ActivityScreen>
                                                     ),
                                                     const SizedBox(height: 4),
                                                     Text(
-                                                      _selectedFilter ==
+                                                      _search.text.text
+                                                              .trim()
+                                                              .isNotEmpty
+                                                          ? 'Try another search or change your filters.'
+                                                          : _selectedFilter ==
                                                               'history'
                                                           ? 'Use Manage apps to choose apps to record. Quick Mute still applies.'
                                                           : 'Notifications intercepted or permitted will appear here in real-time.',
@@ -2496,8 +2591,11 @@ class ActivityScreenState extends State<ActivityScreen>
                                                                 child: Container(
                                                                   width: 3,
                                                                   decoration: BoxDecoration(
-                                                                    color: accentColor,
-                                                                    borderRadius: BorderRadius.circular(999),
+                                                                          color:
+                                                                              accentColor,
+                                                                          borderRadius: BorderRadius.circular(
+                                                                            999,
+                                                                          ),
                                                                   ),
                                                                 ),
                                                               ),
@@ -2516,36 +2614,11 @@ class ActivityScreenState extends State<ActivityScreen>
                                                                   Container(
                                                                     width: 42,
                                                                     height: 42,
-                                                                    decoration: BoxDecoration(
-                                                                      color:
-                                                                          containerHigh,
-                                                                      borderRadius:
-                                                                          BorderRadius.circular(
-                                                                            10,
-                                                                          ),
-                                                                    ),
-                                                                    clipBehavior:
-                                                                        Clip.antiAlias,
-                                                                    child:
-                                                                        iconBytes !=
-                                                                            null
-                                                                        ? Image.memory(
-                                                                            iconBytes,
-                                                                            width:
-                                                                                42,
-                                                                            height:
-                                                                                42,
-                                                                            fit:
-                                                                                BoxFit.cover,
-                                                                          )
-                                                                        : Icon(
-                                                                            evt['icon'] as IconData? ??
-                                                                                Icons.notifications,
-                                                                            size:
-                                                                                20,
-                                                                            color:
-                                                                                textMain,
-                                                                          ),
+                                                                                decoration: BoxDecoration(color: containerHigh, borderRadius: BorderRadius.circular(10)),
+                                                                                clipBehavior: Clip.antiAlias,
+                                                                                child: iconBytes != null
+                                                                                    ? Image.memory(iconBytes, width: 42, height: 42, fit: BoxFit.cover)
+                                                                                    : Icon(evt['icon'] as IconData? ?? Icons.notifications, size: 20, color: textMain),
                                                                   ),
                                                                   Positioned(
                                                                     bottom: 0,
@@ -2555,18 +2628,9 @@ class ActivityScreenState extends State<ActivityScreen>
                                                                       height:
                                                                           12,
                                                                       decoration: BoxDecoration(
-                                                                        color:
-                                                                            isBlocked
-                                                                            ? primary
-                                                                            : secondary,
-                                                                        shape: BoxShape
-                                                                            .circle,
-                                                                        border: Border.all(
-                                                                          color:
-                                                                              containerLow,
-                                                                          width:
-                                                                              1.5,
-                                                                        ),
+                                                                                    color: isBlocked ? primary : secondary,
+                                                                                    shape: BoxShape.circle,
+                                                                                    border: Border.all(color: containerLow, width: 1.5),
                                                                       ),
                                                                     ),
                                                                   ),
@@ -2587,24 +2651,13 @@ class ActivityScreenState extends State<ActivityScreen>
                                                                       children: [
                                                                         Text(
                                                                           evt['appName'] as String? ?? 'App',
-                                                                          style: GoogleFonts.plusJakartaSans(
-                                                                            fontSize:
-                                                                                13.5,
-                                                                            fontWeight:
-                                                                                FontWeight.w700,
-                                                                            color:
-                                                                                textMain,
-                                                                          ),
+                                                                                      style: GoogleFonts.plusJakartaSans(fontSize: 13.5, fontWeight: FontWeight.w700, color: textMain),
                                                                         ),
                                                                         if (_activityDisplayTitle(evt).isNotEmpty) ...[
                                                                           Flexible(
                                                                             child: Text(
                                                                               ' · ${_activityDisplayTitle(evt)}',
-                                                                              style: GoogleFonts.plusJakartaSans(
-                                                                                fontSize: 12.5,
-                                                                                fontWeight: FontWeight.w600,
-                                                                                color: textMain,
-                                                                              ),
+                                                                                          style: GoogleFonts.plusJakartaSans(fontSize: 12.5, fontWeight: FontWeight.w600, color: textMain),
                                                                               maxLines: 1,
                                                                               overflow: TextOverflow.ellipsis,
                                                                             ),
@@ -2612,68 +2665,28 @@ class ActivityScreenState extends State<ActivityScreen>
                                                                         ],
                                                                         const Spacer(),
                                                                         Text(
-                                                                          uninstalled
-                                                                              ? 'Uninstalled · ${_timeWithCount(evt)}'
-                                                                              : _timeWithCount(evt),
-                                                                          style: GoogleFonts.plusJakartaSans(
-                                                                            fontSize:
-                                                                                11,
-                                                                            color:
-                                                                                textMuted,
-                                                                          ),
+                                                                                      uninstalled ? 'Uninstalled · ${_timeWithCount(evt)}' : _timeWithCount(evt),
+                                                                                      style: GoogleFonts.plusJakartaSans(fontSize: 11, color: textMuted),
                                                                         ),
                                                                       ],
                                                                     ),
-                                                                    if (evt['isHistoryOnly'] ==
-                                                                        true) ...[
-                                                                      const SizedBox(
-                                                                        height:
-                                                                            4,
-                                                                      ),
-                                                                      _eventStatusBadge(
-                                                                        isBlocked:
-                                                                            isBlocked,
-                                                                        isHistoryOnly:
-                                                                            true,
-                                                                        isDark:
-                                                                            isDark,
-                                                                      ),
+                                                                                if (evt['isHistoryOnly'] == true) ...[
+                                                                                  const SizedBox(height: 4),
+                                                                                  _eventStatusBadge(isBlocked: isBlocked, isHistoryOnly: true, isDark: isDark),
                                                                     ],
-                                                                    if (_isVipBreakthrough(
-                                                                      evt,
-                                                                    )) ...[
-                                                                      const SizedBox(
-                                                                        height:
-                                                                            4,
-                                                                      ),
-                                                                      _vipBadge(
-                                                                        isDark,
-                                                                      ),
-                                                                    ],
-                                                                    const SizedBox(
-                                                                      height: 2,
-                                                                    ),
+                                                                                if (_isVipBreakthrough(evt)) ...[const SizedBox(height: 4), _vipBadge(isDark)],
+                                                                                const SizedBox(height: 2),
                                                                     Row(
                                                                       children: [
                                                                         Expanded(
                                                                           child: Text(
-                                                                            (evt['notifMessage'] as String? ?? '').isNotEmpty
-                                                                                ? '“${evt['notifMessage']}”'
-                                                                                : evt['reason'] as String? ?? '',
-                                                                            style: GoogleFonts.plusJakartaSans(
-                                                                              fontSize: 12,
-                                                                              fontStyle: FontStyle.italic,
-                                                                              color: textMuted,
-                                                                            ),
-                                                                            maxLines:
-                                                                                1,
-                                                                            overflow:
-                                                                                TextOverflow.ellipsis,
-                                                                          ),
+                                                                                        (evt['notifMessage'] as String? ?? '').isNotEmpty ? '“${evt['notifMessage']}”' : evt['reason'] as String? ?? '',
+                                                                                        style: GoogleFonts.plusJakartaSans(fontSize: 12, fontStyle: FontStyle.italic, color: textMuted),
+                                                                                        maxLines: 1,
+                                                                                        overflow: TextOverflow.ellipsis,
                                                                         ),
-                                                                        _activityVipPill(
-                                                                          evt,
                                                                         ),
+                                                                                    _activityVipPill(evt),
                                                                       ],
                                                                     ),
                                                                   ],
@@ -2766,9 +2779,9 @@ class ActivityScreenState extends State<ActivityScreen>
           clipBehavior: Clip.none,
           child: Row(
             children: [
-              filterPill('all', 'All', _events.length),
+              filterPill('all', 'All', _matches.hits.length),
               const SizedBox(width: 8),
-              filterPill('digest', 'Digest', _matchingDigestEvents.length),
+              filterPill('digest', 'Digest', _matches.matching.length),
               const SizedBox(width: 8),
               filterPill('history', 'History', _historyCount),
               const SizedBox(width: 8),
@@ -2807,7 +2820,7 @@ class ActivityScreenState extends State<ActivityScreen>
                 ),
                 Text(
                   isDigest
-                      ? '${_matchingDigestEvents.length} ${_matchingDigestEvents.length == 1 ? 'Window' : 'Windows'}'
+                      ? '${_matches.matching.length} ${_matches.matching.length == 1 ? 'Window' : 'Windows'}'
                       : '${events.length} ${events.length == 1 ? 'Event' : 'Events'}',
                   style: GoogleFonts.plusJakartaSans(
                     fontSize: 13,
@@ -2817,7 +2830,7 @@ class ActivityScreenState extends State<ActivityScreen>
               ],
             ),
             GestureDetector(
-              onTap: _confirmClearActivity,
+              onTap: _searchPending ? null : _confirmClearActivity,
               child: Container(
                 padding: const EdgeInsets.symmetric(
                   horizontal: 10,
@@ -2859,7 +2872,7 @@ class ActivityScreenState extends State<ActivityScreen>
         Expanded(
           child: _wrapFilterTransition(
             context,
-            isEmpty: isDigest ? _digest.isEmpty : events.isEmpty,
+            isEmpty: isDigest ? _matches.digest.isEmpty : events.isEmpty,
             child: isDigest
                 ? _buildDigestList(isDark, textMain, textMuted)
                 : events.isEmpty
@@ -2867,7 +2880,9 @@ class ActivityScreenState extends State<ActivityScreen>
                     isDark,
                     textMain,
                     textMuted,
-                    message: _selectedFilter == 'history'
+                    message: _search.text.text.trim().isNotEmpty
+                        ? 'Try another search or change your filters.'
+                        : _selectedFilter == 'history'
                         ? 'No history recorded yet. Use Manage apps to choose apps. '
                               'Quick Mute still applies.'
                         : 'No notifications matching this filter or the log was recently refreshed.',
@@ -2901,20 +2916,20 @@ class ActivityScreenState extends State<ActivityScreen>
     );
   }
 
-  int get unreviewedDigestCount => _matchingDigestEvents.values
-      .expand((events) => events)
+  int get unreviewedDigestCount => _matches.matching.keys
+      .expand((id) => _matches.digestRows(_digestRows, id))
       .where((event) => event['digestRead'] != true)
       .length;
 
-  int _windowCount(DigestWindow w) => _digestEvents[w.id]?.length ?? 0;
+  int _windowCount(DigestWindow w) => w.events.length;
 
   Future<void> _toggleDigestWindow(DigestWindow window) async {
+    if (_searchPending) return;
     final wasExpanded = _expandedDigest.contains(window.id);
     setState(() {
       if (wasExpanded) {
         _expandedDigest.remove(window.id);
-        _pinnedDigestVersions.remove(window.id);
-        _rebuildDisplay();
+        if (_pinnedDigestVersions.remove(window.id) != null) _rebuildDisplay();
       } else {
         _expandedDigest.add(window.id);
         if (activityFilters.value.unreadOnly) {
@@ -2944,48 +2959,54 @@ class ActivityScreenState extends State<ActivityScreen>
   }
 
   Widget _buildDigestList(bool isDark, Color textMain, Color textMuted) {
-    if (_digest.isEmpty) {
+    if (_matches.digest.isEmpty) {
       return _buildPhoneEmptyState(
         isDark,
         textMain,
         textMuted,
-        message: 'Nothing to catch up on. Notifications silenced by active and ended rules are grouped here by app.',
+        message: _search.text.text.trim().isNotEmpty
+            ? 'Try another search or change your filters.'
+            : 'Nothing to catch up on. Notifications silenced by active and ended rules are grouped here by app.',
       );
     }
 
+    final result = _matches;
+    final windows = _windows;
+    final rows = _digestRows;
     return HeaderScrollTransition(
-      child: ListView(
+      child: ListView.separated(
         padding: EdgeInsets.only(
           top: 4,
           bottom: 12 + MediaQuery.paddingOf(context).bottom,
         ),
-        children: [
-          for (var i = 0; i < _digest.length; i++) ...[
-            if (i > 0) const SizedBox(height: 12),
-            Builder(
-              builder: (context) {
-                final window = _digest[i];
-                final card = _buildDigestCard(
-                  window,
-                  isDark,
-                  textMain,
-                  textMuted,
+        itemCount: result.windowIds.length,
+        separatorBuilder: (_, _) => const SizedBox(height: 12),
+        itemBuilder: (context, i) {
+          final id = result.windowIds[i];
+          final source = windows[id]!;
+          final window = DigestWindow(
+            id: id,
+            packageName: source.packageName,
+            appName: source.appName,
+            ruleName: source.ruleName,
+            start: source.start,
+            end: source.end,
+            reviewed: !result.unread.contains(id),
+            isPriority: source.isPriority,
+            events: result.digestRows(rows, id, includePinned: true),
+          );
+          final card = _buildDigestCard(window, isDark, textMain, textMuted);
+          final row = activityFilters.value.unreadOnly &&
+                  _pinnedDigestVersions.containsKey(id)
+              ? card
+              : _swipeToDelete(
+                  key: ValueKey('digest-$id'),
+                  radius: BorderRadius.circular(12),
+                  onDelete: () => _deleteDigestWindow(window),
+                  child: card,
                 );
-                final row =
-                    activityFilters.value.unreadOnly &&
-                        _pinnedDigestVersions.containsKey(window.id)
-                    ? card
-                    : _swipeToDelete(
-                        key: ValueKey('digest-${window.id}'),
-                        radius: BorderRadius.circular(12),
-                        onDelete: () => _deleteDigestWindow(window),
-                        child: card,
-                      );
-                return _staggeredEntrance(i, row);
-              },
-            ),
-          ],
-        ],
+          return _staggeredEntrance(i, row);
+        },
       ),
     );
   }
@@ -3014,7 +3035,7 @@ class ActivityScreenState extends State<ActivityScreen>
     Color textMain,
     Color textMuted,
   ) {
-    final events = _digestEvents[window.id] ?? const [];
+    final events = window.events;
     final header = events.isNotEmpty ? events.first : null;
     final iconBytes = header?['iconBytes'] as Uint8List?;
     final appName = header?['appName'] as String? ?? window.displayName;
@@ -3129,7 +3150,9 @@ class ActivityScreenState extends State<ActivityScreen>
                             if (unreviewed) ...[
                               const SizedBox(width: 6),
                               Container(
-                                key: ValueKey('digest_unreviewed_${window.id}'),
+                                      key: ValueKey(
+                                        'digest_unreviewed_${window.id}',
+                                      ),
                                 width: 7,
                                 height: 7,
                                 decoration: BoxDecoration(
@@ -3220,7 +3243,9 @@ class ActivityScreenState extends State<ActivityScreen>
                               left: 14,
                               right: 8,
                               child: DecoratedBox(
-                                key: ValueKey('digest-message-panel-${window.id}'),
+                                    key: ValueKey(
+                                      'digest-message-panel-${window.id}',
+                                    ),
                                 decoration: BoxDecoration(
                                   color: AppTheme.lightSurfaceContainerHigh,
                                   borderRadius: BorderRadius.circular(8),
@@ -3238,9 +3263,16 @@ class ActivityScreenState extends State<ActivityScreen>
                                   textMuted,
                                 ),
                               if (activityFilters.value.unreadOnly &&
-                                  _pinnedDigestVersions.containsKey(window.id))
+                                      _pinnedDigestVersions.containsKey(
+                                        window.id,
+                                      ))
                                 Padding(
-                                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+                                      padding: const EdgeInsets.fromLTRB(
+                                        16,
+                                        4,
+                                        16,
+                                        8,
+                                      ),
                                   child: Text(
                                     'Read items stay visible until you close this card.',
                                     style: Theme.of(context).textTheme.bodySmall,
@@ -3425,7 +3457,9 @@ class ActivityScreenState extends State<ActivityScreen>
             ),
             const SizedBox(height: 12),
             Text(
-              'All caught up',
+              _search.text.text.trim().isNotEmpty
+                  ? 'No search results'
+                  : 'All caught up',
               style: GoogleFonts.plusJakartaSans(
                 fontSize: 16,
                 fontWeight: FontWeight.w600,
@@ -3636,7 +3670,10 @@ class ActivityScreenState extends State<ActivityScreen>
                               Positioned(
                                 right: 10,
                                 bottom: previews.length > 1 ? 3 : 10,
-                                child: _activityVipPill(evt, alignBottom: true),
+                                        child: _activityVipPill(
+                                          evt,
+                                          alignBottom: true,
+                                        ),
                               ),
                             Padding(
                               padding: EdgeInsets.fromLTRB(
@@ -3674,11 +3711,15 @@ class ActivityScreenState extends State<ActivityScreen>
                                             ),
                                             decoration: BoxDecoration(
                                               color: isDark
-                                                  ? const Color(0xFF2D3831)
+                                                          ? const Color(
+                                                              0xFF2D3831,
+                                                            )
                                                   : AppTheme
                                                         .lightSurfaceContainerHighest,
                                               borderRadius:
-                                                  BorderRadius.circular(999),
+                                                          BorderRadius.circular(
+                                                            999,
+                                                          ),
                                             ),
                                             child: Text(
                                               '${group.length}',
@@ -3700,9 +3741,8 @@ class ActivityScreenState extends State<ActivityScreen>
                                                     ? _expandedGroups.remove(
                                                         groupId,
                                                       )
-                                                    : _expandedGroups.add(
-                                                        groupId,
-                                                      ),
+                                                            : _expandedGroups
+                                                                  .add(groupId),
                                               ),
                                               child: Padding(
                                                 padding: const EdgeInsets.all(
@@ -3724,7 +3764,9 @@ class ActivityScreenState extends State<ActivityScreen>
                                                               .expand_less_rounded
                                                         : Icons
                                                               .expand_more_rounded,
-                                                    key: ValueKey(expanded),
+                                                            key: ValueKey(
+                                                              expanded,
+                                                            ),
                                                     size: 22,
                                                     color: textMuted,
                                                   ),
@@ -3744,10 +3786,15 @@ class ActivityScreenState extends State<ActivityScreen>
                                           padding: const EdgeInsets.only(
                                             top: 3,
                                           ),
-                                          child: previewText(previews.first),
+                                                  child: previewText(
+                                                    previews.first,
                                         ),
                                       ),
-                                      _activityVipPill(evt, reserveSpace: true),
+                                              ),
+                                              _activityVipPill(
+                                                evt,
+                                                reserveSpace: true,
+                                              ),
                                     ],
                                   ),
                                 ],
@@ -3787,7 +3834,10 @@ class ActivityScreenState extends State<ActivityScreen>
                                         ],
                                       ),
                                     ),
-                                    _activityVipPill(evt, reserveSpace: true),
+                                            _activityVipPill(
+                                              evt,
+                                              reserveSpace: true,
+                                            ),
                                   ],
                                 ),
                               )
