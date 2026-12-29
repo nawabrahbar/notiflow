@@ -778,3 +778,34 @@ TalkBack and manual device interaction were not exercised in this pass.
 - **Status:** To do
 - **Priority:** Medium
 - **Request:** Explore custom ring/vibration escalation for global VIP matches on supported Android channels.
+
+## Localization and language support
+
+### NF-035: In-app language selection and localization
+
+- **Status:** To do
+- **Priority:** Unconfirmed
+- **Request:** Let users select an app language inside Notiflow so Notiflow's
+  interface renders in their chosen language, with strict 1-to-1 fidelity to
+  English strings (zero added words or context for an English-only maintainer)
+  while preserving third-party captured notification content verbatim in its
+  original language.
+- **Agreed scope and decisions:** Place **Language** under **Settings →
+  Appearance** as a row opening a themed bottom sheet with **System default**
+  at the top and native plus English dual labels for every language. Wave 1 is
+  strictly left-to-right (RTL languages such as Arabic and Urdu are excluded
+  from Wave 1). Include native Android surfaces across all three home-screen
+  widgets (3x1 Quick Mute, 4x2 Quick Overview, and 4x4 Live Dashboard) plus
+  Catch-up Digest and Weekly Insights notification channels and summary
+  notifications, the What's New UI shell and current release notes, and
+  untouched built-in app category and rule preset names. Keep `"Notiflow"`
+  untranslated, preserve user-created or user-renamed custom labels verbatim,
+  retain canonical internal SQLite sentinel markers while rendering localized
+  display labels, reset the language selection to **System default** on Reset
+  All, and exclude language from portable `.notiflow` backups.
+- **Recommended Wave-1 languages (pending final count confirmation):** Core
+  recommendation of 6 LTR languages from Google Play Console audience data —
+  English (`en`, default), Hindi (`hi`), Italian (`it`), German (`de`),
+  Vietnamese (`vi`), and Spanish (`es`) — with Polish (`pl`) and Korean (`ko`)
+  as optional `+1` LTR additions (8 total).
+- **Reference:** See [In-app localization](in-app-localization.md).

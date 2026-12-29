@@ -34,6 +34,7 @@ the current navigation and metric UI are described in
 - [App rating prompt](docs/app-rating.md)
 - [What's New](docs/whats-new.md)
 - [Call-control removal](docs/call-control-removal-plan.md)
+- [In-app localization](docs/in-app-localization.md)
 
 ### Architecture, privacy and platform support
 
