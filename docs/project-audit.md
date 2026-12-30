@@ -869,7 +869,7 @@ These are low-effort changes, not substitutes for the higher-impact data work.
 
 #### AUD-UX-004 — A failed app scan can look like an empty app list
 
-**Identified · Medium · M · Risk · High confidence in failure path · Source**
+**In progress (NF-044) · Medium · M · Risk · High confidence in failure path · Source**
 
 - **Trigger and impact:** Initial app discovery fails and there is no package
   change sequence. Reopening Add Apps or Apply Rules can keep showing no
@@ -883,12 +883,19 @@ These are low-effort changes, not substitutes for the higher-impact data work.
 - **Recommendation:** Distinguish unavailable from successfully empty,
   retain a last good list and allow retry. Use a bounded full rescan when
   incremental tracking is unavailable.
+- **Status update (`project-audit`, [NF-044](backlog.md#nf-044-harden-app-discovery-retries-dormant-vault-activation-and-reset-all-coordination)):**
+  Tracked `lastLoadFailed` separately from `isLoaded` in `InstalledAppsCache`,
+  retained the last good app list on refresh failure, allowed `ensureLoaded`
+  and `refreshChanges` to retry after failure, and added a bounded 30-second
+  rescan when sequence tracking is unavailable. Added targeted Flutter test
+  (`batch8_ux_resilience_test.dart`); automated execution and device
+  verification remain pending.
 - **Verify:** Fail initial discovery, recover without restarting, then fail
   a refresh after success. Compare empty search, permission error and retry.
 
 #### AUD-UX-005 — Parked rules can stay inactive after the app is installed
 
-**Identified · Medium · M · Risk · High confidence in activation paths · Source**
+**In progress (NF-044) · Medium · M · Risk · High confidence in activation paths · Source**
 
 - **Trigger and impact:** Install an app while Notiflow is backgrounded,
   or restore a parked app to a phone where it is already installed. Rules
@@ -901,12 +908,19 @@ These are low-effort changes, not substitutes for the higher-impact data work.
 - **Recommendation:** Reconcile after successful discovery, restore and
   relevant package changes. Confirm the specific profile, not just the
   package, and distinguish unavailable discovery from a missing app.
+- **Status update (`project-audit`, [NF-044](backlog.md#nf-044-harden-app-discovery-retries-dormant-vault-activation-and-reset-all-coordination)):**
+  Cleared stale `isDormantVault` flags for installed apps during import, made
+  `ScheduleRepository.checkAndActivateDormantApps` profile-aware using
+  `appKey`, and invoked dormant reconciliation on resume in
+  `MainNavigationShell` after successful app discovery. Added targeted Flutter
+  test (`batch8_ux_resilience_test.dart`); automated execution and device
+  verification remain pending.
 - **Verify:** Import a previously parked app already present, install while
   backgrounded and test an absent Dual copy. Activate only eligible rules once.
 
 #### AUD-UX-006 — Reset All can overlap a backup action and dismiss another route
 
-**Identified · Medium · M · Risk · Medium confidence · Source**
+**In progress (NF-044) · Medium · M · Risk · Medium confidence · Source**
 
 - **Trigger and impact:** Confirm Reset All, then start import or export
   during a slow reset. The operations can overlap and the completion pop on
@@ -917,6 +931,11 @@ These are low-effort changes, not substitutes for the higher-impact data work.
   imports. `screens/import_rules_screen.dart:487–504` also pops for progress.
 - **Recommendation:** Coordinate mutually exclusive data operations and
   dismiss only the route each operation owns. Keep partial-reset warnings.
+- **Status update (`project-audit`, [NF-044](backlog.md#nf-044-harden-app-discovery-retries-dormant-vault-activation-and-reset-all-coordination)):**
+  Added a shared `_isDataOperationBusy` guard across Reset All, Export, and
+  Import in `SettingsScreen`, and checked `originRoute.isCurrent` before
+  popping after Reset All completes. Automated execution and device
+  verification remain pending.
 - **Verify:** Hold each operation open, start another, navigate Back, cancel
   and retry after failure. No unrelated route should close or stale data return.
 
@@ -1150,6 +1169,7 @@ and space constraints, not actual readability, focus order or OEM rendering.
 | 2026-12-30 | `project-audit` (NF-041) | Moved `AUD-UX-002`, `AUD-A11Y-002`, `AUD-A11Y-004`, `AUD-SCALE-002`, and `AUD-SCALE-003` to **In progress (NF-041)** with App Details mute feedback/layout, switch hit bounds, tablet rail scrolling, and selection semantics plus targeted Flutter tests awaiting automated/device verification. |
 | 2026-12-30 | `project-audit` (NF-042) | Moved `AUD-TECH-001`, `AUD-TEST-001`, and `AUD-DOC-002` to **In progress (NF-042)** with startup recovery screen, CI native JVM test gate, and timing doc wording plus targeted Flutter tests awaiting automated/CI verification. |
 | 2026-12-30 | `project-audit` (NF-043) | Moved `AUD-PERF-001`, `AUD-PERF-002`, and `AUD-PERF-003` to **In progress (NF-043)** with coalesced tab refreshes, aggregate Dashboard metrics, permanent-block short-circuiting/null caching, and batched Digest queries plus targeted JVM/Android/Flutter tests awaiting automated/device verification. |
+| 2026-12-30 | `project-audit` (NF-044) | Moved `AUD-UX-004`, `AUD-UX-005`, and `AUD-UX-006` to **In progress (NF-044)** with discovery failure retry, profile-aware dormant vault activation on resume/import, and mutually exclusive Reset All/backup route safety plus targeted Flutter tests awaiting automated/device verification. |
 
 **Lifecycle:** Identified → Approved → Backlogged → In progress → Resolved.
 Deferred and Rejected are explicit decisions, not deletion. Keep IDs stable.

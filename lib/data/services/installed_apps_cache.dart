@@ -25,10 +25,15 @@ class InstalledAppsCache extends ChangeNotifier {
   final Map<String, bool> _installed = {};
   Future<void>? _loading;
   bool _loaded = false;
+  bool _lastLoadFailed = false;
   int? _sequenceNumber;
+  DateTime? _lastFullRescanAt;
 
   /// Whether the app list has finished loading at least once.
   bool get isLoaded => _loaded;
+
+  /// Whether the most recent discovery attempt failed.
+  bool get lastLoadFailed => _lastLoadFailed;
 
   /// Installed launcher apps sorted by name. Icons are not included; use [iconFor].
   List<DiscoveredAppInfo> get apps => _apps;
@@ -40,21 +45,31 @@ class InstalledAppsCache extends ChangeNotifier {
   /// True only when the package is known to be uninstalled. Unknown counts as installed,
   /// so nothing is greyed out before the list has loaded.
   bool isUninstalled(String packageName) =>
-      _loaded && _installed[packageName] == false;
+      _loaded && !_lastLoadFailed && _installed[packageName] == false;
 
-  /// Loads the app list once; later calls reuse the same load.
-  Future<void> ensureLoaded() => _loading ??= _load();
+  /// Loads the app list once; retries if the previous attempt failed.
+  Future<void> ensureLoaded({bool force = false}) {
+    if (_loading != null) return _loading!;
+    if (_loaded && !_lastLoadFailed && !force) return Future<void>.value();
+    return _loading = _load();
+  }
 
   Future<void> _load() async {
     try {
       final platform = _platform;
-      _setApps(await platform.getInstalledAppsLite());
+      final apps = await platform.getInstalledAppsLite();
+      _setApps(apps);
       _sequenceNumber = (await platform.getChangedPackages(0))?.sequenceNumber;
+      _loaded = true;
+      _lastLoadFailed = false;
+      _lastFullRescanAt = DateTime.now();
     } catch (_) {
-      // Leave the list empty; screens fall back to stored names and icons.
+      // Preserve any previously loaded list and allow subsequent calls to retry.
+      _lastLoadFailed = true;
+    } finally {
+      _loading = null;
+      notifyListeners();
     }
-    _loaded = true;
-    notifyListeners();
   }
 
   void _setApps(List<DiscoveredAppInfo> apps) {
@@ -69,23 +84,36 @@ class InstalledAppsCache extends ChangeNotifier {
 
   /// Updates only the packages installed, updated or removed since the last check.
   Future<void> refreshChanges() async {
-    if (!_loaded) return ensureLoaded();
+    if (!_loaded || _lastLoadFailed) return ensureLoaded();
     final sequence = _sequenceNumber;
-    if (sequence == null) return;
-    final platform = _platform;
-    final changes = await platform.getChangedPackages(sequence);
-    if (changes == null) return;
-    _sequenceNumber = changes.sequenceNumber;
-    if (changes.packageNames.isEmpty) return;
-    for (final pkg in changes.packageNames) {
-      _icons.remove(pkg);
-      _noIcon.remove(pkg);
-      _installed.remove(pkg);
+    if (sequence == null) {
+      final lastRescan = _lastFullRescanAt;
+      if (lastRescan == null ||
+          DateTime.now().difference(lastRescan) >= const Duration(seconds: 30)) {
+        return ensureLoaded(force: true);
+      }
+      return;
     }
-    _setApps(await platform.getInstalledAppsLite());
-    final status = await platform.getInstalledStatus(changes.packageNames);
-    _installed.addAll(status);
-    notifyListeners();
+    try {
+      final platform = _platform;
+      final changes = await platform.getChangedPackages(sequence);
+      if (changes == null) return;
+      _sequenceNumber = changes.sequenceNumber;
+      if (changes.packageNames.isEmpty) return;
+      for (final pkg in changes.packageNames) {
+        _icons.remove(pkg);
+        _noIcon.remove(pkg);
+        _installed.remove(pkg);
+      }
+      _setApps(await platform.getInstalledAppsLite());
+      final status = await platform.getInstalledStatus(changes.packageNames);
+      _installed.addAll(status);
+      _lastLoadFailed = false;
+      notifyListeners();
+    } catch (_) {
+      _lastLoadFailed = true;
+      notifyListeners();
+    }
   }
 
   /// Fetches icons for [packageNames] that are not loaded yet.
@@ -143,6 +171,8 @@ class InstalledAppsCache extends ChangeNotifier {
     _installed.clear();
     _loading = null;
     _loaded = false;
+    _lastLoadFailed = false;
     _sequenceNumber = null;
+    _lastFullRescanAt = null;
   }
 }

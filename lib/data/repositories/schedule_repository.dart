@@ -2209,7 +2209,9 @@ class ScheduleRepository extends ChangeNotifier {
       }
       selectedRulePackages.add(key);
       incomingApps.add(
-        isUninstalled ? app.copyWith(isDormantVault: true) : app,
+        isUninstalled
+            ? app.copyWith(isDormantVault: true)
+            : app.copyWith(isDormantVault: false),
       );
     }
     final selectedAppIds = incomingApps.map((app) => app.id).toSet();
@@ -2632,16 +2634,17 @@ class ScheduleRepository extends ChangeNotifier {
       if (dormant.isEmpty) return 0;
 
       final installed = await _platformService.getInstalledApplications();
-      final installedMap = {
-        for (final a in installed) a.packageName.toLowerCase(): a,
+      if (installed.isEmpty) return 0;
+      final installedByKey = {
+        for (final a in installed) a.appKey.toLowerCase(): a,
       };
 
       int activatedCount = 0;
       for (int i = 0; i < _managedApps.length; i++) {
         final app = _managedApps[i];
-        final key = app.packageName.toLowerCase();
-        if (app.isDormantVault && installedMap.containsKey(key)) {
-          final discovered = installedMap[key]!;
+        final key = app.appKey.toLowerCase();
+        if (app.isDormantVault && installedByKey.containsKey(key)) {
+          final discovered = installedByKey[key]!;
           _managedApps[i] = app.copyWith(
             packageName: discovered.packageName,
             isDormantVault: false,

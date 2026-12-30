@@ -752,7 +752,15 @@ class _SettingsScreenState extends State<SettingsScreen>
     await _platform.openNotificationAccessSettings();
   }
 
+  bool _isExporting = false;
+  bool _isImporting = false;
+
+  bool get _isDataOperationBusy =>
+      _isResetting || _isImporting || _isExporting;
+
   Future<void> _exportBackup(BuildContext ctx) async {
+    if (_isDataOperationBusy) return;
+    _isExporting = true;
     try {
       final selection = await showBackupExportDialog(ctx);
       if (!mounted || selection == null) return;
@@ -769,13 +777,13 @@ class _SettingsScreenState extends State<SettingsScreen>
           type: AppToastType.error,
         );
       }
+    } finally {
+      _isExporting = false;
     }
   }
 
-  bool _isImporting = false;
-
   Future<void> _importBackupFile(BuildContext ctx) async {
-    if (_isImporting) return;
+    if (_isDataOperationBusy) return;
     _isImporting = true;
     try {
       final restored = await restoreBackupFromFile(ctx, widget.repository);
@@ -812,6 +820,8 @@ class _SettingsScreenState extends State<SettingsScreen>
   }
 
   void _showResetDialog(BuildContext ctx, {bool popOnSuccess = false}) {
+    if (_isDataOperationBusy) return;
+    final originRoute = ModalRoute.of(ctx);
     showDialog<void>(
       context: ctx,
       builder: (dialogCtx) => AppConfirmationDialog(
@@ -833,7 +843,7 @@ class _SettingsScreenState extends State<SettingsScreen>
         onCancel: () => Navigator.of(dialogCtx).pop(),
         onConfirm: () async {
           Navigator.of(dialogCtx).pop();
-          if (!mounted) return;
+          if (!mounted || _isDataOperationBusy) return;
           _mutateState(() => _isResetting = true);
           _insightsRevision++;
           _sensitiveContentProtectionRevision++;
@@ -886,7 +896,10 @@ class _SettingsScreenState extends State<SettingsScreen>
             message: 'App data cleared and settings reset.',
             type: AppToastType.warning,
           );
-          if (popOnSuccess && Navigator.of(ctx).canPop()) {
+          if (popOnSuccess &&
+              originRoute != null &&
+              originRoute.isCurrent &&
+              Navigator.of(ctx).canPop()) {
             Navigator.of(ctx).pop();
           }
         },

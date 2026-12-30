@@ -121,9 +121,13 @@ class MainNavigationShellState extends State<MainNavigationShell>
       widget.repository.refreshGlobalOverrides().catchError((Object error) {
         debugPrint('Could not refresh Quick Mute on resume: $error');
       });
-      InstalledAppsCache.instance.refreshChanges().then(
-        (_) => _checkManagedAppsInstalled(force: true),
-      );
+      InstalledAppsCache.instance.refreshChanges().then((_) async {
+        await _checkManagedAppsInstalled(force: true);
+        if (!InstalledAppsCache.instance.lastLoadFailed &&
+            widget.repository.dormantVaultApps.isNotEmpty) {
+          await widget.repository.checkAndActivateDormantApps();
+        }
+      });
       if (_startupReady) _resumeUpdates();
     }
   }

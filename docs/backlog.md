@@ -910,6 +910,29 @@ TalkBack and manual device interaction were not exercised in this pass.
   (`NotiflowDatabaseTest.kt`), and Flutter (`batch7_performance_refresh_test.dart`)
   tests were added. Automated execution and profiling on device remain pending.
 
+### NF-044: Harden app discovery retries, dormant vault activation, and Reset All coordination
+
+- **Status:** In progress
+- **Priority:** Medium
+- **Audit findings:** [AUD-UX-004](project-audit.md#aud-ux-004--a-failed-app-scan-can-look-like-an-empty-app-list),
+  [AUD-UX-005](project-audit.md#aud-ux-005--parked-rules-can-stay-inactive-after-the-app-is-installed),
+  [AUD-UX-006](project-audit.md#aud-ux-006--reset-all-can-overlap-a-backup-action-and-dismiss-another-route)
+- **Implemented on `project-audit`:**
+  - `AUD-UX-004`: Tracked `_lastLoadFailed` separately from `_loaded` in
+    `InstalledAppsCache`, allowed `ensureLoaded()` and `refreshChanges()` to
+    retry after failure while retaining the last good app list, and added a
+    bounded 30-second full rescan fallback when package-change sequence
+    tracking is unavailable.
+  - `AUD-UX-005`: Cleared stale `isDormantVault` flags when importing apps
+    already installed on the device, made `checkAndActivateDormantApps`
+    profile-aware using `appKey`, and invoked dormant reconciliation on resume
+    in `MainNavigationShell` after successful app discovery.
+  - `AUD-UX-006`: Added a shared `_isDataOperationBusy` guard across Reset All,
+    Export, and Import in `SettingsScreen`, and verified `originRoute.isCurrent`
+    before popping after Reset All completes.
+- **Verification:** Targeted Flutter unit tests (`batch8_ux_resilience_test.dart`)
+  were added. Automated execution and device verification remain pending.
+
 ## Feature roadmap (from Feature_To-Do_List)
 
 ### NF-029: Focus Sessions With Goal
