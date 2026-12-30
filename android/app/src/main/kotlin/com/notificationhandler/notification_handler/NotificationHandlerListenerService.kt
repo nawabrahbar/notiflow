@@ -309,16 +309,25 @@ class NotificationHandlerListenerService : NotificationListenerService(), HeldNo
     override fun onNotificationRemoved(sbn: StatusBarNotification?, rankingMap: RankingMap?, reason: Int) {
         super.onNotificationRemoved(sbn, rankingMap, reason)
         val key = sbn?.key ?: return
-        if (reason != REASON_SNOOZED) {
-            try {
-                NotiflowDatabase.getInstance(applicationContext).forgetInsightNotification(key)
-            } catch (e: Exception) {
-                Log.e(TAG, "Could not update Insights notification state", e)
-            }
-        }
+        val shouldForgetInsight = reason != REASON_SNOOZED
         // Snoozing and our own cancels also remove; only the source app removing it counts.
-        if (reason == REASON_APP_CANCEL || reason == REASON_APP_CANCEL_ALL) {
-            enqueueWorker { scheduleStore.onHeldNotificationRemoved(key) }
+        val shouldRemoveHeld = reason == REASON_APP_CANCEL || reason == REASON_APP_CANCEL_ALL
+        if (!shouldForgetInsight && !shouldRemoveHeld) return
+        val generation = synchronized(NativeScheduleStore.resetLock) { NativeScheduleStore.resetGeneration }
+        enqueueWorker {
+            synchronized(NativeScheduleStore.resetLock) {
+                if (generation != NativeScheduleStore.resetGeneration) return@synchronized
+                if (shouldForgetInsight) {
+                    try {
+                        NotiflowDatabase.getInstance(applicationContext).forgetInsightNotification(key)
+                    } catch (e: Exception) {
+                        Log.e(TAG, "Could not update Insights notification state", e)
+                    }
+                }
+                if (shouldRemoveHeld) {
+                    scheduleStore.onHeldNotificationRemoved(key)
+                }
+            }
         }
     }
 

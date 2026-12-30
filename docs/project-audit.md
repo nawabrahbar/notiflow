@@ -348,7 +348,7 @@ These are low-effort changes, not substitutes for the higher-impact data work.
 
 #### AUD-ANDROID-001 — A time-zone change can leave a live listener using the old release time
 
-**Identified · High · M · Risk · Medium confidence · Source**
+**In progress (NF-039) · High · M · Risk · Medium confidence · Source**
 
 - **Trigger and impact:** The listener remains alive with a cached mute window,
   the time zone changes and the same app is still muted. New notifications
@@ -359,6 +359,13 @@ These are low-effort changes, not substitutes for the higher-impact data work.
   without checking which time zone produced them.
 - **Recommendation:** Invalidate all active stores on a clock/zone change, or
   qualify cache validity with a shared time-zone generation.
+- **Status update (`project-audit`, [NF-039](backlog.md#nf-039-harden-android-clock-change-caches-overdue-summary-alarms-and-listener-ordering)):**
+  Qualified `NativeScheduleStore.windowCache` entries with time-zone ID, UTC
+  offset, and a shared `clockGeneration` counter incremented via
+  `NativeScheduleStore.invalidateWindowCaches()` on `ACTION_TIME_CHANGED`,
+  `ACTION_TIMEZONE_CHANGED`, and `reconcileHeld`. Added targeted JVM test in
+  `SilencedWindowTest.kt`; automated execution and device verification remain
+  pending.
 - **Verify:** Warm a 09:00–17:00 window in UTC, switch to UTC+2 at 10:00 UTC
   without restarting, and compare old and new holds with a fresh evaluation.
 
@@ -389,7 +396,7 @@ These are low-effort changes, not substitutes for the higher-impact data work.
 
 #### AUD-ANDROID-003 — Rescheduling can replace an overdue summary alarm
 
-**Identified · High · M · Risk · Medium confidence · Source**
+**In progress (NF-039) · High · M · Risk · Medium confidence · Source**
 
 - **Trigger and impact:** A 07:00 inexact alarm has not fired by 07:05.
   Another hold reschedules the same alarm for 19:00. Without a separate
@@ -403,13 +410,20 @@ These are low-effort changes, not substitutes for the higher-impact data work.
   checks due work first (`native/NotificationHandlerListenerService.kt:377–378`).
 - **Recommendation:** Before replacing a delayed alarm, account for eligible
   unprocessed work. Avoid recalculating both schedules on unrelated holds.
+- **Status update (`project-audit`, [NF-039](backlog.md#nf-039-harden-android-clock-change-caches-overdue-summary-alarms-and-listener-ordering)):**
+  Removed unrelated `DigestNotifier.reschedule` calls from per-notification
+  hold paths, and updated `rescheduleDailyDigest` and
+  `rescheduleWeeklyInsights` to check `DigestPlanner.hasOverdueDailySlot` /
+  `hasOverdueWeeklySlot` and dispatch eligible overdue work before scheduling
+  the next future alarm. Added targeted JVM tests in `DigestPlannerTest.kt`;
+  automated execution and device verification remain pending.
 - **Verify:** With a fake clock and alarm registry, interleave a delayed
   callback with a hold, startup and reconnect. Require one eligible submission,
   no stale or duplicate summary and the correct next alarm.
 
 #### AUD-ANDROID-004 — Removal can overtake Insights recording
 
-**Identified · Medium · M · Risk · Medium confidence · Source**
+**In progress (NF-039) · Medium · M · Risk · Medium confidence · Source**
 
 - **Trigger and impact:** A notification disappears while its post is
   queued. Removal can clear nothing, then the worker records a stale active
@@ -421,12 +435,19 @@ These are low-effort changes, not substitutes for the higher-impact data work.
   exercises sequential changes.
 - **Recommendation:** Order post and removal bookkeeping on the same worker,
   preserving snooze exclusions and Reset All generation checks.
+- **Status update (`project-audit`, [NF-039](backlog.md#nf-039-harden-android-clock-change-caches-overdue-summary-alarms-and-listener-ordering)):**
+  Updated `NotificationHandlerListenerService.onNotificationRemoved` to run
+  both `forgetInsightNotification` (when `reason != REASON_SNOOZED`) and
+  `onHeldNotificationRemoved` (when `reason == REASON_APP_CANCEL` or
+  `REASON_APP_CANCEL_ALL`) on the single-threaded listener worker under
+  `NativeScheduleStore.resetLock` with `resetGeneration` validation.
+  Automated execution and device verification remain pending.
 - **Verify:** Pause the worker, post, remove, resume and post again with the
   same key. Count two occurrences, but only one for an update or snooze cycle.
 
 #### AUD-ANDROID-005 — Summary state advances before submission succeeds
 
-**Identified · Medium · M · Risk · High confidence in operation order · Source**
+**In progress (NF-039) · Medium · M · Risk · High confidence in operation order · Source**
 
 - **Trigger and impact:** A database read fails or permission changes just
   before posting. A daily or weekly slot can be consumed without submission;
@@ -437,6 +458,14 @@ These are low-effort changes, not substitutes for the higher-impact data work.
 - **Recommendation:** Distinguish intentional skips, failed attempts and
   successful submission. Bound retries by slot and prevent duplicates.
   Android accepting a request does not establish that a user saw it.
+- **Status update (`project-audit`, [NF-039](backlog.md#nf-039-harden-android-clock-change-caches-overdue-summary-alarms-and-listener-ordering)):**
+  Changed `notifySafely`, `showDailySummary`, and `showWeeklyInsights` to
+  return `Boolean`, moved `KEY_LAST_POSTED_*` and `DIGEST_SHOWN` updates until
+  after submission succeeds (while keeping intentional skips distinct), and
+  added bounded per-slot retry tracking via `DigestPlanner.evaluateSlotFailure`
+  (`MAX_SLOT_RETRIES = 3`, cleared in `DigestNotifier.reset`). Added targeted
+  JVM tests in `DigestPlannerTest.kt`; automated execution and device
+  verification remain pending.
 - **Verify:** Inject read failure, permission revocation and a normal success.
   Check stored state after retry, with summaries disabled and after restart.
 
@@ -1013,6 +1042,7 @@ and space constraints, not actual readability, focus order or OEM rendering.
 | 2026-12-29 | `b01804c` | Completed the source audit on merged `main` with the same tree. Expanded evidence, priorities and proposed verification. All findings remain Identified. |
 | 2026-12-30 | `project-audit` (NF-037) | Moved `AUD-DATA-001`, `AUD-DATA-002`, `AUD-DATA-003`, and `AUD-ANDROID-002` to **In progress (NF-037)** with profile-identity fixes and targeted tests awaiting automated/device verification. |
 | 2026-12-30 | `project-audit` (NF-038) | Moved `AUD-DATA-004` through `AUD-DATA-009` to **In progress (NF-038)** with backup/write recoverability fixes and targeted tests awaiting automated/device verification. |
+| 2026-12-30 | `project-audit` (NF-039) | Moved `AUD-ANDROID-001`, `AUD-ANDROID-003`, `AUD-ANDROID-004`, and `AUD-ANDROID-005` to **In progress (NF-039)** with Android reliability fixes and targeted JVM tests awaiting automated/device verification. |
 
 **Lifecycle:** Identified → Approved → Backlogged → In progress → Resolved.
 Deferred and Rejected are explicit decisions, not deletion. Keep IDs stable.

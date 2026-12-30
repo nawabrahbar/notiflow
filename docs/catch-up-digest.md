@@ -71,7 +71,8 @@ When Notiflow silences an app during a rule window, the user has to open the Act
 
 - Fires twice daily at the user's configured **Morning** (default `7:00 AM`) and **Evening** (default `7:00 PM`) times only when `getUnreviewedEndedWindowsInRange(slot.windowStartMs, slot.windowEndMs, nowMs)` returns at least one unreviewed ended window.
 - Stays completely silent when 0 unreviewed ended windows exist for that elapsed period. The former importance-only preference is ignored.
-- If **Daily Catch-up Summary** is toggled off or `POST_NOTIFICATIONS` is denied, non-empty due windows in that slot are marked `DIGEST_SKIPPED` (`2`) so they are not posted later, while still appearing in `Activity → Digest`. Otherwise they are marked `DIGEST_SHOWN` (`1`) and posted on channel `catch_up_digest` (notification ID `7001`, `IMPORTANCE_DEFAULT`).
+- If **Daily Catch-up Summary** is toggled off or `POST_NOTIFICATIONS` is denied, non-empty due windows in that slot are marked `DIGEST_SKIPPED` (`2`) so they are not posted later, while still appearing in `Activity → Digest`. Otherwise Notiflow submits the notification on channel `catch_up_digest` (notification ID `7001`, `IMPORTANCE_DEFAULT`) and marks windows `DIGEST_SHOWN` (`1`) and advances the last-posted slot only after submission succeeds. Transient database or permission exceptions use bounded per-slot retries (`MAX_SLOT_RETRIES = 3`, cleared on Reset All) without consuming the slot prematurely.
+- Rescheduling daily or weekly summary alarms checks whether the most recent slot is overdue and eligible before replacing the pending alarm with the next future slot, and per-notification holds no longer reschedule summary alarms unnecessarily.
 - Wording (`DigestPlanner.scheduledDigestText`, using `DateFormat.getTimeFormat(context)` for `<start> – <end>`):
   - Title: `Quiet summary · <start> – <end>`
   - Single app body: `<AppName>: <total> silenced`

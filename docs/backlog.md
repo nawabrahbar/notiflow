@@ -760,6 +760,37 @@ TalkBack and manual device interaction were not exercised in this pass.
   and Android (`NotiflowDatabaseTest.kt`) tests were added. Automated execution
   and device verification remain pending.
 
+### NF-039: Harden Android clock-change caches, overdue summary alarms, and listener ordering
+
+- **Status:** In progress
+- **Priority:** High
+- **Audit findings:** [AUD-ANDROID-001](project-audit.md#aud-android-001--a-time-zone-change-can-leave-a-live-listener-using-the-old-release-time),
+  [AUD-ANDROID-003](project-audit.md#aud-android-003--rescheduling-can-replace-an-overdue-summary-alarm),
+  [AUD-ANDROID-004](project-audit.md#aud-android-004--removal-can-overtake-insights-recording),
+  [AUD-ANDROID-005](project-audit.md#aud-android-005--summary-state-advances-before-submission-succeeds)
+- **Implemented on `project-audit`:**
+  - `AUD-ANDROID-001`: Qualified `NativeScheduleStore.windowCache` entries with
+    time-zone ID, UTC offset, and a shared `clockGeneration` counter incremented
+    by `NativeScheduleStore.invalidateWindowCaches()` on `ACTION_TIME_CHANGED`,
+    `ACTION_TIMEZONE_CHANGED`, and `reconcileHeld`.
+  - `AUD-ANDROID-003`: Removed unrelated `DigestNotifier.reschedule` calls from
+    per-notification hold paths, and updated `rescheduleDailyDigest` and
+    `rescheduleWeeklyInsights` to check `DigestPlanner.hasOverdueDailySlot` /
+    `hasOverdueWeeklySlot` and dispatch due work before scheduling the next
+    future alarm.
+  - `AUD-ANDROID-004`: Moved `forgetInsightNotification` in
+    `NotificationHandlerListenerService.onNotificationRemoved` onto the
+    single-threaded listener worker alongside `onHeldNotificationRemoved`,
+    guarded by `NativeScheduleStore.resetGeneration` under `resetLock`.
+  - `AUD-ANDROID-005`: Changed `notifySafely`, `showDailySummary`, and
+    `showWeeklyInsights` to return `Boolean`, moved slot advancement and
+    `DIGEST_SHOWN` updates until after submission succeeds (or intentional skip),
+    and added bounded per-slot retry tracking (`MAX_SLOT_RETRIES = 3`, cleared
+    in `DigestNotifier.reset`).
+- **Verification:** Targeted JVM unit tests (`DigestPlannerTest.kt`,
+  `SilencedWindowTest.kt`) were added. Automated execution and device
+  verification remain pending.
+
 ## Feature roadmap (from Feature_To-Do_List)
 
 ### NF-029: Focus Sessions With Goal

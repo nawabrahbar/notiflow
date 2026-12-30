@@ -91,4 +91,37 @@ class SilencedWindowTest {
         val ev = evaluator(listOf(rule("r1", "blockDuring", 9, 0, 17, 0)))
         assertNull(ev.findSilencedWindow("com.whatsapp", at(0, 18, 30)))
     }
+
+    @Test
+    fun timeZoneChangeShiftsSilencedWindowBounds() {
+        val originalTz = java.util.TimeZone.getDefault()
+        try {
+            val utc = java.util.TimeZone.getTimeZone("UTC")
+            val utcPlus2 = java.util.TimeZone.getTimeZone("GMT+02:00")
+            val ev = evaluator(listOf(rule("r1", "blockDuring", 9, 0, 17, 0)))
+
+            java.util.TimeZone.setDefault(utc)
+            val tenUtc = Calendar.getInstance(utc).apply {
+                set(2026, Calendar.JUNE, 10, 10, 0, 0)
+                set(Calendar.MILLISECOND, 0)
+            }.timeInMillis
+            val utcWindow = ev.findSilencedWindow("com.whatsapp", tenUtc)!!
+            val expectedUtcEnd = Calendar.getInstance(utc).apply {
+                set(2026, Calendar.JUNE, 10, 17, 0, 0)
+                set(Calendar.MILLISECOND, 0)
+            }.timeInMillis
+            assertEquals(expectedUtcEnd, utcWindow.second)
+
+            java.util.TimeZone.setDefault(utcPlus2)
+            val shiftedWindow = ev.findSilencedWindow("com.whatsapp", tenUtc)!!
+            val expectedPlus2End = Calendar.getInstance(utcPlus2).apply {
+                set(2026, Calendar.JUNE, 10, 17, 0, 0)
+                set(Calendar.MILLISECOND, 0)
+            }.timeInMillis
+            assertEquals(expectedPlus2End, shiftedWindow.second)
+            assertEquals(utcWindow.second - 2 * 60 * 60_000L, shiftedWindow.second)
+        } finally {
+            java.util.TimeZone.setDefault(originalTz)
+        }
+    }
 }

@@ -677,6 +677,14 @@ class NativeScheduleStore(context: Context) {
         @Volatile
         var onGlobalOverridesUpdatedListener: (() -> Unit)? = null
 
+        @Volatile
+        internal var clockGeneration: Long = 0L
+            private set
+
+        internal fun invalidateWindowCaches() {
+            clockGeneration++
+        }
+
         internal fun notifyActivityUpdated(context: Context) {
             // The notification listener can run without a Flutter engine.
             OverviewWidgets.request(context)
@@ -696,8 +704,16 @@ class NativeScheduleStore(context: Context) {
     @Volatile
     private var lastLoadedPayload: String? = null
 
-    // Last computed silenced window per package, valid while the payload is unchanged.
-    private val windowCache = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, Long>>()
+    private data class CachedWindow(
+        val startMs: Long,
+        val endMs: Long,
+        val timeZoneId: String,
+        val offsetMs: Int,
+        val clockGen: Long
+    )
+
+    // Last computed silenced window per package, valid while payload, time zone, offset, and clock are unchanged.
+    private val windowCache = java.util.concurrent.ConcurrentHashMap<String, CachedWindow>()
 
     enum class FastHideOutcome { NONE, SNOOZED, CANCELLED }
 
@@ -1059,7 +1075,6 @@ class NativeScheduleStore(context: Context) {
                 val evicted = database.holdNotification(notificationKey, packageName, windowId, effectiveReleaseAtMs, userId)
                 heldKeys[notificationKey] = effectiveReleaseAtMs
                 cancelEvictedHeld(evicted, controller)
-                DigestNotifier.reschedule(appContext)
             } catch (_: Exception) {
                 // Fall back to cancelling when the hold cannot be stored.
                 controller?.cancel(notificationKey)
@@ -1237,7 +1252,6 @@ class NativeScheduleStore(context: Context) {
                 val evicted = database.holdNotification(notificationKey, packageName, windowId, action.releaseAtMs)
                 heldKeys[notificationKey] = action.releaseAtMs
                 cancelEvictedHeld(evicted, NotificationHandlerListenerService.controller)
-                DigestNotifier.reschedule(appContext)
                 return decision.copy(snoozeDurationMs = action.durationMs)
             } catch (_: Exception) {
                 // Fall back to cancelling when the hold cannot be stored.
@@ -1392,6 +1406,7 @@ class NativeScheduleStore(context: Context) {
                 }
             }
             windowCache.clear()
+            invalidateWindowCaches()
             DigestNotifier.reschedule(appContext)
             if (changed) onActivityUpdatedListener?.invoke()
         } catch (e: Exception) {
@@ -1402,11 +1417,22 @@ class NativeScheduleStore(context: Context) {
 
     private fun silencedWindowFor(packageName: String, timeMs: Long, userId: Int = 0): Pair<Long, Long>? {
         val cacheKey = appKeyFor(packageName, userId)
+        val tz = java.util.TimeZone.getDefault()
+        val timeZoneId = tz.id
+        val offsetMs = tz.getOffset(timeMs)
+        val currentClockGen = clockGeneration
         windowCache[cacheKey]?.let { cached ->
-            if (timeMs >= cached.first && timeMs < cached.second + 60_000L) return cached
+            if (cached.clockGen == currentClockGen &&
+                cached.timeZoneId == timeZoneId &&
+                cached.offsetMs == offsetMs &&
+                timeMs >= cached.startMs &&
+                timeMs < cached.endMs + 60_000L
+            ) {
+                return cached.startMs to cached.endMs
+            }
         }
         val window = evaluator.findSilencedWindow(packageName, timeMs, userId = userId) ?: return null
-        windowCache[cacheKey] = window
+        windowCache[cacheKey] = CachedWindow(window.first, window.second, timeZoneId, offsetMs, currentClockGen)
         return window
     }
 

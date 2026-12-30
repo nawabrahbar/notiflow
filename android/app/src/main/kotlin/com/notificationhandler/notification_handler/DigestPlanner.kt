@@ -118,6 +118,17 @@ object DigestPlanner {
             nowMs >= slot.windowEndMs &&
             nowMs - slot.windowEndMs <= MAX_LATE_DIGEST_MS
 
+    fun hasOverdueDailySlot(
+        nowMs: Long,
+        morningMinutes: Int,
+        eveningMinutes: Int,
+        lastPostedSlotId: String?,
+        timeZone: TimeZone = TimeZone.getDefault()
+    ): Boolean {
+        val slot = mostRecentCompletedDailySlot(nowMs, morningMinutes, eveningMinutes, timeZone)
+        return shouldPostDailySlot(slot, nowMs, lastPostedSlotId)
+    }
+
     fun nextWeeklyInsightsAlarmMs(
         nowMs: Long,
         timeZone: TimeZone = TimeZone.getDefault()
@@ -164,6 +175,37 @@ object DigestPlanner {
         slot.weekId != lastPostedWeekId &&
             nowMs >= slot.rangeEndMs &&
             nowMs - slot.rangeEndMs <= MAX_LATE_INSIGHTS_MS
+
+    fun hasOverdueWeeklySlot(
+        nowMs: Long,
+        lastPostedWeekId: String?,
+        timeZone: TimeZone = TimeZone.getDefault()
+    ): Boolean {
+        val slot = mostRecentCompletedWeeklySlot(nowMs, timeZone)
+        return shouldPostWeeklySlot(slot, nowMs, lastPostedWeekId)
+    }
+
+    const val MAX_SLOT_RETRIES = 3
+
+    data class SlotRetryDecision(
+        val retrySlotId: String?,
+        val retryCount: Int,
+        val markSlotDone: Boolean
+    )
+
+    fun evaluateSlotFailure(
+        slotId: String,
+        priorRetrySlotId: String?,
+        priorRetryCount: Int,
+        maxRetries: Int = MAX_SLOT_RETRIES
+    ): SlotRetryDecision {
+        val nextCount = if (priorRetrySlotId == slotId) priorRetryCount + 1 else 1
+        return if (nextCount >= maxRetries) {
+            SlotRetryDecision(retrySlotId = null, retryCount = 0, markSlotDone = true)
+        } else {
+            SlotRetryDecision(retrySlotId = slotId, retryCount = nextCount, markSlotDone = false)
+        }
+    }
 
     private fun slotCalendar(
         base: Calendar,

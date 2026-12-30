@@ -233,4 +233,50 @@ class DigestPlannerTest {
         val silencedWithoutBusiest = DigestPlanner.weeklyInsightsText(3, 1, "")!!
         assertEquals("1 silenced of 3 recorded", silencedWithoutBusiest.body)
     }
+
+    @Test
+    fun overdueSlotChecksDetectDelayedDailyAndWeeklyWork() {
+        val utc = TimeZone.getTimeZone("UTC")
+        // 07:05 UTC is 5 minutes past the 07:00 morning slot (within MAX_LATE_DIGEST_MS).
+        val morningDelayed = utcTime(2026, Calendar.JUNE, 10, 7, 5)
+        assertTrue(DigestPlanner.hasOverdueDailySlot(morningDelayed, 420, 1140, null, utc))
+        assertFalse(DigestPlanner.hasOverdueDailySlot(morningDelayed, 420, 1140, "2026-06-10_MORNING", utc))
+
+        // Past MAX_LATE_DIGEST_MS (3h), no longer overdue.
+        val tooLateDaily = utcTime(2026, Calendar.JUNE, 10, 10, 1)
+        assertFalse(DigestPlanner.hasOverdueDailySlot(tooLateDaily, 420, 1140, null, utc))
+
+        // Sunday 09:15 UTC is 15 minutes past the 09:00 weekly slot (within MAX_LATE_INSIGHTS_MS).
+        val sundayDelayed = utcTime(2026, Calendar.JUNE, 14, 9, 15)
+        assertTrue(DigestPlanner.hasOverdueWeeklySlot(sundayDelayed, null, utc))
+        assertFalse(DigestPlanner.hasOverdueWeeklySlot(sundayDelayed, "2026-06-14", utc))
+
+        // Past MAX_LATE_INSIGHTS_MS (6h), no longer overdue.
+        val tooLateWeekly = utcTime(2026, Calendar.JUNE, 14, 15, 1)
+        assertFalse(DigestPlanner.hasOverdueWeeklySlot(tooLateWeekly, null, utc))
+    }
+
+    @Test
+    fun evaluateSlotFailureBoundsRetriesAndResetsOnNewSlot() {
+        val first = DigestPlanner.evaluateSlotFailure("2026-06-10_MORNING", null, 0)
+        assertEquals("2026-06-10_MORNING", first.retrySlotId)
+        assertEquals(1, first.retryCount)
+        assertFalse(first.markSlotDone)
+
+        val second = DigestPlanner.evaluateSlotFailure("2026-06-10_MORNING", first.retrySlotId, first.retryCount)
+        assertEquals("2026-06-10_MORNING", second.retrySlotId)
+        assertEquals(2, second.retryCount)
+        assertFalse(second.markSlotDone)
+
+        val exhausted = DigestPlanner.evaluateSlotFailure("2026-06-10_MORNING", second.retrySlotId, second.retryCount)
+        assertNull(exhausted.retrySlotId)
+        assertEquals(0, exhausted.retryCount)
+        assertTrue(exhausted.markSlotDone)
+
+        // Switching to a new slot restarts the retry counter at 1.
+        val nextSlot = DigestPlanner.evaluateSlotFailure("2026-06-10_EVENING", second.retrySlotId, second.retryCount)
+        assertEquals("2026-06-10_EVENING", nextSlot.retrySlotId)
+        assertEquals(1, nextSlot.retryCount)
+        assertFalse(nextSlot.markSlotDone)
+    }
 }
