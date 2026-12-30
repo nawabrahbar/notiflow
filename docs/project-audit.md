@@ -328,7 +328,7 @@ These are low-effort changes, not substitutes for the higher-impact data work.
 
 #### AUD-PRIV-002 — Age cutoffs differ between Activity, Digest and cleanup
 
-**Identified · Medium · M · Risk · High confidence in query scope · Source**
+**In progress (NF-045) · Medium · M · Risk · High confidence in query scope · Source**
 
 - **Trigger and impact:** In a long-lived idle process a row crosses 30 days
   without new events. It can disappear from Activity while Digest or the
@@ -341,6 +341,12 @@ These are low-effort changes, not substitutes for the higher-impact data work.
   Preserve held notification behavior and keep logical deletion distinct
   from filtering. Extend the existing [NF-016](backlog.md#nf-016-enforce-30-day-retention-when-no-new-events-arrive)
   discussion rather than creating a duplicate.
+- **Status update (`project-audit`, [NF-045](backlog.md#nf-045-align-30-day-retention-cutoffs-explain-filtered-digest-results-and-lazily-build-history-app-cards)):**
+  Applied the 30-day retention cutoff (`nowMs - RETENTION_MS`) consistently to
+  `NotiflowDatabase.getDigestJson`, `widgetUnreadCount`, and
+  `getDashboardMetrics`. Added targeted Android test
+  (`NotiflowDatabaseTest.kt`); automated execution and device verification
+  remain pending.
 - **Verify:** Age a fixture across the cutoff with no new notifications and
   compare all three surfaces and stored rows before cleanup, after it and on restart.
 
@@ -572,7 +578,7 @@ These are low-effort changes, not substitutes for the higher-impact data work.
 
 #### AUD-PERF-005 — The History app list creates every card up front
 
-**Identified · Medium · M · Risk · High confidence in construction pattern · Source**
+**In progress (NF-045) · Medium · M · Risk · High confidence in construction pattern · Source**
 
 - **Trigger and impact:** A long Apps → History list builds offscreen cards
   too. This is separate from Activity log size: the cost grows with the
@@ -583,6 +589,11 @@ These are low-effort changes, not substitutes for the higher-impact data work.
   Compare `screens/vip_people_screen.dart:233–268` and its builder.
 - **Recommendation:** If profiling confirms a material cost, use one lazy
   list or sliver with stable profile keys. Preserve the existing empty state.
+- **Status update (`project-audit`, [NF-045](backlog.md#nf-045-align-30-day-retention-cutoffs-explain-filtered-digest-results-and-lazily-build-history-app-cards)):**
+  Replaced the eager `Column` in Apps → History (`dashboard_screen.dart`) with
+  a `CustomScrollView` + `SliverList.builder` keeping stable
+  `history-app-${app.appKey}` keys and the existing empty state. Automated
+  execution and profiling remain pending.
 - **Verify:** Compare initial card builds, scroll behavior and selection
   after removing an offscreen profile with 10 versus 500 synthetic profiles.
 
@@ -848,7 +859,7 @@ These are low-effort changes, not substitutes for the higher-impact data work.
 
 #### AUD-UX-003 — A widget tap can change a hidden tab or show a filtered Digest
 
-**Identified · Medium · M · Risk · Medium confidence · Source**
+**In progress (NF-045) · Medium · M · Risk · Medium confidence · Source**
 
 - **Trigger and impact:** Tap an overview widget while a Settings subpage
   covers the shell, or after leaving Activity with a nonmatching search.
@@ -864,6 +875,11 @@ These are low-effort changes, not substitutes for the higher-impact data work.
 - **Recommendation:** Deliver the destination once when safe, without
   discarding unsaved edits. Explain retained filters and offer a way to see
   all results. Keep ordinary tab switching and its saved search unchanged.
+- **Status update (`project-audit`, [NF-045](backlog.md#nf-045-align-30-day-retention-cutoffs-explain-filtered-digest-results-and-lazily-build-history-app-cards)):**
+  Eliminated redundant Digest reloads on warm switches (NF-043) and updated
+  `ActivityScreen._buildDigestList` empty state to explain when retained search
+  or filters hide Digest groups with a one-tap **Show all Digest** action.
+  Automated execution and device verification remain pending.
 - **Verify:** Exercise cold launch, warm tap, open editor, cancellation and
   a nonmatching query. Check destination, one refresh and unchanged read state.
 
@@ -1170,6 +1186,7 @@ and space constraints, not actual readability, focus order or OEM rendering.
 | 2026-12-30 | `project-audit` (NF-042) | Moved `AUD-TECH-001`, `AUD-TEST-001`, and `AUD-DOC-002` to **In progress (NF-042)** with startup recovery screen, CI native JVM test gate, and timing doc wording plus targeted Flutter tests awaiting automated/CI verification. |
 | 2026-12-30 | `project-audit` (NF-043) | Moved `AUD-PERF-001`, `AUD-PERF-002`, and `AUD-PERF-003` to **In progress (NF-043)** with coalesced tab refreshes, aggregate Dashboard metrics, permanent-block short-circuiting/null caching, and batched Digest queries plus targeted JVM/Android/Flutter tests awaiting automated/device verification. |
 | 2026-12-30 | `project-audit` (NF-044) | Moved `AUD-UX-004`, `AUD-UX-005`, and `AUD-UX-006` to **In progress (NF-044)** with discovery failure retry, profile-aware dormant vault activation on resume/import, and mutually exclusive Reset All/backup route safety plus targeted Flutter tests awaiting automated/device verification. |
+| 2026-12-30 | `project-audit` (NF-045) | Moved `AUD-PRIV-002`, `AUD-UX-003`, and `AUD-PERF-005` to **In progress (NF-045)** with 30-day cutoff alignment across Digest/widgets, filtered Digest empty-state notice/action, and lazy History sliver list plus targeted Android test awaiting automated/device verification. |
 
 **Lifecycle:** Identified → Approved → Backlogged → In progress → Resolved.
 Deferred and Rejected are explicit decisions, not deletion. Keep IDs stable.

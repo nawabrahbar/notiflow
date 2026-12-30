@@ -3074,13 +3074,29 @@ class ActivityScreenState extends State<ActivityScreen>
 
   Widget _buildDigestList(bool isDark, Color textMain, Color textMuted) {
     if (_matches.digest.isEmpty) {
+      final hasSearch = _search.text.text.trim().isNotEmpty;
+      final hasFilters = _filterActive.value;
+      final hiddenCount = _rawDigest.length;
+      final isFilteredEmpty = (hasSearch || hasFilters) && hiddenCount > 0;
       return _buildPhoneEmptyState(
         isDark,
         textMain,
         textMuted,
-        message: _search.text.text.trim().isNotEmpty
+        message: isFilteredEmpty
+            ? 'Search or filters are hiding $hiddenCount Digest ${hiddenCount == 1 ? 'group' : 'groups'}.'
+            : hasSearch
             ? 'Try another search or change your filters.'
             : 'Nothing to catch up on. Notifications silenced by active and ended rules are grouped here by app.',
+        action: isFilteredEmpty
+            ? OutlinedButton(
+                key: const ValueKey('digest-show-all-results'),
+                onPressed: () {
+                  _search.reset();
+                  clearFilters();
+                },
+                child: const Text('Show all Digest'),
+              )
+            : null,
       );
     }
 
@@ -3541,6 +3557,7 @@ class ActivityScreenState extends State<ActivityScreen>
     Color textMain,
     Color textMuted, {
     String message = 'No notifications matching this filter or the log was recently refreshed.',
+    Widget? action,
   }) {
     return Align(
       alignment: Alignment.topCenter,
@@ -3597,6 +3614,10 @@ class ActivityScreenState extends State<ActivityScreen>
                 height: 1.5,
               ),
             ),
+            if (action != null) ...[
+              const SizedBox(height: 16),
+              action,
+            ],
           ],
         ),
       ),

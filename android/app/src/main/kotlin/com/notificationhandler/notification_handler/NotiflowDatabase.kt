@@ -1360,9 +1360,12 @@ class NotiflowDatabase private constructor(context: Context, prepared: PreparedD
             "AND s.post_time_ms BETWEEN e.post_time_ms - ? AND e.post_time_ms + ?))"
 
     @Synchronized
-    internal fun widgetUnreadCount(): Int = readableDatabase.rawQuery(
+    internal fun widgetUnreadCount(
+        sinceMs: Long = System.currentTimeMillis() - RETENTION_MS
+    ): Int = readableDatabase.rawQuery(
         "SELECT COUNT(*) FROM notification_events e JOIN rule_windows w ON e.window_id = w.id " +
-            "WHERE e.is_group_summary = 0 AND e.digest_read = 0", null
+            "WHERE e.is_group_summary = 0 AND e.digest_read = 0 AND e.post_time_ms >= ?",
+        arrayOf(sinceMs.toString())
     ).use { it.moveToFirst(); it.getInt(0) }
 
     @Synchronized
@@ -1394,7 +1397,7 @@ class NotiflowDatabase private constructor(context: Context, prepared: PreparedD
                 allowed = c.getInt(1)
             }
         }
-        val unreadDigest = widgetUnreadCount()
+        val unreadDigest = widgetUnreadCount(sinceMs)
         return DashboardMetrics(silenced, allowed, unreadDigest)
     }
 
@@ -1478,7 +1481,9 @@ class NotiflowDatabase private constructor(context: Context, prepared: PreparedD
     @Synchronized
     fun getDigestJson(nowMs: Long): String {
         val db = readableDatabase
-        val summaries = hiddenSummaryVersions(db, "e.window_id IS NOT NULL", emptyArray())
+        val sinceMs = nowMs - RETENTION_MS
+        val sinceArg = arrayOf(sinceMs.toString())
+        val summaries = hiddenSummaryVersions(db, "e.window_id IS NOT NULL AND e.post_time_ms >= ?", sinceArg)
         data class DigestWindowAcc(
             val id: Long,
             val packageName: String,
@@ -1496,8 +1501,8 @@ class NotiflowDatabase private constructor(context: Context, prepared: PreparedD
         db.rawQuery(
             "SELECT w.id, w.package_name, w.app_name, w.rule_name, w.start_ms, w.end_ms, w.user_id " +
                 "FROM rule_windows w WHERE EXISTS (SELECT 1 FROM notification_events e " +
-                "WHERE e.window_id = w.id AND e.is_group_summary = 0) ORDER BY w.end_ms DESC, w.id DESC",
-            null
+                "WHERE e.window_id = w.id AND e.is_group_summary = 0 AND e.post_time_ms >= ?) ORDER BY w.end_ms DESC, w.id DESC",
+            sinceArg
         ).use { c ->
             while (c.moveToNext()) {
                 val windowId = c.getLong(0)
@@ -1518,8 +1523,8 @@ class NotiflowDatabase private constructor(context: Context, prepared: PreparedD
             "SELECT id, package_name, app_name, title, message, sub_text, category, post_time_ms, action, " +
                 "reason, rule_name, time_window, window_id, conversation_key, delivery, history_only, digest_revision, digest_read, notification_key, user_id, activity_revision, " +
                 "sender_name FROM notification_events " +
-                "WHERE window_id IS NOT NULL AND is_group_summary = 0 ORDER BY post_time_ms DESC, id DESC",
-            null
+                "WHERE window_id IS NOT NULL AND is_group_summary = 0 AND post_time_ms >= ? ORDER BY post_time_ms DESC, id DESC",
+            sinceArg
         ).use { ec ->
             while (ec.moveToNext()) {
                 val acc = accumulators[ec.getLong(12)] ?: continue

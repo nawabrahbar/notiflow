@@ -933,6 +933,29 @@ TalkBack and manual device interaction were not exercised in this pass.
 - **Verification:** Targeted Flutter unit tests (`batch8_ux_resilience_test.dart`)
   were added. Automated execution and device verification remain pending.
 
+### NF-045: Align 30-day retention cutoffs, explain filtered Digest results, and lazily build History app cards
+
+- **Status:** In progress
+- **Priority:** Medium
+- **Audit findings:** [AUD-PRIV-002](project-audit.md#aud-priv-002--age-cutoffs-differ-between-activity-digest-and-cleanup),
+  [AUD-UX-003](project-audit.md#aud-ux-003--a-widget-tap-can-change-a-hidden-tab-or-show-a-filtered-digest),
+  [AUD-PERF-005](project-audit.md#aud-perf-005--the-history-app-list-creates-every-card-up-front)
+- **Implemented on `project-audit`:**
+  - `AUD-PRIV-002`: Applied the 30-day retention cutoff (`nowMs - RETENTION_MS`)
+    consistently to `NotiflowDatabase.getDigestJson`, `widgetUnreadCount`, and
+    `getDashboardMetrics` so Activity, Digest, Dashboard, and overview widgets
+    stay aligned even before idle cleanup runs.
+  - `AUD-UX-003`: Updated `ActivityScreen._buildDigestList` empty state to
+    detect when retained search or filters hide Digest groups and provide a
+    **Show all Digest** action button to clear search and filters in one tap.
+  - `AUD-PERF-005`: Replaced the eager `Column` in Apps → History
+    (`dashboard_screen.dart`) with a `CustomScrollView` + `SliverList.builder`
+    preserving stable `history-app-${app.appKey}` keys and the existing empty
+    state on phone and tablet.
+- **Verification:** Targeted Android instrumentation test
+  (`NotiflowDatabaseTest.kt`) was added. Automated execution and device
+  verification remain pending.
+
 ## Feature roadmap (from Feature_To-Do_List)
 
 ### NF-029: Focus Sessions With Goal

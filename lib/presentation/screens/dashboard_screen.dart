@@ -1332,7 +1332,7 @@ class DashboardScreenState extends State<DashboardScreen>
     );
   }
 
-  Widget _buildHistoryApps(List<ManagedApp> apps, bool isDark) {
+  Widget _buildHistoryAppsSliver(List<ManagedApp> apps, bool isDark) {
     final sorted = [...apps]
       ..sort((a, b) {
         final byName = a.displayName.toLowerCase().compareTo(
@@ -1361,55 +1361,58 @@ class DashboardScreenState extends State<DashboardScreen>
         ? AppTheme.darkOnSecondaryContainer
         : AppTheme.lightOnSecondaryContainer;
     if (sorted.isEmpty) {
-      return Column(
-        children: [
-          const SizedBox(height: 36),
-          Text(
-            'No apps recording history yet',
-            style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w700),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            'Choose apps to record without setting up rules.',
-            textAlign: TextAlign.center,
-            style: TextStyle(color: textMuted),
-          ),
-          const SizedBox(height: 16),
-          TactilePress(
-            pressedScale: 0.96,
-            child: ElevatedButton.icon(
-              onPressed: _openAddApps,
-              icon: const Icon(Icons.add_rounded),
-              label: const Text('Add Apps'),
+      return SliverToBoxAdapter(
+        child: Column(
+          children: [
+            const SizedBox(height: 36),
+            Text(
+              'No apps recording history yet',
+              style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w700),
             ),
-          ),
-        ],
+            const SizedBox(height: 8),
+            Text(
+              'Choose apps to record without setting up rules.',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: textMuted),
+            ),
+            const SizedBox(height: 16),
+            TactilePress(
+              pressedScale: 0.96,
+              child: ElevatedButton.icon(
+                onPressed: _openAddApps,
+                icon: const Icon(Icons.add_rounded),
+                label: const Text('Add Apps'),
+              ),
+            ),
+          ],
+        ),
       );
     }
-    return Column(
-      children: [
-        for (final app in sorted)
-          _buildAppCard(
-            key: ValueKey('history-app-${app.appKey}'),
-            app: app,
-            isDark: isDark,
-            container: surface,
-            containerHigh: containerHigh,
-            borderCol: border,
-            textMain: textMain,
-            textMuted: textMuted,
-            primary: primary,
-            statusText: app.isDormantVault ? 'UNINSTALLED' : 'HISTORY ON',
-            statusBg: app.isDormantVault ? containerHigh : statusBackground,
-            statusFg: app.isDormantVault ? textMuted : statusForeground,
-            detailText: app.isDormantVault
-                ? 'Waiting for install'
-                : 'Recording notifications',
-            detailIcon: Icons.history_rounded,
-            isDimmed: app.isDormantVault,
-            onTap: () => _manageHistory(app),
-          ),
-      ],
+    return SliverList.builder(
+      itemCount: sorted.length,
+      itemBuilder: (context, index) {
+        final app = sorted[index];
+        return _buildAppCard(
+          key: ValueKey('history-app-${app.appKey}'),
+          app: app,
+          isDark: isDark,
+          container: surface,
+          containerHigh: containerHigh,
+          borderCol: border,
+          textMain: textMain,
+          textMuted: textMuted,
+          primary: primary,
+          statusText: app.isDormantVault ? 'UNINSTALLED' : 'HISTORY ON',
+          statusBg: app.isDormantVault ? containerHigh : statusBackground,
+          statusFg: app.isDormantVault ? textMuted : statusForeground,
+          detailText: app.isDormantVault
+              ? 'Waiting for install'
+              : 'Recording notifications',
+          detailIcon: Icons.history_rounded,
+          isDimmed: app.isDormantVault,
+          onTap: () => _manageHistory(app),
+        );
+      },
     );
   }
 
@@ -2414,41 +2417,66 @@ class DashboardScreenState extends State<DashboardScreen>
                       ),
                     );
                     // Bottom space keeps the last card clear of the floating buttons.
-                    final Widget list = isTablet
+                    final EdgeInsetsGeometry listPadding = isTablet
+                        ? const EdgeInsets.fromLTRB(24, 16, 24, 160)
+                        : EdgeInsets.fromLTRB(
+                            16,
+                            12,
+                            16,
+                            MediaQuery.paddingOf(context).bottom + 12,
+                          );
+                    final Widget list = _showHistoryApps
+                        ? CustomScrollView(
+                            slivers: [
+                              SliverPadding(
+                                padding: listPadding,
+                                sliver: SliverMainAxisGroup(
+                                  slivers: [
+                                    SliverToBoxAdapter(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.stretch,
+                                        children: [
+                                          tabs,
+                                          const SizedBox(height: 16),
+                                          ?permissionBanner,
+                                          _buildManagedAppsHeader(
+                                            historyApps.length,
+                                            isDark,
+                                          ),
+                                          const SizedBox(height: 12),
+                                        ],
+                                      ),
+                                    ),
+                                    _buildHistoryAppsSliver(
+                                      historyApps,
+                                      isDark,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          )
+                        : isTablet
                         ? SingleChildScrollView(
-                            padding: const EdgeInsets.fromLTRB(24, 16, 24, 160),
+                            padding: listPadding,
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
                                 tabs,
                                 const SizedBox(height: 16),
                                 ?permissionBanner,
-                                if (_showHistoryApps) ...[
-                                  _buildManagedAppsHeader(historyApps.length, isDark),
-                                  const SizedBox(height: 12),
-                                  _buildHistoryApps(historyApps, isDark)
-                                ] else
-                                  rightColumnContent,
+                                rightColumnContent,
                               ],
                             ),
                           )
                         : ListView(
-                            padding: EdgeInsets.fromLTRB(
-                              16,
-                              12,
-                              16,
-                              MediaQuery.paddingOf(context).bottom + 12,
-                            ),
+                            padding: listPadding,
                             children: [
                               tabs,
                               const SizedBox(height: 16),
                               ?permissionBanner,
-                              if (_showHistoryApps) ...[
-                                _buildManagedAppsHeader(historyApps.length, isDark),
-                                const SizedBox(height: 12),
-                                _buildHistoryApps(historyApps, isDark)
-                              ] else
-                                rightColumnContent,
+                              rightColumnContent,
                             ],
                           );
                     return NotificationListener<UserScrollNotification>(

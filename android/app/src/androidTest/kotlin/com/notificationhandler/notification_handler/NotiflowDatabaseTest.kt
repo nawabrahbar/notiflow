@@ -1679,4 +1679,25 @@ class NotiflowDatabaseTest {
             }
         }
     }
+
+    @Test
+    fun retentionCutoffAlignsActivityDigestAndWidgetCounts() {
+        val now = System.currentTimeMillis()
+        val expiredTime = now - NotiflowDatabase.RETENTION_MS - 60_000L
+        val freshTime = now - 60_000L
+
+        val oldWindow = database.upsertWindow("com.example.old", "Old App", "Work", expiredTime - 60_000L, expiredTime)
+        val freshWindow = database.upsertWindow("com.example.fresh", "Fresh App", "Work", freshTime - 60_000L, freshTime)
+
+        database.recordEvent(event("expired-1", expiredTime, "Expired").copy(packageName = "com.example.old"), oldWindow, 0)
+        database.recordEvent(event("fresh-1", freshTime, "Fresh").copy(packageName = "com.example.fresh"), freshWindow, 0)
+
+        val sinceMs = now - NotiflowDatabase.RETENTION_MS
+        assertEquals(1, JSONArray(database.getEventsJson(sinceMs)).length())
+        assertEquals(1, JSONArray(database.getDigestJson(now)).length())
+        assertEquals(1, database.widgetUnreadCount(sinceMs))
+        val metrics = database.getDashboardMetrics(sinceMs)
+        assertEquals(1, metrics.silencedCount)
+        assertEquals(1, metrics.unreviewedDigestCount)
+    }
 }
