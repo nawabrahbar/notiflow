@@ -54,3 +54,25 @@ class GlobalVip {
     enabled: json['enabled'] as bool? ?? true,
   );
 }
+
+/// Returns existing VIP entries (excluding [excludingId]) that share at least
+/// one normalized (trimmed, case-insensitive) name or alias with [name] or
+/// [aliases].
+List<GlobalVip> findOverlappingVips({
+  required Iterable<GlobalVip> existing,
+  required String name,
+  Iterable<String> aliases = const [],
+  String? excludingId,
+}) {
+  final candidates = <String>{
+    for (final raw in [name, ...aliases])
+      if (raw.trim().isNotEmpty) raw.trim().toLowerCase(),
+  };
+  if (candidates.isEmpty) return const [];
+  return existing
+      .where(
+        (vip) =>
+            vip.id != excludingId && candidates.any(vip.matchesConfiguredName),
+      )
+      .toList(growable: false);
+}

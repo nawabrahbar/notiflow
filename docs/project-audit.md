@@ -983,7 +983,7 @@ rules without a separate decision.
 
 #### AUD-FEAT-001 — Warn when two VIPs share a matching name
 
-**Identified · Low · M · Enhancement · High confidence in possible overlap · Source**
+**In progress (NF-047) · Low · M · Enhancement · High confidence in possible overlap · Source**
 
 - **Trigger and impact:** Two people share an alias. Activity opens the first
   matching entry, although a different enabled entry could allow the sender.
@@ -993,12 +993,19 @@ rules without a separate decision.
   case. `screens/activity_screen.dart:1678–1683` returns the first match.
 - **Recommendation:** Offer a nonblocking conflict notice with a way to
   review matches. Do not silently merge distinct people or change delivery.
+- **Status update (`project-audit`, [NF-047](backlog.md#nf-047-add-non-blocking-vip-duplicate-name-warning-and-category-manual-assignment-impact-counts)):**
+  Added `findOverlappingVips` in `global_vip.dart` and a live non-blocking
+  overlap notice (`ValueKey('global-vip-overlap-warning')`) in
+  `global_vip_sheet.dart` listing matching entries (including disabled ones)
+  without blocking Save or merging entries. Added targeted Flutter tests in
+  `batch11_vip_overlap_and_category_impact_test.dart`; automated execution and
+  device verification remain pending.
 - **Verify:** Cover name-to-alias and alias-to-alias overlaps, case, spaces,
   disabled entries, imports and edits to the same entry. Cancel without writes.
 
 #### AUD-FEAT-002 — Show the impact of deleting or resetting categories
 
-**Identified · Low · S · Enhancement · High confidence in current copy · Source**
+**In progress (NF-047) · Low · S · Enhancement · High confidence in current copy · Source**
 
 - **Trigger and impact:** The confirmation describes fallback behavior but
   gives no indication of how many manual assignments will be removed.
@@ -1007,6 +1014,14 @@ rules without a separate decision.
   manual assignments. Those numbers are not interchangeable.
 - **Recommendation:** Show the number of affected manual assignments in the
   existing confirmation, not a new step. Use display names if listing apps.
+- **Status update (`project-audit`, [NF-047](backlog.md#nf-047-add-non-blocking-vip-duplicate-name-warning-and-category-manual-assignment-impact-counts)):**
+  Added `manualAssignmentCountForCategory` and
+  `manualAssignmentCountRemovedOnRestoreDefaults` on `ScheduleRepository` and
+  surfaced the exact affected manual assignment count in the existing Delete
+  Category and Restore Default Categories dialogs in `settings_screen.dart`.
+  Added targeted Flutter tests in
+  `batch11_vip_overlap_and_category_impact_test.dart`; automated execution and
+  device verification remain pending.
 - **Verify:** Compare zero, one and many assignments, including inferred
   categories and uninstalled apps. Cancel retains the original assignments.
 
@@ -1209,6 +1224,7 @@ and space constraints, not actual readability, focus order or OEM rendering.
 | 2026-12-30 | `project-audit` (NF-044) | Moved `AUD-UX-004`, `AUD-UX-005`, and `AUD-UX-006` to **In progress (NF-044)** with discovery failure retry, profile-aware dormant vault activation on resume/import, and mutually exclusive Reset All/backup route safety plus targeted Flutter tests awaiting automated/device verification. |
 | 2026-12-30 | `project-audit` (NF-045) | Moved `AUD-PRIV-002`, `AUD-UX-003`, and `AUD-PERF-005` to **In progress (NF-045)** with 30-day cutoff alignment across Digest/widgets, filtered Digest empty-state notice/action, and lazy History sliver list plus targeted Android test awaiting automated/device verification. |
 | 2026-12-30 | `project-audit` (NF-046) | Moved `AUD-PRIV-001`, `AUD-PERF-004`, and `AUD-SCALE-004` to **In progress (NF-046)** with onboarding/backup/privacy copy alignment, boundary-aware widget schedule and icon caching, and room-aware launcher widget text scaling plus targeted JVM/Android tests awaiting automated/device verification. |
+| 2026-12-30 | `project-audit` (NF-047) | Moved `AUD-FEAT-001` and `AUD-FEAT-002` to **In progress (NF-047)** with non-blocking VIP duplicate-name overlap warnings and category manual-assignment impact counts in delete/restore dialogs plus targeted Flutter tests awaiting automated/device verification. |
 
 **Lifecycle:** Identified → Approved → Backlogged → In progress → Resolved.
 Deferred and Rejected are explicit decisions, not deletion. Keep IDs stable.

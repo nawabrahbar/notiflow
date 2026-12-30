@@ -266,6 +266,65 @@ class _GlobalVipEditorState extends State<_GlobalVipEditor> {
                       'Use names as they appear in notifications. One alias per line.',
                       style: theme.textTheme.bodySmall,
                     ),
+                    ListenableBuilder(
+                      listenable: Listenable.merge([_name, _aliases]),
+                      builder: (context, _) {
+                        final overlaps = findOverlappingVips(
+                          existing: widget.repository.globalVips,
+                          name: _name.text,
+                          aliases: _aliases.text.split('\n'),
+                          excludingId: widget.vip?.id,
+                        );
+                        if (overlaps.isEmpty) return const SizedBox.shrink();
+                        final names = overlaps
+                            .map(
+                              (vip) => vip.enabled
+                                  ? vip.name
+                                  : '${vip.name} (disabled)',
+                            )
+                            .join(', ');
+                        final prefix = overlaps.length == 1
+                            ? 'Matches existing VIP: $names.'
+                            : 'Matches existing VIPs: $names.';
+                        return Padding(
+                          padding: const EdgeInsets.only(top: 12),
+                          child: Semantics(
+                            liveRegion: true,
+                            child: Container(
+                              key: const ValueKey('global-vip-overlap-warning'),
+                              padding: const EdgeInsets.all(12),
+                              decoration: BoxDecoration(
+                                color: theme.colorScheme.secondaryContainer,
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              child: Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Icon(
+                                    Icons.info_outline_rounded,
+                                    size: 18,
+                                    color:
+                                        theme.colorScheme.onSecondaryContainer,
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Text(
+                                      '$prefix Saving keeps both entries separate. Disabling one will not stop the other from breaking through.',
+                                      style: theme.textTheme.bodySmall
+                                          ?.copyWith(
+                                            color: theme
+                                                .colorScheme
+                                                .onSecondaryContainer,
+                                          ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        );
+                      },
+                    ),
                     if (_error != null) ...[
                       const SizedBox(height: 12),
                       Semantics(

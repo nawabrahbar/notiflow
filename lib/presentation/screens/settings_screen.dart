@@ -3056,12 +3056,17 @@ class _SettingsScreenState extends State<SettingsScreen>
   }
 
   void _showDeleteCategoryDialog(BuildContext ctx, AppCategoryItem category) {
+    final affected = widget.repository.manualAssignmentCountForCategory(
+      category.id,
+    );
+    final impact = affected == 0
+        ? 'No manual app assignments will be removed.'
+        : '$affected manual app ${affected == 1 ? 'assignment' : 'assignments'} will return to automatic or Uncategorized.';
     showDialog<void>(
       context: ctx,
       builder: (dialogCtx) => AppConfirmationDialog(
         title: 'Delete Category?',
-        message:
-            '"${category.label}" will be removed. Any apps assigned to it will return to automatic or Uncategorized.',
+        message: '"${category.label}" will be removed. $impact',
         confirmLabel: 'Delete',
         destructive: true,
         onCancel: () => Navigator.of(dialogCtx).pop(),
@@ -3074,12 +3079,17 @@ class _SettingsScreenState extends State<SettingsScreen>
   }
 
   void _confirmRestoreDefaultCategories(BuildContext ctx) {
+    final affected = widget.repository
+        .manualAssignmentCountRemovedOnRestoreDefaults();
+    final impact = affected == 0
+        ? 'No manual app assignments will be removed.'
+        : '$affected manual app ${affected == 1 ? 'assignment' : 'assignments'} in custom categories will return to automatic or Uncategorized.';
     showDialog<void>(
       context: ctx,
       builder: (dialogCtx) => AppConfirmationDialog(
         title: 'Restore Default Categories?',
         message:
-            'Built-in categories and their default order will be restored. Custom categories will be removed.',
+            'Built-in categories and their default order will be restored. Custom categories will be removed. $impact',
         confirmLabel: 'Restore',
         destructive: true,
         onCancel: () => Navigator.of(dialogCtx).pop(),

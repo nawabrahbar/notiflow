@@ -485,6 +485,16 @@ class ScheduleRepository extends ChangeNotifier {
     return false;
   }
 
+  int manualAssignmentCountForCategory(String categoryId) =>
+      _appCategories.values.where((catId) => catId == categoryId).length;
+
+  int manualAssignmentCountRemovedOnRestoreDefaults() {
+    final validIds = {for (final c in defaultAssignableAppCategories) c.id};
+    return _appCategories.values
+        .where((catId) => !validIds.contains(catId))
+        .length;
+  }
+
   String categoryForApp(DiscoveredAppInfo app) {
     final override = _appCategories[app.packageName];
     if (override != null && isAssignableCategory(override)) {

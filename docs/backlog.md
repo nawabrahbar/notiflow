@@ -981,6 +981,27 @@ TalkBack and manual device interaction were not exercised in this pass.
   (`QuickMuteWidgetTest.kt`) tests were added. Automated execution and device
   verification remain pending.
 
+### NF-047: Add non-blocking VIP duplicate-name warning and category manual-assignment impact counts
+
+- **Status:** In progress
+- **Priority:** Low
+- **Audit findings:** [AUD-FEAT-001](project-audit.md#aud-feat-001--warn-when-two-vips-share-a-matching-name),
+  [AUD-FEAT-002](project-audit.md#aud-feat-002--show-the-impact-of-deleting-or-resetting-categories)
+- **Implemented on `project-audit`:**
+  - `AUD-FEAT-001`: Added `findOverlappingVips` in `global_vip.dart` and a live
+    non-blocking overlap notice (`ValueKey('global-vip-overlap-warning')`) in
+    `global_vip_sheet.dart` when a VIP name or alias matches another entry
+    (case-insensitive, trimmed, including disabled entries, excluding self),
+    without blocking Save or silently merging entries.
+  - `AUD-FEAT-002`: Added `manualAssignmentCountForCategory` and
+    `manualAssignmentCountRemovedOnRestoreDefaults` on `ScheduleRepository` and
+    surfaced the affected manual assignment count inside the existing Delete
+    Category and Restore Default Categories confirmation dialogs in
+    `settings_screen.dart`.
+- **Verification:** Targeted Flutter unit and widget tests
+  (`batch11_vip_overlap_and_category_impact_test.dart`) were added. Automated
+  execution and device verification remain pending.
+
 ## Feature roadmap (from Feature_To-Do_List)
 
 ### NF-029: Focus Sessions With Goal
