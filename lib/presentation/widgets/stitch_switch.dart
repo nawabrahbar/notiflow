@@ -14,6 +14,7 @@ class StitchSwitch extends StatelessWidget {
   final ValueChanged<bool> onChanged;
   final Color? activeTrackColor;
   final Color? inactiveTrackColor;
+  final String? semanticsLabel;
 
   const StitchSwitch({
     super.key,
@@ -21,6 +22,7 @@ class StitchSwitch extends StatelessWidget {
     required this.onChanged,
     this.activeTrackColor,
     this.inactiveTrackColor,
+    this.semanticsLabel,
   });
 
   @override
@@ -38,21 +40,26 @@ class StitchSwitch extends StatelessWidget {
 
     return Semantics(
       toggled: value,
+      label: semanticsLabel,
       child: GestureDetector(
         onTap: () => onChanged(!value),
         behavior: HitTestBehavior.opaque,
-        child: AnimatedContainer(
-          duration: reduced
-              ? Duration.zero
-              : const Duration(milliseconds: 200),
-          curve: Curves.easeOutCubic,
+        child: SizedBox(
           width: 48,
-          height: 28,
-          padding: const EdgeInsets.all(2),
-          decoration: BoxDecoration(
-            color: value ? activeTrack : inactiveTrack,
-            borderRadius: BorderRadius.circular(999),
-          ),
+          height: 48,
+          child: Center(
+            child: AnimatedContainer(
+              duration: reduced
+                  ? Duration.zero
+                  : const Duration(milliseconds: 200),
+              curve: Curves.easeOutCubic,
+              width: 48,
+              height: 28,
+              padding: const EdgeInsets.all(2),
+              decoration: BoxDecoration(
+                color: value ? activeTrack : inactiveTrack,
+                borderRadius: BorderRadius.circular(999),
+              ),
           child: AnimatedAlign(
             duration: reduced
                 ? Duration.zero
@@ -76,6 +83,8 @@ class StitchSwitch extends StatelessWidget {
                     offset: const Offset(0, 1),
                   ),
                 ],
+              ),
+            ),
               ),
             ),
           ),

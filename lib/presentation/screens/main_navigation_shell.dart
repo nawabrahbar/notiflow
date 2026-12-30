@@ -533,74 +533,105 @@ class MainNavigationShellState extends State<MainNavigationShell>
                   ),
                   child: SafeArea(
                     right: false,
-                    child: Column(
-                      children: [
-                        const SizedBox(height: 16),
-                        // Top Emblem Medallion
-                        Container(
-                          width: 42,
-                          height: 42,
-                          decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(12),
-                            boxShadow: [
-                              BoxShadow(
-                                color: Colors.black.withOpacity(
-                                  isDark ? 0.3 : 0.06,
-                                ),
-                                blurRadius: 8,
-                                offset: const Offset(0, 3),
-                              ),
-                            ],
+                    child: LayoutBuilder(
+                      builder: (context, railConstraints) {
+                        final compactHeight = railConstraints.maxHeight < 460;
+                        final topGap = compactHeight ? 8.0 : 16.0;
+                        final emblemGap = compactHeight ? 12.0 : 28.0;
+                        final itemGap = compactHeight ? 6.0 : 12.0;
+
+                        return SingleChildScrollView(
+                          key: const ValueKey('tablet-nav-rail-scroll'),
+                          padding: EdgeInsets.only(
+                            top: topGap,
+                            bottom: compactHeight ? 8.0 : 16.0,
                           ),
-                          child: ClipRRect(
-                            borderRadius: BorderRadius.circular(12),
-                            child: Image.asset(
-                              isDark
-                                  ? 'assets/icon/app_icon.png'
-                                  : 'assets/icon/app_icon_light.png',
-                              fit: BoxFit.cover,
+                          child: ConstrainedBox(
+                            constraints: BoxConstraints(
+                              minHeight:
+                                  (railConstraints.maxHeight -
+                                          topGap -
+                                          (compactHeight ? 8.0 : 16.0))
+                                      .clamp(0.0, double.infinity),
+                            ),
+                            child: Column(
+                              children: [
+                                // Top Emblem Medallion
+                                Container(
+                                  width: 42,
+                                  height: 42,
+                                  decoration: BoxDecoration(
+                                    borderRadius: BorderRadius.circular(12),
+                                    boxShadow: [
+                                      BoxShadow(
+                                        color: Colors.black.withOpacity(
+                                          isDark ? 0.3 : 0.06,
+                                        ),
+                                        blurRadius: 8,
+                                        offset: const Offset(0, 3),
+                                      ),
+                                    ],
+                                  ),
+                                  child: ClipRRect(
+                                    borderRadius: BorderRadius.circular(12),
+                                    child: Image.asset(
+                                      isDark
+                                          ? 'assets/icon/app_icon.png'
+                                          : 'assets/icon/app_icon_light.png',
+                                      fit: BoxFit.cover,
+                                    ),
+                                  ),
+                                ),
+                                SizedBox(height: emblemGap),
+
+                                // Navigation Destinations
+                                _TabletNavRailItem(
+                                  icon: Icons.dashboard_outlined,
+                                  label: 'Dashboard',
+                                  isSelected:
+                                      _currentIndex ==
+                                      MainNavigationShell.dashboardTab,
+                                  onTap: () => switchTab(
+                                    MainNavigationShell.dashboardTab,
+                                  ),
+                                ),
+                                SizedBox(height: itemGap),
+                                _TabletNavRailItem(
+                                  icon: Icons.tune,
+                                  label: 'Apps',
+                                  isSelected:
+                                      _currentIndex ==
+                                      MainNavigationShell.rulesTab,
+                                  onTap: () =>
+                                      switchTab(MainNavigationShell.rulesTab),
+                                ),
+                                SizedBox(height: itemGap),
+                                _TabletNavRailItem(
+                                  icon: Icons.notifications_active_outlined,
+                                  label: 'Activity',
+                                  isSelected:
+                                      _currentIndex ==
+                                      MainNavigationShell.activityTab,
+                                  onTap: () => switchTab(
+                                    MainNavigationShell.activityTab,
+                                  ),
+                                ),
+                                SizedBox(height: itemGap),
+                                _TabletNavRailItem(
+                                  icon: Icons.settings_outlined,
+                                  label: 'Settings',
+                                  isSelected:
+                                      _currentIndex ==
+                                      MainNavigationShell.settingsTab,
+                                  onTap: () => switchTab(
+                                    MainNavigationShell.settingsTab,
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
-                        ),
-                        const SizedBox(height: 28),
-
-                        // Navigation Destinations
-                        _TabletNavRailItem(
-                          icon: Icons.dashboard_outlined,
-                          label: 'Dashboard',
-                          isSelected:
-                              _currentIndex == MainNavigationShell.dashboardTab,
-                          onTap: () =>
-                              switchTab(MainNavigationShell.dashboardTab),
-                        ),
-                        const SizedBox(height: 12),
-                        _TabletNavRailItem(
-                          icon: Icons.tune,
-                          label: 'Apps',
-                          isSelected:
-                              _currentIndex == MainNavigationShell.rulesTab,
-                          onTap: () => switchTab(MainNavigationShell.rulesTab),
-                        ),
-                        const SizedBox(height: 12),
-                        _TabletNavRailItem(
-                          icon: Icons.notifications_active_outlined,
-                          label: 'Activity',
-                          isSelected:
-                              _currentIndex == MainNavigationShell.activityTab,
-                          onTap: () =>
-                              switchTab(MainNavigationShell.activityTab),
-                        ),
-                        const SizedBox(height: 12),
-                        _TabletNavRailItem(
-                          icon: Icons.settings_outlined,
-                          label: 'Settings',
-                          isSelected:
-                              _currentIndex == MainNavigationShell.settingsTab,
-                          onTap: () =>
-                              switchTab(MainNavigationShell.settingsTab),
-                        ),
-                        const Spacer(),
-                      ],
+                        );
+                      },
                     ),
                   ),
                 ),
@@ -830,54 +861,64 @@ class _TabletNavRailItem extends StatelessWidget {
         ? AppTheme.darkOnSurfaceVariant
         : AppTheme.lightOnSurfaceVariant;
 
-    return GestureDetector(
-      onTap: onTap,
-      behavior: HitTestBehavior.opaque,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 200),
-        width: 80,
-        padding: const EdgeInsets.symmetric(vertical: 10),
-        decoration: BoxDecoration(
-          color: isSelected ? selectedBg : Colors.transparent,
-          borderRadius: BorderRadius.circular(24),
-          border: isSelected
-              ? Border.all(
-                  color:
-                      (isDark
-                              ? AppTheme.darkSecondary
-                              : AppTheme.lightSecondary)
-                          .withOpacity(0.2),
-                  width: 1.0,
-                )
-              : null,
-          boxShadow: isSelected
-              ? [
-                  BoxShadow(
-                    color: Colors.black.withOpacity(isDark ? 0.2 : 0.04),
-                    blurRadius: 4,
-                    offset: const Offset(0, 2),
+    return Semantics(
+      button: true,
+      selected: isSelected,
+      label: label,
+      child: GestureDetector(
+        onTap: onTap,
+        behavior: HitTestBehavior.opaque,
+        child: AnimatedContainer(
+          duration: PresentationMotion.reduce(context)
+              ? Duration.zero
+              : const Duration(milliseconds: 200),
+          width: 80,
+          padding: const EdgeInsets.symmetric(vertical: 10),
+          decoration: BoxDecoration(
+            color: isSelected ? selectedBg : Colors.transparent,
+            borderRadius: BorderRadius.circular(24),
+            border: isSelected
+                ? Border.all(
+                    color:
+                        (isDark
+                                ? AppTheme.darkSecondary
+                                : AppTheme.lightSecondary)
+                            .withOpacity(0.2),
+                    width: 1.0,
+                  )
+                : null,
+            boxShadow: isSelected
+                ? [
+                    BoxShadow(
+                      color: Colors.black.withOpacity(isDark ? 0.2 : 0.04),
+                      blurRadius: 4,
+                      offset: const Offset(0, 2),
+                    ),
+                  ]
+                : null,
+          ),
+          child: ExcludeSemantics(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  icon,
+                  size: 24,
+                  color: isSelected ? selectedText : unselectedText,
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  label,
+                  textAlign: TextAlign.center,
+                  style: GoogleFonts.plusJakartaSans(
+                    fontSize: 11,
+                    fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
+                    color: isSelected ? selectedText : unselectedText,
                   ),
-                ]
-              : null,
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              icon,
-              size: 24,
-              color: isSelected ? selectedText : unselectedText,
+                ),
+              ],
             ),
-            const SizedBox(height: 4),
-            Text(
-              label,
-              style: GoogleFonts.plusJakartaSans(
-                fontSize: 11,
-                fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
-                color: isSelected ? selectedText : unselectedText,
-              ),
-            ),
-          ],
+          ),
         ),
       ),
     );

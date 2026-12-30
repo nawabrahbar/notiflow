@@ -2758,35 +2758,46 @@ class ActivityScreenState extends State<ActivityScreen>
 
     Widget filterPill(String key, String label, int count) {
       final selected = _selectedFilter == key;
-      return GestureDetector(
-        key: ValueKey('activity-filter-$key'),
-        onTap: () => _selectFilter(key),
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 150),
-          height: 32,
-          padding: const EdgeInsets.symmetric(horizontal: 14),
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            color: selected
-                ? (isDark
-                      ? AppTheme.darkPrimaryContainer
-                      : AppTheme.lightPrimaryContainer)
-                : chipBg,
-            borderRadius: BorderRadius.circular(999),
-            border: Border.all(
-              color: selected ? Colors.transparent : chipBorder,
-            ),
-          ),
-          child: Text(
-            '$label $count',
-            style: GoogleFonts.plusJakartaSans(
-              fontSize: 13,
-              fontWeight: FontWeight.w600,
-              color: selected
-                  ? (isDark
-                        ? const Color(0xFF2B1700)
-                        : AppTheme.lightOnPrimaryContainer)
-                  : (isDark ? const Color(0xFFE0E3E0) : textMuted),
+      return Semantics(
+        button: true,
+        selected: selected,
+        label: '$label, $count',
+        child: GestureDetector(
+          key: ValueKey('activity-filter-$key'),
+          onTap: () => _selectFilter(key),
+          behavior: HitTestBehavior.opaque,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 150),
+              constraints: const BoxConstraints(minHeight: 32),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: selected
+                    ? (isDark
+                          ? AppTheme.darkPrimaryContainer
+                          : AppTheme.lightPrimaryContainer)
+                    : chipBg,
+                borderRadius: BorderRadius.circular(999),
+                border: Border.all(
+                  color: selected ? Colors.transparent : chipBorder,
+                ),
+              ),
+              child: ExcludeSemantics(
+                child: Text(
+                  '$label $count',
+                  style: GoogleFonts.plusJakartaSans(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: selected
+                        ? (isDark
+                              ? const Color(0xFF2B1700)
+                              : AppTheme.lightOnPrimaryContainer)
+                        : (isDark ? const Color(0xFFE0E3E0) : textMuted),
+                  ),
+                ),
+              ),
             ),
           ),
         ),
@@ -3971,56 +3982,70 @@ class ActivityScreenState extends State<ActivityScreen>
         ? AppTheme.darkOnSurfaceVariant
         : AppTheme.lightOnSurfaceVariant;
 
-    return GestureDetector(
-      key: ValueKey('activity-filter-$key'),
-      onTap: () => _selectFilter(key),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 150),
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-        decoration: BoxDecoration(
-          color: isSelected ? primary : Colors.transparent,
-          borderRadius: BorderRadius.circular(20),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              label,
-              style: GoogleFonts.plusJakartaSans(
-                fontSize: 12,
-                fontWeight: isSelected ? FontWeight.w700 : FontWeight.w600,
-                color: isSelected
-                    ? (isDark
-                          ? AppTheme.darkOnPrimary
-                          : AppTheme.lightOnPrimary)
-                    : textMuted,
+    return Semantics(
+      button: true,
+      selected: isSelected,
+      label: '$label, $count',
+      child: GestureDetector(
+        key: ValueKey('activity-filter-$key'),
+        onTap: () => _selectFilter(key),
+        behavior: HitTestBehavior.opaque,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 150),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+            decoration: BoxDecoration(
+              color: isSelected ? primary : Colors.transparent,
+              borderRadius: BorderRadius.circular(20),
+            ),
+            child: ExcludeSemantics(
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    label,
+                    style: GoogleFonts.plusJakartaSans(
+                      fontSize: 12,
+                      fontWeight: isSelected ? FontWeight.w700 : FontWeight.w600,
+                      color: isSelected
+                          ? (isDark
+                                ? AppTheme.darkOnPrimary
+                                : AppTheme.lightOnPrimary)
+                          : textMuted,
+                    ),
+                  ),
+                  const SizedBox(width: 5),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 5,
+                      vertical: 1,
+                    ),
+                    decoration: BoxDecoration(
+                      color: isSelected
+                          ? (isDark
+                                ? AppTheme.darkOnPrimary.withOpacity(0.2)
+                                : AppTheme.lightOnPrimary.withOpacity(0.2))
+                          : containerHigh,
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Text(
+                      '$count',
+                      style: GoogleFonts.plusJakartaSans(
+                        fontSize: 10,
+                        fontWeight: FontWeight.w800,
+                        color: isSelected
+                            ? (isDark
+                                  ? AppTheme.darkOnPrimary
+                                  : AppTheme.lightOnPrimary)
+                            : textMuted,
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
-            const SizedBox(width: 5),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-              decoration: BoxDecoration(
-                color: isSelected
-                    ? (isDark
-                          ? AppTheme.darkOnPrimary.withOpacity(0.2)
-                          : AppTheme.lightOnPrimary.withOpacity(0.2))
-                    : containerHigh,
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Text(
-                '$count',
-                style: GoogleFonts.plusJakartaSans(
-                  fontSize: 10,
-                  fontWeight: FontWeight.w800,
-                  color: isSelected
-                      ? (isDark
-                            ? AppTheme.darkOnPrimary
-                            : AppTheme.lightOnPrimary)
-                      : textMuted,
-                ),
-              ),
-            ),
-          ],
+          ),
         ),
       ),
     );

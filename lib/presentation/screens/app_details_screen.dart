@@ -258,7 +258,7 @@ class AppDetailsScreen extends StatelessWidget {
             body: HeaderScrollTransition(
               child: LayoutBuilder(
                 builder: (context, constraints) {
-                  final isTablet = constraints.maxWidth >= 600;
+                  final isTablet = constraints.maxWidth >= 760;
 
                   final leftCardColumn = Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -328,7 +328,7 @@ class AppDetailsScreen extends StatelessWidget {
                                       color: textMain,
                                       letterSpacing: -0.3,
                                     ),
-                                    maxLines: 1,
+                                    maxLines: 2,
                                     overflow: TextOverflow.ellipsis,
                                   ),
                                   const SizedBox(height: 2),
@@ -400,6 +400,8 @@ class AppDetailsScreen extends StatelessWidget {
                             ),
                             StitchSwitch(
                               value: currentApp.enabled,
+                              semanticsLabel:
+                                  'Manage ${currentApp.displayName} notifications',
                               onChanged: (val) => repository
                                   .toggleAppMonitoring(currentApp.id, val),
                             ),
@@ -494,143 +496,28 @@ class AppDetailsScreen extends StatelessWidget {
                                     : '${override.durationMinutes}m Mute')
                               : '+ Custom';
 
-                          return Row(
-                            children: [
-                              _buildOverridePill(
-                                label: '15m Mute',
-                                isActive:
-                                    override?.mode == OverrideMode.block &&
-                                    override?.durationMinutes == 15,
-                                onTap: () {
-                                  if (override?.mode == OverrideMode.block &&
-                                      override?.durationMinutes == 15) {
-                                    repository.clearOverride(currentApp.id);
-                                    AppToast.show(
-                                      context,
-                                      message:
-                                          'Cleared temporary override for "${currentApp.displayName}"',
-                                      type: AppToastType.info,
-                                    );
-                                  } else {
-                                    repository.setTemporaryMute(
-                                      appId: currentApp.id,
-                                      duration: const Duration(minutes: 15),
-                                    );
-                                    AppToast.show(
-                                      context,
-                                      message:
-                                          'Muted "${currentApp.displayName}" for 15 minutes',
-                                    );
-                                  }
-                                },
-                                isDark: isDark,
-                                primaryCol: primaryCol,
-                                cardBg: cardBg,
-                                borderCol: borderCol,
-                                textMain: textMain,
-                              ),
-                              const SizedBox(width: 8),
-                              _buildOverridePill(
-                                label: '30m Mute',
-                                isActive:
-                                    override?.mode == OverrideMode.block &&
-                                    override?.durationMinutes == 30,
-                                onTap: () {
-                                  if (override?.mode == OverrideMode.block &&
-                                      override?.durationMinutes == 30) {
-                                    repository.clearOverride(currentApp.id);
-                                    AppToast.show(
-                                      context,
-                                      message:
-                                          'Cleared temporary override for "${currentApp.displayName}"',
-                                      type: AppToastType.info,
-                                    );
-                                  } else {
-                                    repository.setTemporaryMute(
-                                      appId: currentApp.id,
-                                      duration: const Duration(minutes: 30),
-                                    );
-                                    AppToast.show(
-                                      context,
-                                      message:
-                                          'Muted "${currentApp.displayName}" for 30 minutes',
-                                    );
-                                  }
-                                },
-                                isDark: isDark,
-                                primaryCol: primaryCol,
-                                cardBg: cardBg,
-                                borderCol: borderCol,
-                                textMain: textMain,
-                              ),
-                              const SizedBox(width: 8),
-                              _buildOverridePill(
-                                label: '1h Mute',
-                                isActive:
-                                    override?.mode == OverrideMode.block &&
-                                    override?.durationMinutes == 60,
-                                onTap: () {
-                                  if (override?.mode == OverrideMode.block &&
-                                      override?.durationMinutes == 60) {
-                                    repository.clearOverride(currentApp.id);
-                                    AppToast.show(
-                                      context,
-                                      message:
-                                          'Cleared temporary override for "${currentApp.displayName}"',
-                                      type: AppToastType.info,
-                                    );
-                                  } else {
-                                    repository.setTemporaryMute(
-                                      appId: currentApp.id,
-                                      duration: const Duration(hours: 1),
-                                    );
-                                    AppToast.show(
-                                      context,
-                                      message:
-                                          'Muted "${currentApp.displayName}" for 1 hour',
-                                    );
-                                  }
-                                },
-                                isDark: isDark,
-                                primaryCol: primaryCol,
-                                cardBg: cardBg,
-                                borderCol: borderCol,
-                                textMain: textMain,
-                              ),
-                              const SizedBox(width: 8),
-                              _buildOverridePill(
-                                label: customPillLabel,
-                                isActive: isCustomActive,
-                                onTap: () {
-                                  if (isCustomActive) {
-                                    repository.clearOverride(currentApp.id);
-                                    AppToast.show(
-                                      context,
-                                      message:
-                                          'Cleared temporary override for "${currentApp.displayName}"',
-                                      type: AppToastType.info,
-                                    );
-                                  } else {
-                                    _showCustomMuteDialog(
-                                      context,
-                                      repository,
-                                      currentApp,
-                                      isDark: isDark,
-                                      primaryCol: primaryCol,
-                                      cardBg: cardBg,
-                                      borderCol: borderCol,
-                                      textMain: textMain,
-                                      textMuted: textMuted,
-                                    );
-                                  }
-                                },
-                                isDark: isDark,
-                                primaryCol: primaryCol,
-                                cardBg: cardBg,
-                                borderCol: borderCol,
-                                textMain: textMain,
-                              ),
-                            ],
+                          return _AppQuickMutePresets(
+                            repository: repository,
+                            currentApp: currentApp,
+                            override: override,
+                            customPillLabel: customPillLabel,
+                            isCustomActive: isCustomActive,
+                            isDark: isDark,
+                            primaryCol: primaryCol,
+                            cardBg: cardBg,
+                            borderCol: borderCol,
+                            textMain: textMain,
+                            onShowCustomDialog: () => _showCustomMuteDialog(
+                              context,
+                              repository,
+                              currentApp,
+                              isDark: isDark,
+                              primaryCol: primaryCol,
+                              cardBg: cardBg,
+                              borderCol: borderCol,
+                              textMain: textMain,
+                              textMuted: textMuted,
+                            ),
                           );
                         },
                       ),
@@ -1651,16 +1538,26 @@ class AppDetailsScreen extends StatelessWidget {
                         child: FilledButton(
                           onPressed: () async {
                             Navigator.of(dialogContext).pop();
-                            await repository.setTemporaryMute(
-                              appId: app.id,
-                              duration: Duration(hours: selectedHours),
-                            );
-                            if (!context.mounted) return;
-                            AppToast.show(
-                              context,
-                              message:
-                                  'Muted "${app.displayName}" for $selectedHours hours',
-                            );
+                            try {
+                              await repository.setTemporaryMute(
+                                appId: app.id,
+                                duration: Duration(hours: selectedHours),
+                              );
+                              if (!context.mounted) return;
+                              AppToast.show(
+                                context,
+                                message:
+                                    'Muted "${app.displayName}" for $selectedHours hours',
+                              );
+                            } catch (_) {
+                              if (!context.mounted) return;
+                              AppToast.show(
+                                context,
+                                message:
+                                    'Could not update temporary mute for "${app.displayName}". Try again.',
+                                type: AppToastType.error,
+                              );
+                            }
                           },
                           style: appDialogPrimaryStyle(context).copyWith(
                             padding: const WidgetStatePropertyAll(
@@ -1683,65 +1580,249 @@ class AppDetailsScreen extends StatelessWidget {
       },
     );
   }
+}
 
-  Widget _buildOverridePill({
+class _AppQuickMutePresets extends StatefulWidget {
+  final ScheduleRepository repository;
+  final ManagedApp currentApp;
+  final TemporaryOverride? override;
+  final String customPillLabel;
+  final bool isCustomActive;
+  final bool isDark;
+  final Color primaryCol;
+  final Color cardBg;
+  final Color borderCol;
+  final Color textMain;
+  final VoidCallback onShowCustomDialog;
+
+  const _AppQuickMutePresets({
+    required this.repository,
+    required this.currentApp,
+    required this.override,
+    required this.customPillLabel,
+    required this.isCustomActive,
+    required this.isDark,
+    required this.primaryCol,
+    required this.cardBg,
+    required this.borderCol,
+    required this.textMain,
+    required this.onShowCustomDialog,
+  });
+
+  @override
+  State<_AppQuickMutePresets> createState() => _AppQuickMutePresetsState();
+}
+
+class _AppQuickMutePresetsState extends State<_AppQuickMutePresets> {
+  bool _isUpdating = false;
+
+  Future<void> _togglePreset({
+    required bool isCurrentlyActive,
+    required Duration duration,
+    required String durationLabel,
+  }) async {
+    if (_isUpdating) return;
+    setState(() => _isUpdating = true);
+    try {
+      if (isCurrentlyActive) {
+        await widget.repository.clearOverride(widget.currentApp.id);
+        if (!mounted) return;
+        AppToast.show(
+          context,
+          message:
+              'Cleared temporary override for "${widget.currentApp.displayName}"',
+          type: AppToastType.info,
+        );
+      } else {
+        await widget.repository.setTemporaryMute(
+          appId: widget.currentApp.id,
+          duration: duration,
+        );
+        if (!mounted) return;
+        AppToast.show(
+          context,
+          message:
+              'Muted "${widget.currentApp.displayName}" for $durationLabel',
+        );
+      }
+    } catch (_) {
+      if (!mounted) return;
+      AppToast.show(
+        context,
+        message:
+            'Could not update temporary mute for "${widget.currentApp.displayName}". Try again.',
+        type: AppToastType.error,
+      );
+    } finally {
+      if (mounted) setState(() => _isUpdating = false);
+    }
+  }
+
+  Future<void> _handleCustomTap() async {
+    if (_isUpdating) return;
+    if (!widget.isCustomActive) {
+      widget.onShowCustomDialog();
+      return;
+    }
+    setState(() => _isUpdating = true);
+    try {
+      await widget.repository.clearOverride(widget.currentApp.id);
+      if (!mounted) return;
+      AppToast.show(
+        context,
+        message:
+            'Cleared temporary override for "${widget.currentApp.displayName}"',
+        type: AppToastType.info,
+      );
+    } catch (_) {
+      if (!mounted) return;
+      AppToast.show(
+        context,
+        message:
+            'Could not clear temporary override for "${widget.currentApp.displayName}". Try again.',
+        type: AppToastType.error,
+      );
+    } finally {
+      if (mounted) setState(() => _isUpdating = false);
+    }
+  }
+
+  Widget _buildPill({
     required String label,
     required bool isActive,
     required VoidCallback onTap,
-    required bool isDark,
-    required Color primaryCol,
-    required Color cardBg,
-    required Color borderCol,
-    required Color textMain,
-    IconData? icon,
   }) {
-    return Expanded(
-      child: TactilePress(
-        pressedScale: 0.95,
-        child: GestureDetector(
-          onTap: onTap,
-          child: Container(
-          height: 48,
-          padding: const EdgeInsets.symmetric(horizontal: 8),
-          decoration: BoxDecoration(
-            color: isActive
-                ? (isDark
-                      ? primaryCol.withValues(alpha: 0.25)
-                      : primaryCol.withValues(alpha: 0.15))
-                : cardBg,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(
-              color: isActive ? primaryCol : borderCol,
-              width: isActive ? 1.5 : 1,
-            ),
-          ),
-          alignment: Alignment.center,
-          child: FittedBox(
-            fit: BoxFit.scaleDown,
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (icon != null) ...[
-                  Icon(icon, size: 16, color: isActive ? primaryCol : textMain),
-                  const SizedBox(width: 6),
-                ],
-                Text(
+    return Semantics(
+      button: true,
+      selected: isActive,
+      enabled: !_isUpdating,
+      label: label,
+      child: Opacity(
+        opacity: _isUpdating ? 0.6 : 1.0,
+        child: TactilePress(
+          pressedScale: 0.95,
+          child: GestureDetector(
+            onTap: _isUpdating ? null : onTap,
+            behavior: HitTestBehavior.opaque,
+            child: Container(
+              constraints: const BoxConstraints(minHeight: 48),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+              decoration: BoxDecoration(
+                color: isActive
+                    ? (widget.isDark
+                          ? widget.primaryCol.withValues(alpha: 0.25)
+                          : widget.primaryCol.withValues(alpha: 0.15))
+                    : widget.cardBg,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(
+                  color: isActive ? widget.primaryCol : widget.borderCol,
+                  width: isActive ? 1.5 : 1,
+                ),
+              ),
+              alignment: Alignment.center,
+              child: ExcludeSemantics(
+                child: Text(
                   label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.center,
                   style: GoogleFonts.plusJakartaSans(
                     fontSize: 13,
                     fontWeight: FontWeight.w600,
-                    color: isActive ? primaryCol : textMain,
+                    color: isActive ? widget.primaryCol : widget.textMain,
                   ),
                 ),
-              ],
+              ),
             ),
           ),
         ),
       ),
-    ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final active15 =
+        widget.override?.mode == OverrideMode.block &&
+        widget.override?.durationMinutes == 15;
+    final active30 =
+        widget.override?.mode == OverrideMode.block &&
+        widget.override?.durationMinutes == 30;
+    final active60 =
+        widget.override?.mode == OverrideMode.block &&
+        widget.override?.durationMinutes == 60;
+
+    final pills = [
+      _buildPill(
+        label: '15m Mute',
+        isActive: active15,
+        onTap: () => _togglePreset(
+          isCurrentlyActive: active15,
+          duration: const Duration(minutes: 15),
+          durationLabel: '15 minutes',
+        ),
+      ),
+      _buildPill(
+        label: '30m Mute',
+        isActive: active30,
+        onTap: () => _togglePreset(
+          isCurrentlyActive: active30,
+          duration: const Duration(minutes: 30),
+          durationLabel: '30 minutes',
+        ),
+      ),
+      _buildPill(
+        label: '1h Mute',
+        isActive: active60,
+        onTap: () => _togglePreset(
+          isCurrentlyActive: active60,
+          duration: const Duration(hours: 1),
+          durationLabel: '1 hour',
+        ),
+      ),
+      _buildPill(
+        label: widget.customPillLabel,
+        isActive: widget.isCustomActive,
+        onTap: _handleCustomTap,
+      ),
+    ];
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final scaledFont = MediaQuery.textScalerOf(context).scale(13);
+        final useFourColumn =
+            constraints.maxWidth >= 340 && scaledFont <= 16.0;
+        if (useFourColumn) {
+          return Row(
+            children: [
+              Expanded(child: pills[0]),
+              const SizedBox(width: 8),
+              Expanded(child: pills[1]),
+              const SizedBox(width: 8),
+              Expanded(child: pills[2]),
+              const SizedBox(width: 8),
+              Expanded(child: pills[3]),
+            ],
+          );
+        }
+        return Column(
+          children: [
+            Row(
+              children: [
+                Expanded(child: pills[0]),
+                const SizedBox(width: 8),
+                Expanded(child: pills[1]),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(child: pills[2]),
+                const SizedBox(width: 8),
+                Expanded(child: pills[3]),
+              ],
+            ),
+          ],
+        );
+      },
     );
   }
 }

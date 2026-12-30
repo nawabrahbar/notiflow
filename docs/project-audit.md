@@ -586,7 +586,7 @@ These are low-effort changes, not substitutes for the higher-impact data work.
 
 #### AUD-SCALE-002 — A short tablet window can put Settings out of reach
 
-**Identified · Medium · M · Risk · High confidence in layout constraint · Source**
+**In progress (NF-041) · Medium · M · Risk · High confidence in layout constraint · Source**
 
 - **Trigger and impact:** A split window or keyboard leaves a wide but
   shallow body. The bottom of the navigation rail can overflow with no way
@@ -597,12 +597,17 @@ These are low-effort changes, not substitutes for the higher-impact data work.
 - **Recommendation:** Adapt to usable height as well as width. Collapse
   decorative spacing first, then allow scrolling while retaining labels,
   selected state and the phone navigation's reduced-motion behavior.
+- **Status update (`project-audit`, [NF-041](backlog.md#nf-041-harden-app-details-mute-feedback-switch-touch-targets-tablet-rail-scrolling-and-selection-semantics)):**
+  Wrapped the tablet navigation rail in a `LayoutBuilder` and
+  `SingleChildScrollView` that collapses decorative spacing below `460 dp`
+  height and scrolls vertically while preserving reduced-motion behavior and
+  destination labels. Automated execution and device verification remain pending.
 - **Verify:** At 800 × 600 dp with a 300 dp keyboard inset, reach all four
   destinations at 1× and 2× text, then dismiss the keyboard and resize.
 
 #### AUD-SCALE-003 — App Details compresses the profile and mute controls too early
 
-**Identified · Medium · M · Risk · High confidence in width constraint · Source**
+**In progress (NF-041) · Medium · M · Risk · High confidence in width constraint · Source**
 
 - **Trigger and impact:** At the 600 dp split, the left pane has about
   217 dp before card padding. Similar long app names can become hard to
@@ -612,6 +617,12 @@ These are low-effort changes, not substitutes for the higher-impact data work.
   Four equally allocated controls use `FittedBox` with `scaleDown`.
 - **Recommendation:** Base the split on minimum usable pane content. Permit
   a second header line and wrap presets into a grid rather than shrinking text.
+- **Status update (`project-audit`, [NF-041](backlog.md#nf-041-harden-app-details-mute-feedback-switch-touch-targets-tablet-rail-scrolling-and-selection-semantics)):**
+  Raised the two-column threshold in `AppDetailsScreen` to `760 dp`, allowed
+  2 lines for app names, and replaced `FittedBox(scaleDown)` mute pills with
+  a responsive 4-column / 2×2 grid in `_AppQuickMutePresets`. Added targeted
+  Flutter test (`batch5_ux_scale_accessibility_test.dart`); automated execution
+  and device verification remain pending.
 - **Verify:** Compare widths just below and above 600 dp, then 720 and
   800 dp with 2× text, long profile names, custom durations and active status.
 
@@ -660,7 +671,7 @@ These are low-effort changes, not substitutes for the higher-impact data work.
 
 #### AUD-A11Y-002 — The shared switch exposes a small standalone tap area
 
-**Identified · Medium · M · Risk · High confidence in component bounds · Source**
+**In progress (NF-041) · Medium · M · Risk · High confidence in component bounds · Source**
 
 - **Trigger and impact:** Tapping just above or below a switch can miss it.
   A focused switch may also lack context when its label is a separate sibling.
@@ -671,6 +682,12 @@ These are low-effort changes, not substitutes for the higher-impact data work.
   Parent hit testing and semantics must be checked per use.
 - **Recommendation:** Keep the visual track but give it at least 48 dp of
   interactive height and a single labeled toggle action, not two competing taps.
+- **Status update (`project-audit`, [NF-041](backlog.md#nf-041-harden-app-details-mute-feedback-switch-touch-targets-tablet-rail-scrolling-and-selection-semantics)):**
+  Expanded `StitchSwitch` interactive hit area to `48 × 48 dp` around the
+  existing `48 × 28 dp` visual track, added optional `semanticsLabel`, and
+  labeled the App Details switch. Added targeted Flutter test
+  (`batch5_ux_scale_accessibility_test.dart`); automated execution and device
+  verification remain pending.
 - **Verify:** Assert hit bounds, accessible name, enabled and toggled state
   in Settings, Apps and App Details. A tap must change the value exactly once.
 
@@ -695,7 +712,7 @@ These are low-effort changes, not substitutes for the higher-impact data work.
 
 #### AUD-A11Y-004 — Selected navigation and destructive scope rely on visual styling
 
-**Identified · Medium · M · Risk · High confidence in missing explicit state · Source**
+**In progress (NF-041) · Medium · M · Risk · High confidence in missing explicit state · Source**
 
 - **Trigger and impact:** Activity's active filter determines which records
   Clear Log targets. Users navigating by spoken feedback may hear labels and
@@ -706,6 +723,11 @@ These are low-effort changes, not substitutes for the higher-impact data work.
   The confirmation still describes the scope; no actual TalkBack output was recorded.
 - **Recommendation:** Supply selected state, control role and meaningful
   labels across both layouts, with touch padding around small pills.
+- **Status update (`project-audit`, [NF-041](backlog.md#nf-041-harden-app-details-mute-feedback-switch-touch-targets-tablet-rail-scrolling-and-selection-semantics)):**
+  Added explicit `Semantics(button: true, selected: ..., label: ...)` across
+  `_TabletNavRailItem` and both phone and tablet Activity filter pills with
+  vertical touch padding. Automated execution and device verification remain
+  pending.
 - **Verify:** Inspect the semantics tree for exactly one selected destination
   and filter. Change filter with search active and compare the announced scope
   with the confirmation, cancelling without deleting anything.
@@ -777,7 +799,7 @@ These are low-effort changes, not substitutes for the higher-impact data work.
 
 #### AUD-UX-002 — App Details confirms a mute before Android accepts it
 
-**Identified · High · M · Defect · High confidence · Source**
+**In progress (NF-041) · High · M · Defect · High confidence · Source**
 
 - **Trigger and impact:** Tap a temporary mute or clear it while persistence
   or native synchronization fails. The immediate success message can lead
@@ -789,6 +811,13 @@ These are low-effort changes, not substitutes for the higher-impact data work.
 - **Recommendation:** Await the change, prevent competing taps and confirm
   only the applied state. Distinguish unsaved changes from saved changes
   awaiting activation. Checking persistence results also needs AUD-DATA-009.
+- **Status update (`project-audit`, [NF-041](backlog.md#nf-041-harden-app-details-mute-feedback-switch-touch-targets-tablet-rail-scrolling-and-selection-semantics)):**
+  Replaced fire-and-forget override calls in `AppDetailsScreen` with
+  `_AppQuickMutePresets` (and guarded `_showCustomMuteDialog`) to await
+  persistence/sync, disable competing taps while updating, and show an error
+  toast on failure. Added targeted Flutter test
+  (`batch5_ux_scale_accessibility_test.dart`); automated execution and device
+  verification remain pending.
 - **Verify:** Delay, reject and retry both mute and clear. Assert no premature
   success, no duplicate request and agreement with effective native state.
 
@@ -1079,6 +1108,7 @@ and space constraints, not actual readability, focus order or OEM rendering.
 | 2026-12-30 | `project-audit` (NF-038) | Moved `AUD-DATA-004` through `AUD-DATA-009` to **In progress (NF-038)** with backup/write recoverability fixes and targeted tests awaiting automated/device verification. |
 | 2026-12-30 | `project-audit` (NF-039) | Moved `AUD-ANDROID-001`, `AUD-ANDROID-003`, `AUD-ANDROID-004`, and `AUD-ANDROID-005` to **In progress (NF-039)** with Android reliability fixes and targeted JVM tests awaiting automated/device verification. |
 | 2026-12-30 | `project-audit` (NF-040) | Moved `AUD-A11Y-001`, `AUD-A11Y-003`, `AUD-SCALE-001`, `AUD-UI-001`, `AUD-UI-002`, `AUD-UX-001`, and `AUD-DOC-001` to **In progress (NF-040)** with accessibility, responsive layout, UI consistency, and doc fixes plus targeted Flutter tests awaiting automated/device verification. |
+| 2026-12-30 | `project-audit` (NF-041) | Moved `AUD-UX-002`, `AUD-A11Y-002`, `AUD-A11Y-004`, `AUD-SCALE-002`, and `AUD-SCALE-003` to **In progress (NF-041)** with App Details mute feedback/layout, switch hit bounds, tablet rail scrolling, and selection semantics plus targeted Flutter tests awaiting automated/device verification. |
 
 **Lifecycle:** Identified → Approved → Backlogged → In progress → Resolved.
 Deferred and Rejected are explicit decisions, not deletion. Keep IDs stable.

@@ -831,6 +831,36 @@ TalkBack and manual device interaction were not exercised in this pass.
   (`batch4_usability_accessibility_test.dart`) were added. Automated execution
   and device verification remain pending.
 
+### NF-041: Harden App Details mute feedback, switch touch targets, tablet rail scrolling, and selection semantics
+
+- **Status:** In progress
+- **Priority:** High
+- **Audit findings:** [AUD-UX-002](project-audit.md#aud-ux-002--app-details-confirms-a-mute-before-android-accepts-it),
+  [AUD-A11Y-002](project-audit.md#aud-a11y-002--the-shared-switch-exposes-a-small-standalone-tap-area),
+  [AUD-A11Y-004](project-audit.md#aud-a11y-004--selected-navigation-and-destructive-scope-rely-on-visual-styling),
+  [AUD-SCALE-002](project-audit.md#aud-scale-002--a-short-tablet-window-can-put-settings-out-of-reach),
+  [AUD-SCALE-003](project-audit.md#aud-scale-003--app-details-compresses-the-profile-and-mute-controls-too-early)
+- **Implemented on `project-audit`:**
+  - `AUD-UX-002`: Replaced fire-and-forget temporary mute/clear calls in
+    `AppDetailsScreen` with `_AppQuickMutePresets` (and guarded the custom mute
+    dialog) to await persistence/sync, prevent competing taps while updating,
+    and show an error toast rather than success on failure.
+  - `AUD-A11Y-002`: Expanded `StitchSwitch` interactive hit bounds to
+    `48 × 48 dp` around the `48 × 28 dp` visual track and added optional
+    `semanticsLabel`.
+  - `AUD-A11Y-004`: Added explicit `Semantics(button: true, selected: ...)`
+    labels across `_TabletNavRailItem` and both phone/tablet Activity filter
+    pills with touch padding.
+  - `AUD-SCALE-002`: Made the tablet navigation rail adapt spacing on short
+    heights (`< 460 dp`) and scroll vertically (`SingleChildScrollView`) so
+    Settings stays reachable when the keyboard or split window shrinks height.
+  - `AUD-SCALE-003`: Raised `AppDetailsScreen` two-column threshold to
+    `760 dp`, allowed 2 lines for long app names, and replaced
+    `FittedBox(scaleDown)` mute pills with a responsive 4-column / 2×2 grid.
+- **Verification:** Targeted Flutter regression tests
+  (`batch5_ux_scale_accessibility_test.dart`) were added. Automated execution
+  and device verification remain pending.
+
 ## Feature roadmap (from Feature_To-Do_List)
 
 ### NF-029: Focus Sessions With Goal
