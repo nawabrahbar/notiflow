@@ -283,12 +283,14 @@ Future<BackupExportSelection?> showBackupExportDialog(
     content: TextSpan(
       text: selection.activityCategories.isNotEmpty
           ? 'Activity logs may contain notification text and sender information. '
-                'VIP names and aliases are also included. '
+                'VIP names and aliases are always included. '
                 'The backup is compressed and encoded, not securely encrypted. '
-                'Anyone with the file can decode it. Save and share it carefully.'
-          : 'This backup can reveal VIP names and aliases, app names, schedules and preferences. '
+                'Anyone with the file can decode it. '
+                'If you save to a cloud-backed provider, that service handles the file under its own policies.'
+          : 'This backup always includes VIP names and aliases, app names, schedules, and rules. '
                 'It is compressed and encoded, not securely encrypted. '
-                'Anyone with the file can decode it. Save and share it carefully.',
+                'Anyone with the file can decode it. '
+                'If you save to a cloud-backed provider, that service handles the file under its own policies.',
     ),
     confirmLabel: 'Continue',
     isExportPrivacy: true,
@@ -321,7 +323,7 @@ class _ExportSelectionSheetState extends State<_ExportSelectionSheet> {
         sheetSectionHeading(context, 'Always included', Icons.lock_outline),
         const SizedBox(height: 8),
         Text(
-          'Rules, apps, saved rules and global VIPs',
+          'Rules, apps, saved rules, and global VIP names and aliases',
           style: Theme.of(context).textTheme.bodyMedium,
         ),
       ]),

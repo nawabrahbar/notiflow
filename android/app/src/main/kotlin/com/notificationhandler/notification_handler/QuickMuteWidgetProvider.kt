@@ -10,6 +10,7 @@ import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.drawable.Icon
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -221,10 +222,26 @@ open class QuickMuteWidgetProvider : AppWidgetProvider() {
             return views
         }
 
+        internal fun effectiveFontScale(fontScale: Float, widthDp: Int, heightDp: Int): Float {
+            val maxScale = when {
+                widthDp >= 320 && heightDp >= 64 -> 1.45f
+                widthDp >= 250 && heightDp >= 48 -> 1.3f
+                widthDp >= 200 && heightDp >= 48 -> 1.2f
+                else -> 1.15f
+            }
+            return fontScale.coerceIn(0.9f, maxScale)
+        }
+
         private fun baseViews(context: Context, heightDp: Int, dark: Boolean = isDark(context)): RemoteViews {
             val views = RemoteViews(context.packageName, R.layout.quick_mute_widget)
             // Prioritize the controls if the 44 dp card and 12 dp caption won't both fit.
             views.setViewVisibility(R.id.quick_mute_caption, if (heightDp >= 56) View.VISIBLE else View.GONE)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && heightDp >= 70) {
+                val captionScale = context.resources.configuration.fontScale.coerceIn(1.0f, 1.3f)
+                val captionSize = 10f * captionScale
+                views.setTextViewTextSize(R.id.quick_mute_caption, TypedValue.COMPLEX_UNIT_DIP, captionSize)
+                views.setViewLayoutHeight(R.id.quick_mute_caption, captionSize + 4f, TypedValue.COMPLEX_UNIT_DIP)
+            }
             views.setViewVisibility(R.id.quick_mute_status, View.GONE)
             views.setViewVisibility(R.id.quick_mute_buttons, View.VISIBLE)
             views.setInt(R.id.quick_mute_card, "setBackgroundResource",
@@ -248,7 +265,7 @@ open class QuickMuteWidgetProvider : AppWidgetProvider() {
             val idle = access && endMs == null
             val narrow = widthDp < 180
             val veryNarrow = widthDp < 150
-            val scale = context.resources.configuration.fontScale.coerceIn(0.9f, 1.15f)
+            val scale = effectiveFontScale(context.resources.configuration.fontScale, widthDp, heightDp)
             fun show(id: Int, visible: Boolean) {
                 views.setViewVisibility(id, if (visible) View.VISIBLE else View.GONE)
             }
@@ -279,8 +296,9 @@ open class QuickMuteWidgetProvider : AppWidgetProvider() {
                 // Reserve room for hours on overnight mutes, including two-digit hours.
                 val timerSize = when {
                     narrow && remaining >= 3_600_000L -> 12f
-                    narrow || remaining >= 3_600_000L -> 16f
-                    else -> 19f * scale
+                    narrow -> 16f
+                    remaining >= 3_600_000L -> 16f * minOf(scale, 1.3f)
+                    else -> 19f * minOf(scale, 1.35f)
                 }
                 views.setTextViewTextSize(timer, TypedValue.COMPLEX_UNIT_DIP, timerSize)
                 val red = Color.parseColor(if (dark) "#FFDAD6" else "#93000A")

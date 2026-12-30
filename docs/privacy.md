@@ -12,6 +12,13 @@ It does not document later commits, custom-category management or the new
 partial-import compatibility flow as released features. Keep the Markdown and
 both HTML copies aligned when updating the public policy.
 
+When publishing the next release policy update, align `PRIVACY_POLICY.md`,
+`docs/index.html`, and `docs/privacy-policy.html` to reflect:
+- Always-exported backup items: managed apps, rules, saved rules, and global VIP names and aliases.
+- Optional backup items (unchecked by default): app categories, settings, Insights, and selected Activity categories.
+- File-provider handling: exporting via Android's system file picker hands the encoded `.notiflow` file to the chosen storage or cloud provider under that provider's own policies.
+- Grant-time explanation: Notification Access inspects incoming notifications on-device and records titles, messages, and sender details for managed and history-only apps in the local encrypted database (with heuristic masking when Sensitive content protection is enabled).
+
 ## 1. Guiding Principles
 Notification Handler is built on an unconditional **Privacy-First, Offline-First** principle. Notifications contain the most sensitive aspects of users' digital lives: personal messages, banking alerts, OTP codes, and health updates. 
 

@@ -167,4 +167,46 @@ class WidgetScheduleTest {
             TimeZone.setDefault(original)
         }
     }
+
+    @Test
+    fun widgetScheduleCacheReusesAcrossBurstsAndInvalidatesOnBoundariesOrStateChanges() {
+        val cache = WidgetScheduleCache()
+        val raw = payload(chat, rule("chat", "blockDuring", 9, 12)).toString()
+        val zone = TimeZone.getTimeZone("UTC")
+
+        // Repeated count updates before the 09:00 boundary reuse the single evaluation.
+        val first = cache.getOrEvaluate(raw, generation = 1, access = true, nowMs = at(8, 0), zone = zone)
+        val burst = cache.getOrEvaluate(raw, generation = 1, access = true, nowMs = at(8, 30), zone = zone)
+        assertEquals(1, cache.evaluationCount)
+        assertEquals(first, burst)
+        assertEquals(0, burst.schedule!!.muted.size)
+
+        // Reaching the 09:00 boundary invalidates and recomputes.
+        val atBoundary = cache.getOrEvaluate(raw, generation = 1, access = true, nowMs = at(9, 0), zone = zone)
+        assertEquals(2, cache.evaluationCount)
+        assertEquals(1, atBoundary.schedule!!.muted.size)
+
+        // Reset generation bump invalidates even before the next boundary.
+        cache.getOrEvaluate(raw, generation = 2, access = true, nowMs = at(9, 5), zone = zone)
+        assertEquals(3, cache.evaluationCount)
+
+        // Backward clock jump invalidates.
+        cache.getOrEvaluate(raw, generation = 2, access = true, nowMs = at(9, 4), zone = zone)
+        assertEquals(4, cache.evaluationCount)
+
+        // Time-zone change invalidates.
+        cache.getOrEvaluate(
+            raw, generation = 2, access = true, nowMs = at(9, 5),
+            zone = TimeZone.getTimeZone("America/New_York")
+        )
+        assertEquals(5, cache.evaluationCount)
+
+        // Access toggle invalidates.
+        val noAccess = cache.getOrEvaluate(
+            raw, generation = 2, access = false, nowMs = at(9, 6),
+            zone = TimeZone.getTimeZone("America/New_York")
+        )
+        assertEquals(6, cache.evaluationCount)
+        assertEquals(null, noAccess.schedule)
+    }
 }

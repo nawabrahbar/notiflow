@@ -310,7 +310,7 @@ These are low-effort changes, not substitutes for the higher-impact data work.
 
 #### AUD-PRIV-001 — Grant-time and backup explanations cover different data
 
-**Identified · Medium · S · Risk · High confidence in copy difference · Source**
+**In progress (NF-046) · Medium · S · Risk · High confidence in copy difference · Source**
 
 - **Trigger and impact:** Onboarding describes filtering and keeping data on
   the phone. A person may not anticipate locally recorded text or that VIP
@@ -323,6 +323,13 @@ These are low-effort changes, not substitutes for the higher-impact data work.
 - **Recommendation:** Explain inspection versus recording before the grant.
   Align next-release policy copy with what is always exported, what is
   optional and what a chosen file provider controls.
+- **Status update (`project-audit`, [NF-046](backlog.md#nf-046-align-privacy-copy-cache-widget-scheduleicons-across-count-bursts-and-expand-roomy-widget-text-scaling)):**
+  Explained on-device inspection vs encrypted local recording before the
+  Notification Access grant in `onboarding_screen.dart`, explicitly listed
+  global VIP names and aliases and chosen file-provider handling in
+  `selective_backup_dialogs.dart`, and added a next-release public policy
+  alignment checklist to `docs/privacy.md`. UI/device verification remains
+  pending.
 - **Verify:** Compare first grant, reconnect, export with all options off and
   export with Activity on. This is not a legal or store-compliance conclusion.
 
@@ -561,7 +568,7 @@ These are low-effort changes, not substitutes for the higher-impact data work.
 
 #### AUD-PERF-004 — Routine count updates repeat widget schedule and icon work
 
-**Identified · Medium · M · Risk · High confidence in repeated work · Source**
+**In progress (NF-046) · Medium · M · Risk · High confidence in repeated work · Source**
 
 - **Trigger and impact:** With overview widgets placed, sustained Activity
   changes can repeatedly recompute unchanged schedules and rebuild layouts.
@@ -573,6 +580,13 @@ These are low-effort changes, not substitutes for the higher-impact data work.
 - **Recommendation:** Measure count-only versus schedule updates. Reuse
   stable results only until the next boundary or relevant configuration,
   package, access, time-zone or reset change.
+- **Status update (`project-audit`, [NF-046](backlog.md#nf-046-align-privacy-copy-cache-widget-scheduleicons-across-count-bursts-and-expand-roomy-widget-text-scaling)):**
+  Added boundary-aware `WidgetScheduleCache` in `WidgetSchedule.kt` and bounded
+  `lastUpdateTime`-verified icon caching in `OverviewWidgets.kt`, invalidating
+  on schedule/mute boundaries, payload, reset generation, access, clock,
+  time-zone, or widget-removal changes. Added targeted JVM test in
+  `WidgetScheduleTest.kt`; automated execution and device verification remain
+  pending.
 - **Verify:** Count evaluations and icon draws during a burst, at midnight,
   on a rule transition and across Reset All. Reject stale published counts.
 
@@ -664,7 +678,7 @@ These are low-effort changes, not substitutes for the higher-impact data work.
 
 #### AUD-SCALE-004 — Launcher controls cap text enlargement even on roomy hosts
 
-**Identified · Medium · M · Risk · High confidence in scaling limits · Source**
+**In progress (NF-046) · Medium · M · Risk · High confidence in scaling limits · Source**
 
 - **Trigger and impact:** A user selecting 2× system text gets at most
   1.15× from the font preference for preset labels. Host-size scaling is
@@ -676,6 +690,13 @@ These are low-effort changes, not substitutes for the higher-impact data work.
 - **Recommendation:** Use available height for larger type where possible,
   prioritizing duration and stop actions over secondary text. Preserve
   accessible action names and the existing launcher footprints.
+- **Status update (`project-audit`, [NF-046](backlog.md#nf-046-align-privacy-copy-cache-widget-scheduleicons-across-count-bursts-and-expand-roomy-widget-text-scaling)):**
+  Added room-aware `QuickMuteWidgetProvider.effectiveFontScale` and applied it
+  in `QuickMuteWidgetProvider.kt` and `OverviewControls.kt` (along with API 31+
+  caption slot scaling on roomy heights) so roomy hosts honor larger system
+  text sizes without clipping on compact hosts. Added targeted Android test in
+  `QuickMuteWidgetTest.kt`; automated execution and launcher verification
+  remain pending.
 - **Verify:** Compare minimum and roomy 3×1, 4×2 and 4×4 hosts at default
   and enlarged text, including countdown, disabled and setup states. Launcher
   rendering and TalkBack remain device questions.
@@ -1187,6 +1208,7 @@ and space constraints, not actual readability, focus order or OEM rendering.
 | 2026-12-30 | `project-audit` (NF-043) | Moved `AUD-PERF-001`, `AUD-PERF-002`, and `AUD-PERF-003` to **In progress (NF-043)** with coalesced tab refreshes, aggregate Dashboard metrics, permanent-block short-circuiting/null caching, and batched Digest queries plus targeted JVM/Android/Flutter tests awaiting automated/device verification. |
 | 2026-12-30 | `project-audit` (NF-044) | Moved `AUD-UX-004`, `AUD-UX-005`, and `AUD-UX-006` to **In progress (NF-044)** with discovery failure retry, profile-aware dormant vault activation on resume/import, and mutually exclusive Reset All/backup route safety plus targeted Flutter tests awaiting automated/device verification. |
 | 2026-12-30 | `project-audit` (NF-045) | Moved `AUD-PRIV-002`, `AUD-UX-003`, and `AUD-PERF-005` to **In progress (NF-045)** with 30-day cutoff alignment across Digest/widgets, filtered Digest empty-state notice/action, and lazy History sliver list plus targeted Android test awaiting automated/device verification. |
+| 2026-12-30 | `project-audit` (NF-046) | Moved `AUD-PRIV-001`, `AUD-PERF-004`, and `AUD-SCALE-004` to **In progress (NF-046)** with onboarding/backup/privacy copy alignment, boundary-aware widget schedule and icon caching, and room-aware launcher widget text scaling plus targeted JVM/Android tests awaiting automated/device verification. |
 
 **Lifecycle:** Identified → Approved → Backlogged → In progress → Resolved.
 Deferred and Rejected are explicit decisions, not deletion. Keep IDs stable.

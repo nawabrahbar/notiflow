@@ -414,4 +414,23 @@ class QuickMuteWidgetTest {
             }
         }
     }
+
+    @Test
+    fun roomyHostsAllowLargerTextScalingWithoutOverflow() {
+        instrumentation.runOnMainSync {
+            val largeText = context(2.0f)
+            val density = largeText.resources.displayMetrics.density
+            val compactRoot = QuickMuteWidgetProvider.render(largeText, null, true, widthDp = 180, heightDp = 70)
+                .apply(largeText, FrameLayout(largeText))
+            measure(compactRoot, 180, 70, density)
+            val roomyRoot = QuickMuteWidgetProvider.render(largeText, null, true, widthDp = 320, heightDp = 110)
+                .apply(largeText, FrameLayout(largeText))
+            measure(roomyRoot, 320, 110, density)
+            val compactTarget = label(compactRoot, 0)
+            val roomyTarget = label(roomyRoot, 0)
+            assertTrue(roomyTarget.textSize > compactTarget.textSize)
+            assertTrue(roomyTarget.textSize >= 17f * 1.4f * density)
+            assertTrue(roomyTarget.layout.getLineWidth(0) <= roomyTarget.width)
+        }
+    }
 }

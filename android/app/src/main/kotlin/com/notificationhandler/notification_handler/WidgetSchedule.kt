@@ -16,6 +16,81 @@ internal data class WidgetScheduleApp(val packageName: String, val name: String,
 
 internal data class WidgetChange(val name: String, val atMs: Long, val willMute: Boolean)
 
+internal data class WidgetCachedEvaluation(
+    val activeMuteEndMs: Long?,
+    val schedule: WidgetScheduleSnapshot?
+)
+
+/**
+ * Reuses overview widget schedule evaluations across routine count updates
+ * until the next schedule/mute boundary or a payload, reset, access, clock, or
+ * time-zone change.
+ */
+internal class WidgetScheduleCache {
+    private data class Entry(
+        val rawPayload: String?,
+        val generation: Int,
+        val access: Boolean,
+        val zoneId: String,
+        val zoneOffsetMs: Int,
+        val evaluatedAtMs: Long,
+        val validUntilMs: Long?,
+        val evaluation: WidgetCachedEvaluation
+    )
+
+    private var cached: Entry? = null
+    internal var evaluationCount: Int = 0
+        private set
+
+    @Synchronized
+    fun getOrEvaluate(
+        rawPayload: String?,
+        generation: Int,
+        access: Boolean,
+        nowMs: Long,
+        zone: TimeZone = TimeZone.getDefault(),
+        evaluator: (JSONObject, Long) -> WidgetScheduleSnapshot = WidgetSchedule::evaluate
+    ): WidgetCachedEvaluation {
+        val offsetMs = zone.getOffset(nowMs)
+        val entry = cached
+        if (entry != null &&
+            entry.rawPayload == rawPayload &&
+            entry.generation == generation &&
+            entry.access == access &&
+            entry.zoneId == zone.id &&
+            entry.zoneOffsetMs == offsetMs &&
+            nowMs >= entry.evaluatedAtMs &&
+            (entry.validUntilMs == null || nowMs < entry.validUntilMs)
+        ) {
+            return entry.evaluation
+        }
+        val root = rawPayload?.let(::JSONObject) ?: QuickMutePayload.empty()
+        val activeMuteEndMs = QuickMutePayload.activeMute(root, nowMs)?.let {
+            QuickMutePayload.timestamp(it, "endMs", "endDateTime")
+        }
+        val schedule = if (access) evaluator(root, nowMs) else null
+        evaluationCount++
+        val result = WidgetCachedEvaluation(activeMuteEndMs, schedule)
+        val validUntilMs = listOfNotNull(schedule?.refreshAtMs, activeMuteEndMs).minOrNull()
+        cached = Entry(
+            rawPayload = rawPayload,
+            generation = generation,
+            access = access,
+            zoneId = zone.id,
+            zoneOffsetMs = offsetMs,
+            evaluatedAtMs = nowMs,
+            validUntilMs = validUntilMs,
+            evaluation = result
+        )
+        return result
+    }
+
+    @Synchronized
+    fun invalidate() {
+        cached = null
+    }
+}
+
 internal object WidgetSchedule {
     private const val DAY_MINUTES = 24 * 60
     private const val WEEK_MINUTES = 7 * DAY_MINUTES

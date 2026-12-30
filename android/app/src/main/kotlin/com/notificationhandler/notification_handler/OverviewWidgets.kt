@@ -13,7 +13,6 @@ import android.util.Log
 import android.util.SizeF
 import android.widget.RemoteViews
 import androidx.core.app.NotificationManagerCompat
-import org.json.JSONObject
 import java.util.Calendar
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -32,9 +31,15 @@ internal object OverviewWidgets {
     const val OPEN_APPS = "com.notificationhandler.widget.OPEN_APPS"
     const val OPEN_DIGEST = "com.notificationhandler.widget.OPEN_DIGEST"
     private const val TAG = "OverviewWidgets"
+    private const val MAX_CACHED_ICONS = 16
     private val worker = Executors.newSingleThreadScheduledExecutor()
     private val queued = AtomicBoolean()
     @Volatile private var placed: Boolean? = null
+
+    private data class CachedIcon(val lastUpdateTime: Long, val bitmap: Bitmap)
+    private val scheduleCache = WidgetScheduleCache()
+    private val iconCache = LinkedHashMap<String, CachedIcon>(MAX_CACHED_ICONS, 0.75f, true)
+    private var iconCacheGeneration = -1
 
     fun hasWidgets(context: Context, manager: AppWidgetManager): Boolean =
         manager.getAppWidgetIds(ComponentName(context, MediumOverviewWidgetProvider::class.java)).isNotEmpty() ||
@@ -59,12 +64,18 @@ internal object OverviewWidgets {
         val alarms = context.getSystemService(AlarmManager::class.java)
         val refresh = QuickMuteWidgetProvider.overviewIntent(context)
         if (placed == false) {
+            scheduleCache.invalidate()
+            iconCache.clear()
             alarms.cancel(refresh)
             return
         }
         val prefs = context.getSharedPreferences(NativeScheduleStore.PREF_NAME, Context.MODE_PRIVATE)
         val (raw, generation) = synchronized(NativeScheduleStore.resetLock) {
             prefs.getString(NativeScheduleStore.KEY_PAYLOAD, null) to NativeScheduleStore.resetGeneration
+        }
+        if (generation != iconCacheGeneration) {
+            iconCache.clear()
+            iconCacheGeneration = generation
         }
         val now = System.currentTimeMillis()
         val day = Calendar.getInstance().apply {
@@ -76,15 +87,10 @@ internal object OverviewWidgets {
         }
         val access = NotificationManagerCompat.getEnabledListenerPackages(context).contains(context.packageName)
         val dark = QuickMuteWidgetProvider.isDark(context)
-        val payload = read("Quick Mute") {
-            val root = raw?.let(::JSONObject) ?: QuickMutePayload.empty()
-            root to QuickMutePayload.activeMute(root, now)?.let {
-                QuickMutePayload.timestamp(it, "endMs", "endDateTime")
-            }
+        val evaluation = read("scheduled apps") {
+            scheduleCache.getOrEvaluate(raw, generation, access, now)
         }
-        val schedule = if (access && payload != null) read("scheduled apps") {
-            WidgetSchedule.evaluate(payload.first, now)
-        } else null
+        val schedule = evaluation?.schedule
         val data = WidgetOverview(
             mutedCount = schedule?.muted?.size,
             unreadCount = read("unread Digest count") {
@@ -106,8 +112,8 @@ internal object OverviewWidgets {
             val isLarge = id in large
             val views = try {
                 forHost(manager.getAppWidgetOptions(id), isLarge) { width, height ->
-                    val controls = if (payload == null) QuickMuteWidgetProvider.unavailableViews(context, 48)
-                    else QuickMuteWidgetProvider.render(context, payload.second, access, now,
+                    val controls = if (evaluation == null) QuickMuteWidgetProvider.unavailableViews(context, 48)
+                    else QuickMuteWidgetProvider.render(context, evaluation.activeMuteEndMs, access, now,
                         if (isLarge) width - 24 else width, 48)
                     if (isLarge) {
                         LargeOverviewWidget.render(context, data, dark, width, height, controls, apps, digest, open)
@@ -124,6 +130,7 @@ internal object OverviewWidgets {
         synchronized(NativeScheduleStore.resetLock) {
             if (generation != NativeScheduleStore.resetGeneration ||
                 raw != prefs.getString(NativeScheduleStore.KEY_PAYLOAD, null)) {
+                scheduleCache.invalidate()
                 request(context)
                 return
             }
@@ -136,7 +143,7 @@ internal object OverviewWidgets {
                 }
             }
             // The shared Quick Mute alarm already handles its own expiry and reconciliation.
-            val boundary = schedule?.refreshAtMs?.takeIf { it > now && it != payload?.second }
+            val boundary = schedule?.refreshAtMs?.takeIf { it > now && it != evaluation?.activeMuteEndMs }
             val midnight = if (large.isNotEmpty()) {
                 day.add(Calendar.DAY_OF_MONTH, 1)
                 day.timeInMillis
@@ -173,12 +180,23 @@ internal object OverviewWidgets {
     }
 
     private fun icon(context: Context, packageName: String): Bitmap? = try {
-        val drawable = context.packageManager.getApplicationIcon(packageName)
-        Bitmap.createBitmap(96, 96, Bitmap.Config.ARGB_8888).also {
-            drawable.setBounds(0, 0, it.width, it.height)
-            drawable.draw(Canvas(it))
+        val lastUpdateTime = context.packageManager.getPackageInfo(packageName, 0).lastUpdateTime
+        val cached = iconCache[packageName]
+        if (cached != null && cached.lastUpdateTime == lastUpdateTime && !cached.bitmap.isRecycled) {
+            cached.bitmap
+        } else {
+            val drawable = context.packageManager.getApplicationIcon(packageName)
+            Bitmap.createBitmap(96, 96, Bitmap.Config.ARGB_8888).also {
+                drawable.setBounds(0, 0, it.width, it.height)
+                drawable.draw(Canvas(it))
+                if (iconCache.size >= MAX_CACHED_ICONS) {
+                    iconCache.keys.firstOrNull()?.let { oldest -> iconCache.remove(oldest) }
+                }
+                iconCache[packageName] = CachedIcon(lastUpdateTime, it)
+            }
         }
     } catch (e: PackageManager.NameNotFoundException) {
+        iconCache.remove(packageName)
         // A managed app can be uninstalled or belong to another Android profile.
         null
     }

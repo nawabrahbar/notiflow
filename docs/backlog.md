@@ -956,6 +956,31 @@ TalkBack and manual device interaction were not exercised in this pass.
   (`NotiflowDatabaseTest.kt`) was added. Automated execution and device
   verification remain pending.
 
+### NF-046: Align privacy copy, cache widget schedule/icons across count bursts, and expand roomy widget text scaling
+
+- **Status:** In progress
+- **Priority:** Medium
+- **Audit findings:** [AUD-PRIV-001](project-audit.md#aud-priv-001--grant-time-and-backup-explanations-cover-different-data),
+  [AUD-PERF-004](project-audit.md#aud-perf-004--routine-count-updates-repeat-widget-schedule-and-icon-work),
+  [AUD-SCALE-004](project-audit.md#aud-scale-004--launcher-controls-cap-text-enlargement-even-on-roomy-hosts)
+- **Implemented on `project-audit`:**
+  - `AUD-PRIV-001`: Clarified on-device inspection vs local encrypted
+    recording before Notification Access grant in `onboarding_screen.dart`,
+    explicitly listed global VIP names and aliases and file-provider handling
+    in `selective_backup_dialogs.dart`, and added a next-release public policy
+    checklist in `docs/privacy.md`.
+  - `AUD-PERF-004`: Added boundary-aware `WidgetScheduleCache` in
+    `WidgetSchedule.kt` and bounded `lastUpdateTime`-verified icon caching in
+    `OverviewWidgets.kt`, invalidating on schedule/mute boundaries, payload,
+    reset generation, access, clock, time-zone, or widget-removal changes.
+  - `AUD-SCALE-004`: Added room-aware `QuickMuteWidgetProvider.effectiveFontScale`
+    and applied it across `QuickMuteWidgetProvider.kt` and `OverviewControls.kt`
+    so roomy hosts honor larger system text sizes (plus API 31+ caption slot
+    scaling) while keeping compact hosts bounded and clipping-free.
+- **Verification:** Targeted JVM (`WidgetScheduleTest.kt`) and Android
+  (`QuickMuteWidgetTest.kt`) tests were added. Automated execution and device
+  verification remain pending.
+
 ## Feature roadmap (from Feature_To-Do_List)
 
 ### NF-029: Focus Sessions With Goal

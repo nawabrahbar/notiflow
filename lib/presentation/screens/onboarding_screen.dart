@@ -354,6 +354,15 @@ class _OnboardingScreenState extends State<OnboardingScreen> with WidgetsBinding
             height: 1.5,
           ),
         ),
+        const SizedBox(height: 10),
+        Text(
+          'Notiflow inspects incoming notifications on your phone to apply your rules. For managed and history-only apps, it records titles, messages, and sender details in an encrypted on-device database for Activity and Digest, and masks likely sensitive codes when Sensitive content protection is on. Nothing leaves your phone unless you export a backup.',
+          style: GoogleFonts.plusJakartaSans(
+            fontSize: 13,
+            color: textMuted,
+            height: 1.45,
+          ),
+        ),
         const SizedBox(height: 24),
 
         // Diagnostic Steps Card

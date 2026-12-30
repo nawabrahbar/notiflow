@@ -25,13 +25,25 @@ internal object OverviewControls {
             views.setViewLayoutHeight(slot, height.toFloat(), COMPLEX_UNIT_DIP)
             if (height > 48) {
                 val scale = height / 48f
-                val textScale = scale * context.resources.configuration.fontScale.coerceIn(0.9f, 1.15f)
+                val fontScale = QuickMuteWidgetProvider.effectiveFontScale(
+                    context.resources.configuration.fontScale, widthDp, height
+                )
+                val textScale = scale * fontScale
                 controls.setViewLayoutHeight(R.id.quick_mute_row, height.toFloat(), COMPLEX_UNIT_DIP)
+                val presetSize = minOf(17f * textScale, height * 0.5f)
                 for (preset in QuickMuteWidgetProvider.presets) {
-                    controls.setTextViewTextSize(preset.target, COMPLEX_UNIT_DIP, 17f * textScale)
+                    controls.setTextViewTextSize(preset.target, COMPLEX_UNIT_DIP, presetSize)
                 }
-                controls.setTextViewTextSize(R.id.quick_mute_button_countdown, COMPLEX_UNIT_DIP, 19f * textScale)
-                controls.setTextViewTextSize(R.id.quick_mute_status, COMPLEX_UNIT_DIP, 12f * textScale)
+                controls.setTextViewTextSize(
+                    R.id.quick_mute_button_countdown,
+                    COMPLEX_UNIT_DIP,
+                    minOf(19f * textScale, height * 0.52f)
+                )
+                controls.setTextViewTextSize(
+                    R.id.quick_mute_status,
+                    COMPLEX_UNIT_DIP,
+                    minOf(12f * textScale, height * 0.36f)
+                )
                 for (divider in listOf(R.id.quick_mute_divider, R.id.quick_mute_divider_2)) {
                     controls.setViewLayoutHeight(divider, 18f * scale, COMPLEX_UNIT_DIP)
                 }
