@@ -581,11 +581,12 @@ class AndroidNotificationPlatform
     }
   }
 
-  /// Launches an installed application by its [packageName].
-  static Future<bool> openApp(String packageName) async {
+  /// Launches an installed application by its [packageName] and profile [userId].
+  static Future<bool> openApp(String packageName, {int userId = 0}) async {
     try {
       final bool? launched = await _channel.invokeMethod<bool>('openApp', {
         'packageName': packageName,
+        'userId': userId,
       });
       return launched ?? false;
     } on Exception {
@@ -594,10 +595,12 @@ class AndroidNotificationPlatform
   }
 
   /// Opens the exact notification destination via its cached PendingIntent when
-  /// available, falling back to launching [packageName].
+  /// available, falling back to a profile-scoped launch for [packageName] and
+  /// [userId]. Never falls back to profile 0 when [userId] is non-zero.
   static Future<bool> openNotification({
     String? notificationKey,
     required String packageName,
+    int userId = 0,
   }) async {
     try {
       final bool? launched = await _channel.invokeMethod<bool>(
@@ -606,6 +609,7 @@ class AndroidNotificationPlatform
           if (notificationKey != null && notificationKey.isNotEmpty)
             'notificationKey': notificationKey,
           'packageName': packageName,
+          'userId': userId,
         },
       );
       return launched ?? false;
@@ -766,10 +770,14 @@ class AndroidNotificationPlatform
     }
   }
 
-  /// Deletes only notifications captured in History-only mode for one package.
-  static Future<void> deleteHistoryForApp(String packageName) async {
+  /// Deletes only notifications captured in History-only mode for one profile.
+  static Future<void> deleteHistoryForApp(
+    String packageName, {
+    int userId = 0,
+  }) async {
     await _channel.invokeMethod<void>('deleteHistoryForApp', {
       'packageName': packageName,
+      'userId': userId,
     });
   }
 

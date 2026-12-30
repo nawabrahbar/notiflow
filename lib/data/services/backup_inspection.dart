@@ -8,6 +8,22 @@ import '../../domain/engine/app_category.dart';
 
 enum BackupDataMode { merge, replace }
 
+String activityProfileKey(String packageName, [int userId = 0]) => userId == 0
+    ? packageName.trim().toLowerCase()
+    : '${packageName.trim().toLowerCase()}#$userId';
+
+bool backupActivitySupportsReplace(Map<String, dynamic> payload) {
+  final activity = payload['activity'];
+  if (activity is! Map) return false;
+  final ranges = activity['ranges'];
+  if (ranges is! List) return false;
+  for (final raw in ranges.whereType<Map>()) {
+    final userId = raw['userId'];
+    if (userId is! int || userId < 0) return false;
+  }
+  return true;
+}
+
 String backupSectionLabel(String key) => switch (key) {
   'managedApps' => 'Rules apps',
   'schedules' => 'Rules',
@@ -421,7 +437,9 @@ InspectedBackup _inspectPayload(Map<String, dynamic> payload) {
             !validCategories.contains(raw['category']) ||
             raw['startMs'] is! int ||
             raw['endMs'] is! int ||
-            raw['startMs'] > raw['endMs']) {
+            raw['startMs'] > raw['endMs'] ||
+            (raw.containsKey('userId') &&
+                (raw['userId'] is! int || (raw['userId'] as int) < 0))) {
           throw const FormatException(
             'Backup contains invalid Activity coverage.',
           );

@@ -481,18 +481,27 @@ class _ImportSelectionSheetState extends State<_ImportSelectionSheet> {
 
   TextStyle get _itemStyle => Theme.of(context).textTheme.bodyMedium!;
 
+  late final bool _activityCanReplace;
+
   Map<String, String> get _activityApps {
     final activity = widget.backup.payload['activity'] as Map?;
     final events = activity?['events'];
     if (events is! List) return {};
-    return {
-      for (final event in events.whereType<Map>())
-        if (event['packageName'] is String)
-          event['packageName'] as String:
-              (event['appName'] as String?)?.trim().isNotEmpty == true
-              ? (event['appName'] as String).trim()
-              : 'App name unavailable',
-    };
+    final apps = <String, String>{};
+    for (final event in events.whereType<Map>()) {
+      final pkg = event['packageName'];
+      if (pkg is! String) continue;
+      final userId = (event['userId'] as num?)?.toInt() ?? 0;
+      final key = activityProfileKey(pkg, userId);
+      final rawName = (event['appName'] as String?)?.trim() ?? '';
+      final baseName = rawName.isNotEmpty ? rawName : 'App name unavailable';
+      final label =
+          userId != 0 && !baseName.toLowerCase().contains('dual')
+          ? '$baseName (Profile $userId)'
+          : baseName;
+      apps[key] = label;
+    }
+    return apps;
   }
 
   Map<String, String> get _insightApps {
@@ -512,9 +521,10 @@ class _ImportSelectionSheetState extends State<_ImportSelectionSheet> {
   @override
   void initState() {
     super.initState();
+    _activityCanReplace = backupActivitySupportsReplace(widget.backup.payload);
     InstalledAppsCache.instance.loadIcons({
       ...widget.backup.apps.map((app) => app.packageName),
-      ..._activityApps.keys,
+      ..._activityApps.keys.map((key) => key.split('#').first),
       ..._insightApps.keys,
     });
     final draft = widget.draft;
@@ -532,7 +542,9 @@ class _ImportSelectionSheetState extends State<_ImportSelectionSheet> {
       _includeInsights = draft.includeInsights;
       _vaultUninstalled = draft.vaultUninstalled;
       _rulesMode = draft.rulesMode;
-      _activityMode = draft.activityMode;
+      _activityMode = _activityCanReplace
+          ? draft.activityMode
+          : BackupDataMode.merge;
       _insightsMode = draft.insightsMode;
     }
   }
@@ -638,8 +650,10 @@ class _ImportSelectionSheetState extends State<_ImportSelectionSheet> {
     String label,
     BackupDataMode value,
     ValueChanged<BackupDataMode> onChanged,
-    IconData icon,
-  ) => Column(
+    IconData icon, {
+    bool allowReplace = true,
+    String? replaceDisabledNote,
+  }) => Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
       const SizedBox(height: 12),
@@ -648,7 +662,9 @@ class _ImportSelectionSheetState extends State<_ImportSelectionSheet> {
       RadioGroup<BackupDataMode>(
         groupValue: value,
         onChanged: (mode) {
-          if (mode != null) onChanged(mode);
+          if (mode == null) return;
+          if (!allowReplace && mode == BackupDataMode.replace) return;
+          onChanged(mode);
         },
         child: Column(
           children: [
@@ -660,7 +676,9 @@ class _ImportSelectionSheetState extends State<_ImportSelectionSheet> {
               dense: true,
             ),
             RadioListTile<BackupDataMode>(
+              key: ValueKey('backup-mode-${label.toLowerCase()}-replace'),
               value: BackupDataMode.replace,
+              enabled: allowReplace,
               title: Text('Replace', style: _itemStyle),
               subtitle: const Text('Replace only the selected scope'),
               contentPadding: EdgeInsets.zero,
@@ -669,6 +687,14 @@ class _ImportSelectionSheetState extends State<_ImportSelectionSheet> {
           ],
         ),
       ),
+      if (!allowReplace && replaceDisabledNote != null)
+        Padding(
+          padding: const EdgeInsets.only(top: 4),
+          child: Text(
+            replaceDisabledNote,
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+        ),
     ],
   );
 
@@ -882,9 +908,18 @@ class _ImportSelectionSheetState extends State<_ImportSelectionSheet> {
                     _activityPackages,
                     Icons.apps_rounded,
                   ),
-                  _modePicker('Activity', _activityMode, (value) {
-                    setState(() => _activityMode = value);
-                  }, Icons.history_rounded),
+                  _modePicker(
+                    'Activity',
+                    _activityMode,
+                    (value) {
+                      setState(() => _activityMode = value);
+                    },
+                    Icons.history_rounded,
+                    allowReplace: _activityCanReplace,
+                    replaceDisabledNote: _activityCanReplace
+                        ? null
+                        : 'This older backup cannot safely replace Activity per profile. Use Merge to keep existing records safe.',
+                  ),
                 ],
                 if (_selectedCategories.isNotEmpty &&
                     _activityMode == BackupDataMode.replace)

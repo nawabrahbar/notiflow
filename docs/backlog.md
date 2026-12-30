@@ -691,7 +691,38 @@ TalkBack and manual device interaction were not exercised in this pass.
   Activity,
   Digest and held records retain
   profile IDs; records without one default to the primary profile. Dual-app
-  behavior still requires device verification.
+  behavior still requires device verification. Profile-boundary fixes across
+  History deletion, Apply Rules, Activity backup replacement, and notification
+  opening are tracked in `NF-037` below.
+
+### NF-037: Protect Dual App profile identity across History, Apply Rules, Backup, and Open
+
+- **Status:** In progress
+- **Priority:** High
+- **Audit findings:** [AUD-DATA-001](project-audit.md#aud-data-001--deleting-one-apps-history-can-delete-its-other-profiles-history),
+  [AUD-DATA-002](project-audit.md#aud-data-002--apply-rules-can-target-the-original-instead-of-a-dual-copy),
+  [AUD-DATA-003](project-audit.md#aud-data-003--activity-replace-can-remove-rows-from-a-profile-missing-from-the-backup),
+  [AUD-ANDROID-002](project-audit.md#aud-android-002--opening-an-older-dual-notification-loses-its-profile-on-fallback)
+- **Implemented on `project-audit`:**
+  - `AUD-DATA-001`: Threaded `userId` through Dashboard History deletion
+    confirmation, platform channel, `AndroidNotificationBridge`,
+    `NativeScheduleStore`, and `NotiflowDatabase.deleteHistoryForApp`.
+  - `AUD-DATA-002`: Keyed `BulkApplyTarget`, `ScheduleRepository` preview/apply,
+    and `BulkApplyScreen` candidates, keys, and review rows by `(packageName, userId)`
+    while surfacing detected unmanaged Dual clones and labeling Dual profiles in
+    the result sheet.
+  - `AUD-DATA-003`: Added `userId` to exported Activity backup `ranges`, mapped
+    and validated `ranges` alongside `events` and `windows`, keyed Activity
+    import selection/review by profile, scoped `restoreBackupSnapshot` deletion
+    and restore by `(package_name, user_id)`, and restricted legacy backups
+    lacking `userId` on `ranges` to non-destructive Merge.
+  - `AUD-ANDROID-002`: Added `userId` to `DigestWindow`, `openNotification`, and
+    `openApp`, routed non-zero profile fallbacks through
+    `DualAppDetector.launchPackageInProfile` without falling back to profile 0,
+    and added an explanatory toast when a Dual app cannot be opened directly.
+- **Verification:** Targeted Flutter and Android database tests were added.
+  Automated execution and device verification remain pending because the remote
+  environment has no package-registry/device access.
 
 ## Feature roadmap (from Feature_To-Do_List)
 

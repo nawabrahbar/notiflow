@@ -2,6 +2,7 @@
 class DigestWindow {
   final int id;
   final String packageName;
+  final int userId;
   final String appName;
   final String? ruleName;
   final DateTime start;
@@ -13,6 +14,7 @@ class DigestWindow {
   const DigestWindow({
     required this.id,
     required this.packageName,
+    this.userId = 0,
     required this.appName,
     this.ruleName,
     required this.start,
@@ -30,6 +32,7 @@ class DigestWindow {
   DigestWindow copyWith({bool? reviewed}) => DigestWindow(
         id: id,
         packageName: packageName,
+        userId: userId,
         appName: appName,
         ruleName: ruleName,
         start: start,
@@ -44,6 +47,7 @@ class DigestWindow {
     return DigestWindow(
       id: (json['id'] as num).toInt(),
       packageName: json['packageName'] as String? ?? '',
+      userId: (json['userId'] as num?)?.toInt() ?? 0,
       appName: json['appName'] as String? ?? '',
       ruleName: json['ruleName'] as String?,
       start: DateTime.fromMillisecondsSinceEpoch((json['startMs'] as num).toInt()),

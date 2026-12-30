@@ -8,14 +8,19 @@ import 'schedule_rule.dart';
 /// managed yet; unmanaged apps are added when the rules are applied.
 class BulkApplyTarget {
   final String packageName;
+  final int userId;
   final String displayName;
   final Uint8List? iconBytes;
 
   const BulkApplyTarget({
     required this.packageName,
+    this.userId = 0,
     required this.displayName,
     this.iconBytes,
   });
+
+  /// Unique key distinguishing primary-profile apps from dual-profile copies.
+  String get appKey => userId == 0 ? packageName : '$packageName#$userId';
 }
 
 /// What one bulk apply did to one app.

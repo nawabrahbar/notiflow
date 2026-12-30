@@ -1338,16 +1338,29 @@ class ScheduleRepository extends ChangeNotifier {
     return null;
   }
 
-  /// How many schedules applying [templates] to [packageNames] would create,
-  /// and how many would be skipped because the app already has them.
+  (String packageName, int userId) _parseProfileKey(String key) {
+    final hash = key.lastIndexOf('#');
+    if (hash > 0 && hash < key.length - 1) {
+      final parsedUser = int.tryParse(key.substring(hash + 1));
+      if (parsedUser != null && parsedUser >= 0) {
+        return (key.substring(0, hash), parsedUser);
+      }
+    }
+    return (key, 0);
+  }
+
+  /// How many schedules applying [templates] to [packageNames] (or profile
+  /// keys `<packageName>#<userId>`) would create, and how many would be
+  /// skipped because the app profile already has them.
   ({int toAdd, int skipped}) previewBulkApply(
     List<RuleTemplate> templates,
     Iterable<String> packageNames,
   ) {
     var toAdd = 0;
     var skipped = 0;
-    for (final pkg in packageNames) {
-      final app = _managedAppForPackage(pkg);
+    for (final entry in packageNames) {
+      final (pkg, userId) = _parseProfileKey(entry);
+      final app = _managedAppForPackage(pkg, userId: userId);
       final rules = app == null
           ? const <ScheduleRule>[]
           : getRulesForApp(app.id);
@@ -1375,18 +1388,24 @@ class ScheduleRepository extends ChangeNotifier {
     final results = <BulkApplyAppResult>[];
 
     for (final target in targets) {
-      var app = _managedAppForPackage(target.packageName);
+      var app = _managedAppForPackage(
+        target.packageName,
+        userId: target.userId,
+      );
       final appAdded = app == null;
       final wasHistoryOnly = app?.isHistoryOnly ?? false;
       if (app == null) {
         app = ManagedApp(
-          id: 'app_${target.packageName}_${stamp}_${seq++}',
+          id: target.userId == 0
+              ? 'app_${target.packageName}_${stamp}_${seq++}'
+              : 'app_${target.packageName}_u${target.userId}_${stamp}_${seq++}',
           packageName: target.packageName,
           displayName: target.displayName,
           iconBytes: target.iconBytes,
           enabled: true,
           createdAt: now,
           updatedAt: now,
+          userId: target.userId,
         );
         _managedApps.add(app);
       } else if (app.isDormantVault) {
@@ -1981,7 +2000,7 @@ class ScheduleRepository extends ChangeNotifier {
         'schedules': rules.map((rule) => rule.toJson()).toList(),
     };
     if (activity != null) {
-      final allMapped = ['events', 'windows'].every(
+      final allMapped = ['events', 'windows', 'ranges'].every(
         (key) => (activity[key] as List).whereType<Map>().every(
           (row) =>
               (row['userId'] as int? ?? 0) == 0 ||
@@ -1998,12 +2017,13 @@ class ScheduleRepository extends ChangeNotifier {
       } else {
         payload['activity'] = {
           ...activity,
-          for (final key in ['events', 'windows'])
+          for (final key in ['events', 'windows', 'ranges'])
             key: [
               for (final row in (activity[key] as List).whereType<Map>())
                 {
                   ...row,
-                  if ((row['userId'] as int? ?? 0) != 0)
+                  if (row.containsKey('userId') &&
+                      (row['userId'] as int? ?? 0) != 0)
                     'userId':
                         mappings['${(row['packageName'] as String).toLowerCase()}#${row['userId']}'],
                 },
@@ -2130,8 +2150,15 @@ class ScheduleRepository extends ChangeNotifier {
     final activityPackages = selection.activityCategories.isEmpty
         ? <String>{}
         : selection.activityPackages
-              .map((package) => package.toLowerCase())
+              .map((package) => package.trim().toLowerCase())
               .toSet();
+    if (activityPackages.isNotEmpty &&
+        selection.activityMode == BackupDataMode.replace &&
+        !backupActivitySupportsReplace(payload)) {
+      throw const FormatException(
+        'This older backup cannot safely replace Activity per profile. Use Merge instead.',
+      );
+    }
     final insightsPackages = selection.insightsPackages
         .map((package) => package.toLowerCase())
         .toSet();

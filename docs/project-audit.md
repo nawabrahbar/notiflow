@@ -113,7 +113,7 @@ These are low-effort changes, not substitutes for the higher-impact data work.
 
 #### AUD-DATA-001 — Deleting one app's History can delete its other profile's history
 
-**Identified · High · M · Defect · High confidence · Source + SQLite model**
+**In progress (NF-037) · High · M · Defect · High confidence · Source + SQLite model**
 
 - **Trigger and impact:** The original and Dual copies both have History-only
   records. Confirming deletion from just one row can remove both sets.
@@ -125,13 +125,19 @@ These are low-effort changes, not substitutes for the higher-impact data work.
   0 and 10 the predicate selected both rows.
 - **Recommendation:** Carry the selected profile through confirmation,
   Dart, the Android bridge and SQL. Retain the existing capture-source filter.
+- **Status update (`project-audit`, [NF-037](backlog.md#nf-037-protect-dual-app-profile-identity-across-history-apply-rules-backup-and-open)):**
+  Implemented `userId` propagation from Dashboard confirmation through
+  `AndroidNotificationPlatform.deleteHistoryForApp`, `AndroidNotificationBridge`,
+  `NativeScheduleStore`, and `NotiflowDatabase.deleteHistoryForApp` (`user_id = ?`).
+  Added targeted Dart and Android DB tests; automated execution and device
+  verification remain pending.
 - **Verify:** Delete each copy independently. Confirm that the other copy,
   scheduled Activity, recording status and unrelated Digest items survive.
   Related: [NF-025](backlog.md#nf-025-dual-apps-separate-settings-and-clone-detection-sheet).
 
 #### AUD-DATA-002 — Apply Rules can target the original instead of a Dual copy
 
-**Identified · High · M · Defect · High confidence · Source**
+**In progress (NF-037) · High · M · Defect · High confidence · Source**
 
 - **Trigger and impact:** Choose only a managed clone. The selection can
   include both rows and apply a schedule to the primary profile instead.
@@ -141,12 +147,18 @@ These are low-effort changes, not substitutes for the higher-impact data work.
   defaults to user 0 in preview and application at lines 1350 and 1378.
 - **Recommendation:** Carry `appKey` and `userId` through selection, preview,
   apply, results and undo. Distinguish copies by display name and profile.
+- **Status update (`project-audit`, [NF-037](backlog.md#nf-037-protect-dual-app-profile-identity-across-history-apply-rules-backup-and-open)):**
+  Added `userId`/`appKey` to `BulkApplyTarget`, profile-key parsing in
+  `previewBulkApply` and `applyTemplatesToApps`, profile-keyed selection and
+  `ValueKey`s in `BulkApplyScreen` (including detected unmanaged Dual clones),
+  and profile subtitles in the wizard and result sheet. Added targeted tests;
+  automated execution and device verification remain pending.
 - **Verify:** Select original only, clone only and both. Check preview,
   saved schedules, History promotion and undo independently for each.
 
 #### AUD-DATA-003 — Activity Replace can remove rows from a profile missing from the backup
 
-**Identified · High · L · Defect · High confidence · Source + SQLite model**
+**In progress (NF-037) · High · L · Defect · High confidence · Source + SQLite model**
 
 - **Trigger and impact:** A backup has only primary-profile Allowed events.
   The destination has clone events of the same category inside the covered
@@ -162,6 +174,13 @@ These are low-effort changes, not substitutes for the higher-impact data work.
 - **Recommendation:** Include the mapped destination profile in selection,
   review, ranges and deletion. Do not perform ambiguous destructive replacement
   for legacy ranges. Offer a non-destructive merge when scope cannot be proven.
+- **Status update (`project-audit`, [NF-037](backlog.md#nf-037-protect-dual-app-profile-identity-across-history-apply-rules-backup-and-open)):**
+  Exported `userId` on Activity `ranges`, mapped and validated `ranges` on
+  import, keyed Activity selection/review by `activityProfileKey`, filtered
+  native `restoreBackupSnapshot` deletion/restore by `(package_name, user_id)`,
+  and restricted legacy backups lacking `userId` on `ranges` to non-destructive
+  Merge. Added targeted Dart and Android DB tests; automated execution and
+  device verification remain pending.
 - **Verify:** Exercise both directions with overlapping timestamps, remapped
   Android users, unselected categories and an older backup.
 
@@ -317,7 +336,7 @@ These are low-effort changes, not substitutes for the higher-impact data work.
 
 #### AUD-ANDROID-002 — Opening an older Dual notification loses its profile on fallback
 
-**Identified · High · M · Risk · High confidence in identity loss · Source**
+**In progress (NF-037) · High · M · Risk · High confidence in identity loss · Source**
 
 - **Trigger and impact:** Open a Dual entry after process death, eviction
   or cancellation of its exact Android action. The fallback can open the
@@ -330,6 +349,13 @@ These are low-effort changes, not substitutes for the higher-impact data work.
   context for a package launch intent. Related: NF-023 and NF-025.
 - **Recommendation:** Keep exact-open first. Carry profile identity through
   fallback and explain when a clone cannot be opened rather than guessing.
+- **Status update (`project-audit`, [NF-037](backlog.md#nf-037-protect-dual-app-profile-identity-across-history-apply-rules-backup-and-open)):**
+  Added `userId` to `DigestWindow`, `openNotification`, `openApp`, Activity
+  detail **Open**, and Digest row taps. Native cache misses for `userId != 0`
+  route through `DualAppDetector.launchPackageInProfile` without falling back
+  to profile 0, and Flutter shows an informational toast when direct launch is
+  unavailable. Added targeted Flutter test; automated execution and device
+  verification remain pending.
 - **Verify:** Cover both profiles from Activity and Digest with a valid,
   expired, evicted or missing action. No fallback should cross accounts.
 
@@ -957,6 +983,7 @@ and space constraints, not actual readability, focus order or OEM rendering.
 | --- | --- | --- |
 | 2026-12-29 | `1595baf` | Initial draft for review. No finding is approved or scheduled. |
 | 2026-12-29 | `b01804c` | Completed the source audit on merged `main` with the same tree. Expanded evidence, priorities and proposed verification. All findings remain Identified. |
+| 2026-12-30 | `project-audit` (NF-037) | Moved `AUD-DATA-001`, `AUD-DATA-002`, `AUD-DATA-003`, and `AUD-ANDROID-002` to **In progress (NF-037)** with profile-identity fixes and targeted tests awaiting automated/device verification. |
 
 **Lifecycle:** Identified → Approved → Backlogged → In progress → Resolved.
 Deferred and Rejected are explicit decisions, not deletion. Keep IDs stable.

@@ -117,8 +117,11 @@ granted for any capture.
   expose `isHistoryOnly`. Deduplicated window updates retain the original row's
   source. Per-app History deletion uses existing event/window cleanup.
 - `AndroidNotificationBridge.kt` and `android_notification_platform.dart`:
-  `deleteHistoryForApp` validates the package and propagates deletion errors;
-  the picker shows an error toast rather than reporting false success.
+  `deleteHistoryForApp` validates the package and `userId` (`>= 0`, default `0`),
+  filters deletion by `(package_name, user_id, history_only = 1)`, and
+  propagates deletion errors; the picker shows an error toast rather than
+  reporting false success. Confirmation titles distinguish Dual profiles when
+  the app display name does not already include `(Dual)`.
 - `lib/presentation/screens/add_apps_screen.dart`: context-specific rule setup
   and History checkboxes; reuses installed-apps caching, category/search
   filtering and bounded icon loading. App actions guard against repeated taps.

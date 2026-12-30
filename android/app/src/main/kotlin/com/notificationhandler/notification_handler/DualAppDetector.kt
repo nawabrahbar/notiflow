@@ -310,6 +310,42 @@ object DualAppDetector {
         onDetectedClonesChanged?.invoke()
     }
 
+    /**
+     * Attempts to launch [packageName] specifically inside secondary profile [userId]
+     * using [LauncherApps]. Never falls back to the primary profile.
+     */
+    fun launchPackageInProfile(context: Context, packageName: String, userId: Int): Boolean {
+        if (packageName.isBlank() || userId <= 0) return false
+        return try {
+            val launcherApps =
+                context.getSystemService(Context.LAUNCHER_APPS_SERVICE) as? LauncherApps
+                    ?: return false
+            val myProfile = Process.myUserHandle()
+            val userManager = context.getSystemService(Context.USER_SERVICE) as? UserManager
+            val profiles: List<UserHandle> = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                launcherApps.profiles.orEmpty()
+            } else {
+                userManager?.userProfiles.orEmpty()
+            }
+            val targetProfile = profiles.firstOrNull {
+                it != myProfile && extractUserId(it) == userId
+            } ?: return false
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N &&
+                userManager?.isUserUnlocked(targetProfile) != true
+            ) {
+                return false
+            }
+            val activity = launcherApps.getActivityList(packageName, targetProfile)
+                .orEmpty()
+                .firstOrNull() ?: return false
+            launcherApps.startMainActivity(activity.componentName, targetProfile, null, null)
+            true
+        } catch (error: Exception) {
+            Log.w(TAG, "Could not launch dual app in profile $userId", error)
+            false
+        }
+    }
+
     private fun formatDualDisplayName(rawName: String): String {
         val trimmed = rawName.trim()
         if (trimmed.isEmpty()) return FALLBACK_DISPLAY_NAME

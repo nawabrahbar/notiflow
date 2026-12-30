@@ -880,13 +880,18 @@ class AndroidNotificationBridge(
             }
             "deleteHistoryForApp" -> {
                 val pkg = call.argument<String>("packageName")
+                val userId = call.argument<Int>("userId") ?: 0
                 if (pkg.isNullOrBlank()) {
                     result.error("INVALID_PACKAGE", "An app package is required", null)
                     return
                 }
+                if (userId < 0) {
+                    result.error("INVALID_USER_ID", "A valid app profile is required", null)
+                    return
+                }
                 dbExecutor.execute {
                     try {
-                        scheduleStore.deleteHistoryForApp(pkg)
+                        scheduleStore.deleteHistoryForApp(pkg, userId)
                         mainHandler.post { result.success(null) }
                     } catch (e: Exception) {
                         mainHandler.post {
@@ -1006,14 +1011,24 @@ class AndroidNotificationBridge(
             "openNotification" -> {
                 val notificationKey = call.argument<String>("notificationKey")
                 val pkg = call.argument<String>("packageName")
+                val userId = call.argument<Int>("userId") ?: 0
                 if (PendingIntentCache.tryOpen(notificationKey)) {
                     result.success(true)
+                    return
+                }
+                if (userId != 0) {
+                    result.success(DualAppDetector.launchPackageInProfile(context, pkg.orEmpty(), userId))
                     return
                 }
                 result.success(launchPackage(pkg))
             }
             "openApp" -> {
                 val pkg = call.argument<String>("packageName")
+                val userId = call.argument<Int>("userId") ?: 0
+                if (userId != 0) {
+                    result.success(DualAppDetector.launchPackageInProfile(context, pkg.orEmpty(), userId))
+                    return
+                }
                 result.success(launchPackage(pkg))
             }
             else -> {

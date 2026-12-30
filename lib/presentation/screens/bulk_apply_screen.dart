@@ -7,9 +7,11 @@ import '../../data/repositories/schedule_repository.dart';
 import '../../data/services/installed_apps_cache.dart';
 import '../../domain/engine/app_category.dart';
 import '../../domain/models/bulk_apply.dart';
+import '../../domain/models/dual_app_detection.dart';
 import '../../domain/models/managed_app.dart';
 import '../../domain/models/rule_template.dart';
 import '../../domain/models/schedule_rule.dart';
+import '../../platform/android_notification_platform.dart';
 import '../../platform/notification_platform_interface.dart';
 import '../theme/app_page_route.dart';
 import '../theme/app_theme.dart';
@@ -60,24 +62,30 @@ class BulkApplyScreen extends StatefulWidget {
 
 class _Candidate {
   final String packageName;
+  final int userId;
   final String displayName;
   final ManagedApp? managed;
   final String category;
 
   const _Candidate({
     required this.packageName,
+    this.userId = 0,
     required this.displayName,
     required this.managed,
     required this.category,
   });
+
+  String get appKey => userId == 0 ? packageName : '$packageName#$userId';
+  String get selectionKey => appKey.toLowerCase();
 }
 
 class _BulkApplyScreenState extends State<BulkApplyScreen> {
   final InstalledAppsCache _cache = InstalledAppsCache.instance;
   final TextEditingController _search = TextEditingController();
   final Set<String> _ruleIds = {};
-  final Set<String> _packages = {};
+  final Set<String> _selectedKeys = {};
   final Set<String> _pendingIcons = {};
+  List<DetectedDualApp> _detectedClones = const [];
   String _category = 'all';
   int _step = 0;
   bool _applying = false;
@@ -89,6 +97,21 @@ class _BulkApplyScreenState extends State<BulkApplyScreen> {
     widget.repository.addListener(_onChanged);
     _search.addListener(_onChanged);
     _cache.ensureLoaded();
+    _loadDetectedClones();
+  }
+
+  Future<void> _loadDetectedClones() async {
+    try {
+      final clones = await AndroidNotificationPlatform.getDetectedDualApps(
+        includeDismissed: true,
+      );
+      if (!mounted) return;
+      setState(() {
+        _detectedClones = clones;
+      });
+    } catch (error) {
+      debugPrint('Could not load detected dual apps for Bulk Apply: $error');
+    }
   }
 
   @override
@@ -113,7 +136,8 @@ class _BulkApplyScreenState extends State<BulkApplyScreen> {
       if (_ruleIds.contains(t.id)) t,
   ];
 
-  /// Managed apps first, then every other installed app.
+  /// Managed apps first, then detected unmanaged Dual clones, then primary
+  /// installed apps.
   List<_Candidate> _candidates() {
     final managed =
         [
@@ -124,7 +148,8 @@ class _BulkApplyScreenState extends State<BulkApplyScreen> {
             b.displayName.toLowerCase(),
           ),
         );
-    final managedPkgs = {for (final a in managed) a.packageName};
+    final managedKeys = {for (final a in managed) a.appKey.toLowerCase()};
+    final seenClones = <String>{};
     String categoryOf(String pkg) {
       final info = _cache.appFor(pkg);
       return widget.repository.assignedCategoryForPackage(pkg) ??
@@ -135,12 +160,23 @@ class _BulkApplyScreenState extends State<BulkApplyScreen> {
       for (final a in managed)
         _Candidate(
           packageName: a.packageName,
+          userId: a.userId,
           displayName: a.displayName,
           managed: a,
           category: categoryOf(a.packageName),
         ),
+      for (final clone in _detectedClones)
+        if (!managedKeys.contains(clone.appKey.toLowerCase()) &&
+            seenClones.add(clone.appKey.toLowerCase()))
+          _Candidate(
+            packageName: clone.packageName,
+            userId: clone.userId,
+            displayName: clone.displayName,
+            managed: null,
+            category: categoryOf(clone.packageName),
+          ),
       for (final DiscoveredAppInfo a in _cache.apps)
-        if (!managedPkgs.contains(a.packageName))
+        if (!managedKeys.contains(a.packageName.toLowerCase()))
           _Candidate(
             packageName: a.packageName,
             displayName: a.displayName,
@@ -177,9 +213,10 @@ class _BulkApplyScreenState extends State<BulkApplyScreen> {
     final templates = _selectedTemplates;
     final targets = [
       for (final c in all)
-        if (_packages.contains(c.packageName))
+        if (_selectedKeys.contains(c.selectionKey))
           BulkApplyTarget(
             packageName: c.packageName,
+            userId: c.userId,
             displayName: c.displayName,
             iconBytes: c.managed?.iconBytes ?? _cache.iconFor(c.packageName),
           ),
@@ -203,7 +240,7 @@ class _BulkApplyScreenState extends State<BulkApplyScreen> {
     final shown = _filtered(all);
     final preview = widget.repository.previewBulkApply(
       _selectedTemplates,
-      _packages,
+      _selectedKeys,
     );
 
     return Scaffold(
@@ -500,7 +537,7 @@ class _BulkApplyScreenState extends State<BulkApplyScreen> {
   }) {
     final allShownSelected =
         shown.isNotEmpty &&
-        shown.every((c) => _packages.contains(c.packageName));
+        shown.every((c) => _selectedKeys.contains(c.selectionKey));
     final compactKeyboard =
         MediaQuery.sizeOf(context).width < 600 &&
         MediaQuery.viewInsetsOf(context).bottom > 0;
@@ -512,9 +549,9 @@ class _BulkApplyScreenState extends State<BulkApplyScreen> {
             p,
             step,
             'Choose apps',
-            _packages.isEmpty
+            _selectedKeys.isEmpty
                 ? 'Apps you don\'t manage yet are added.'
-                : '${_plural(_packages.length, 'app')} selected',
+                : '${_plural(_selectedKeys.length, 'app')} selected',
             trailing: shown.isEmpty
                 ? null
                 : TactilePress(
@@ -524,9 +561,13 @@ class _BulkApplyScreenState extends State<BulkApplyScreen> {
                       key: const ValueKey('bulk-select-all'),
                       onPressed: () => setState(() {
                         if (allShownSelected) {
-                          _packages.removeAll(shown.map((c) => c.packageName));
+                          _selectedKeys.removeAll(
+                            shown.map((c) => c.selectionKey),
+                          );
                         } else {
-                          _packages.addAll(shown.map((c) => c.packageName));
+                          _selectedKeys.addAll(
+                            shown.map((c) => c.selectionKey),
+                          );
                         }
                       }),
                       style: TextButton.styleFrom(
@@ -605,8 +646,8 @@ class _BulkApplyScreenState extends State<BulkApplyScreen> {
                                 const SizedBox(height: 8),
                             itemBuilder: (context, i) {
                               final c = shown[i];
-                              final selected = _packages.contains(
-                                c.packageName,
+                              final selected = _selectedKeys.contains(
+                                c.selectionKey,
                               );
                               final icon =
                                   c.managed?.iconBytes ??
@@ -617,14 +658,19 @@ class _BulkApplyScreenState extends State<BulkApplyScreen> {
                                   : widget.repository
                                         .getRulesForApp(c.managed!.id)
                                         .length;
+                              final statusText = c.managed == null
+                                  ? 'Not managed yet'
+                                  : ruleCount == 0
+                                  ? 'Managed · no rules'
+                                  : 'Managed · ${_plural(ruleCount, 'rule')}';
                               return _SelectableTile(
-                                key: ValueKey('bulk-app-${c.packageName}'),
+                                key: ValueKey('bulk-app-${c.appKey}'),
                                 palette: p,
                                 selected: selected,
                                 dense: true,
                                 onTap: () => setState(() {
-                                  if (!_packages.remove(c.packageName)) {
-                                    _packages.add(c.packageName);
+                                  if (!_selectedKeys.remove(c.selectionKey)) {
+                                    _selectedKeys.add(c.selectionKey);
                                   }
                                 }),
                                 leading: _AppIcon(
@@ -634,11 +680,9 @@ class _BulkApplyScreenState extends State<BulkApplyScreen> {
                                   size: 38,
                                 ),
                                 title: c.displayName,
-                                subtitle: c.managed == null
-                                    ? 'Not managed yet'
-                                    : ruleCount == 0
-                                    ? 'Managed · no rules'
-                                    : 'Managed · ${_plural(ruleCount, 'rule')}',
+                                subtitle: c.userId != 0
+                                    ? 'Profile ${c.userId} · $statusText'
+                                    : statusText,
                               );
                             },
                           ),
@@ -670,7 +714,7 @@ class _BulkApplyScreenState extends State<BulkApplyScreen> {
   // Step 3: review (phone) / review bar (tablet)
   // ---------------------------------------------------------------------------
   String _reviewHeadline() =>
-      '${_plural(_ruleIds.length, 'rule')} → ${_plural(_packages.length, 'app')}';
+      '${_plural(_ruleIds.length, 'rule')} → ${_plural(_selectedKeys.length, 'app')}';
 
   String _reviewDetail(({int toAdd, int skipped}) preview) {
     final parts = [_plural(preview.toAdd, 'new schedule')];
@@ -686,7 +730,7 @@ class _BulkApplyScreenState extends State<BulkApplyScreen> {
     final templates = _selectedTemplates;
     final apps = [
       for (final c in all)
-        if (_packages.contains(c.packageName)) c,
+        if (_selectedKeys.contains(c.selectionKey)) c,
     ];
     final newApps = apps.where((c) => c.managed == null).length;
 
@@ -813,7 +857,9 @@ class _BulkApplyScreenState extends State<BulkApplyScreen> {
                     const SizedBox(width: 10),
                     Expanded(
                       child: Text(
-                        c.displayName,
+                        c.userId != 0
+                            ? '${c.displayName} (Profile ${c.userId})'
+                            : c.displayName,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: GoogleFonts.plusJakartaSans(
@@ -856,7 +902,7 @@ class _BulkApplyScreenState extends State<BulkApplyScreen> {
     List<_Candidate> all,
     ({int toAdd, int skipped}) preview,
   ) {
-    final ready = _ruleIds.isNotEmpty && _packages.isNotEmpty;
+    final ready = _ruleIds.isNotEmpty && _selectedKeys.isNotEmpty;
     final enabled = ready && preview.toAdd > 0 && !_applying;
     return TactilePress(
       pressedScale: 0.96,
@@ -896,7 +942,7 @@ class _BulkApplyScreenState extends State<BulkApplyScreen> {
   ) {
     final canNext = switch (_step) {
       0 => _ruleIds.isNotEmpty,
-      1 => _packages.isNotEmpty,
+      1 => _selectedKeys.isNotEmpty,
       _ => false,
     };
     return Container(
@@ -963,7 +1009,7 @@ class _BulkApplyScreenState extends State<BulkApplyScreen> {
     List<_Candidate> all,
     ({int toAdd, int skipped}) preview,
   ) {
-    final ready = _ruleIds.isNotEmpty && _packages.isNotEmpty;
+    final ready = _ruleIds.isNotEmpty && _selectedKeys.isNotEmpty;
     return Container(
       padding: const EdgeInsets.fromLTRB(24, 14, 24, 16),
       decoration: BoxDecoration(

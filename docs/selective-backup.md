@@ -124,9 +124,13 @@ system Back behavior. Don't expose a destructive action as the only way out.
 Activity categories are shown as independent unchecked options; there is no
 parent checkbox. The import sheet also identifies when Activity is absent or
 has no available categories; absent data cannot be selected. Replacement is
-limited to per-app/category first-to-last event
-times represented in the backup and preserves records also belonging to an
-unselected category. Empty represented ranges do not clear local data. Do not
+limited to per-profile (`packageName` + `userId`), per-category first-to-last
+event times represented in the backup and preserves records belonging to other
+profiles or unselected categories. Older backups whose Activity `ranges` omit
+`userId` cannot safely perform destructive replacement, so the import sheet
+disables **Replace** and restricts them to non-destructive **Merge** (enforced
+in both Dart and native restore). Empty represented ranges do not clear local
+data.
 
 The Insights Apps section follows Activity and identifies when Insights was
 not included. If present, Insights can be selected independently by app. Empty represented ranges do not clear local data. Do not

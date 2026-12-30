@@ -1095,10 +1095,14 @@ class DashboardScreenState extends State<DashboardScreen>
           );
         }
       } else if (action == 'delete') {
+        final displayLabel =
+            app.userId != 0 && !app.displayName.toLowerCase().contains('dual')
+            ? '${app.displayName} (Profile ${app.userId})'
+            : app.displayName;
         final confirmed = await showDialog<bool>(
           context: context,
           builder: (context) => AppConfirmationDialog(
-            title: 'Delete history for ${app.displayName}?',
+            title: 'Delete history for $displayLabel?',
             message:
                 'Deletes notifications recorded in History-only mode, including their '
                 'digest entries. Recording stays on. Other activity is kept.',
@@ -1110,7 +1114,10 @@ class DashboardScreenState extends State<DashboardScreen>
           ),
         );
         if (confirmed != true || !mounted) return;
-        await AndroidNotificationPlatform.deleteHistoryForApp(app.packageName);
+        await AndroidNotificationPlatform.deleteHistoryForApp(
+          app.packageName,
+          userId: app.userId,
+        );
         if (mounted) {
           AppToast.show(context, message: 'Recorded history deleted.');
         }

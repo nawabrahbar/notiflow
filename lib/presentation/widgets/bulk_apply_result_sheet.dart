@@ -282,6 +282,8 @@ class _BulkApplyResultSheetState extends State<BulkApplyResultSheet> {
                                   InstalledAppsCache.instance
                                       .iconFor(a.app.packageName);
                               final subtitle = [
+                                if (a.app.userId != 0)
+                                  'Profile ${a.app.userId}',
                                 if (a.appAdded) 'Added to Notiflow',
                                 if (row.live.isNotEmpty)
                                   '${row.live.length} new',

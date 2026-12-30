@@ -627,6 +627,9 @@ class NotiflowDatabase private constructor(context: Context, prepared: PreparedD
      * Captures only explicitly requested backup sections. This does not prune,
      * modify coverage or export held-notification state.
      */
+    private fun activityProfileKey(packageName: String, userId: Int): String =
+        if (userId == 0) packageName.lowercase() else "${packageName.lowercase()}#$userId"
+
     @Synchronized
     fun getBackupSnapshot(categories: Set<String>, includeInsights: Boolean, nowMs: Long): String {
         require(categories.all { it in setOf("history", "digest", "silenced", "allowed") }) {
@@ -641,7 +644,7 @@ class NotiflowDatabase private constructor(context: Context, prepared: PreparedD
                 val events = JSONArray()
                 val windows = JSONArray()
                 val includedWindows = mutableSetOf<String>()
-                val ranges = mutableMapOf<Pair<String, String>, Pair<Long, Long>>()
+                val ranges = mutableMapOf<Triple<String, Int, String>, Pair<Long, Long>>()
                 db.rawQuery(
                     "SELECT e.backup_id, e.package_name, e.app_name, e.title, e.message, e.sub_text, " +
                         "e.category, e.post_time_ms, e.action, e.reason, e.rule_name, e.time_window, " +
@@ -666,8 +669,9 @@ class NotiflowDatabase private constructor(context: Context, prepared: PreparedD
                         }
                         if (memberships.isEmpty()) continue
                         val timestamp = cursor.getLong(7)
+                        val eventUserId = cursor.getInt(23)
                         for (category in memberships) {
-                            val key = cursor.getString(1) to category
+                            val key = Triple(cursor.getString(1), eventUserId, category)
                             val previous = ranges[key]
                             ranges[key] = if (previous == null) timestamp to timestamp
                                 else minOf(previous.first, timestamp) to maxOf(previous.second, timestamp)
@@ -675,7 +679,7 @@ class NotiflowDatabase private constructor(context: Context, prepared: PreparedD
                         val event = JSONObject().apply {
                             put("id", cursor.getString(0))
                             put("packageName", cursor.getString(1))
-                            put("userId", cursor.getInt(23))
+                            put("userId", eventUserId)
                             put("appName", cursor.getString(2) ?: "")
                             put("title", cursor.getString(3) ?: "")
                             put("message", cursor.getString(4) ?: "")
@@ -712,8 +716,8 @@ class NotiflowDatabase private constructor(context: Context, prepared: PreparedD
                     }
                 }
                 val rangeJson = JSONArray()
-                for ((key, range) in ranges.entries.sortedWith(compareBy({ it.key.first }, { it.key.second }))) {
-                    rangeJson.put(JSONObject().put("packageName", key.first).put("category", key.second)
+                for ((key, range) in ranges.entries.sortedWith(compareBy({ it.key.first }, { it.key.second }, { it.key.third }))) {
+                    rangeJson.put(JSONObject().put("packageName", key.first).put("userId", key.second).put("category", key.third)
                         .put("startMs", range.first).put("endMs", range.second))
                 }
                 snapshot.put("activity", JSONObject()
@@ -794,21 +798,38 @@ class NotiflowDatabase private constructor(context: Context, prepared: PreparedD
             var skippedCoverage = 0
 
             if (activity != null && activityCategories.isNotEmpty()) {
+                val normalizedActivityKeys = activityPackages.map { it.lowercase() }.toSet()
                 val ranges = activity.optJSONArray("ranges") ?: JSONArray()
                 if (activityReplace) {
+                    for (i in 0 until ranges.length()) {
+                        val range = ranges.getJSONObject(i)
+                        val category = range.getString("category")
+                        if (category !in activityCategories) continue
+                        if (!range.has("userId") || range.isNull("userId")) {
+                            throw IllegalArgumentException(
+                                "Legacy Activity ranges without profile metadata cannot safely replace existing data. Use Merge instead."
+                            )
+                        }
+                        if (range.getInt("userId") < 0) {
+                            throw IllegalArgumentException("Invalid Activity range profile")
+                        }
+                    }
                     for (i in 0 until ranges.length()) {
                         val range = ranges.getJSONObject(i)
                         val pkg = range.getString("packageName")
                         val category = range.getString("category")
                         val start = range.getLong("startMs")
                         val end = range.getLong("endMs")
-                        if (pkg !in activityPackages || category !in activityCategories || start > end) continue
+                        if (category !in activityCategories || start > end) continue
+                        val rangeUserId = range.getInt("userId")
+                        val profileKey = activityProfileKey(pkg, rangeUserId)
+                        if (profileKey !in normalizedActivityKeys) continue
                         val ids = mutableListOf<Long>()
                         db.rawQuery(
                             "SELECT e.id, e.action, e.history_only, e.is_group_summary, e.window_id, w.end_ms " +
                                 "FROM notification_events e LEFT JOIN rule_windows w ON e.window_id = w.id " +
-                                "WHERE e.package_name = ? AND e.post_time_ms BETWEEN ? AND ?",
-                            arrayOf(pkg, start.toString(), end.toString())
+                                "WHERE e.package_name = ? AND e.user_id = ? AND e.post_time_ms BETWEEN ? AND ?",
+                            arrayOf(pkg, rangeUserId.toString(), start.toString(), end.toString())
                         ).use { cursor ->
                             while (cursor.moveToNext()) {
                                 val history = cursor.getInt(2) != 0
@@ -838,8 +859,9 @@ class NotiflowDatabase private constructor(context: Context, prepared: PreparedD
                     for (i in 0 until windows.length()) {
                         val item = windows.getJSONObject(i)
                         val packageName = item.getString("packageName")
+                        val userId = item.optInt("userId", 0)
                         val end = item.getLong("endMs")
-                        if (packageName !in activityPackages || end < cutoff || end > nowMs) continue
+                        if (activityProfileKey(packageName, userId) !in normalizedActivityKeys || end < cutoff || end > nowMs) continue
                         val backupId = item.getString("id")
                         if (backupId.isBlank()) throw IllegalArgumentException("Invalid Digest identity")
                         var localId: Long? = null
@@ -849,7 +871,7 @@ class NotiflowDatabase private constructor(context: Context, prepared: PreparedD
                         if (localId == null) {
                             val values = ContentValues().apply {
                                 put("package_name", packageName)
-                                put("user_id", item.optInt("userId", 0))
+                                put("user_id", userId)
                                 put("app_name", item.optString("appName"))
                                 put("rule_name", item.optString("ruleName").ifBlank { null })
                                 put("start_ms", item.getLong("startMs"))
@@ -870,7 +892,8 @@ class NotiflowDatabase private constructor(context: Context, prepared: PreparedD
                 for (i in 0 until events.length()) {
                     val item = events.getJSONObject(i)
                     val packageName = item.optString("packageName")
-                    if (packageName !in activityPackages) continue
+                    val userId = item.optInt("userId", 0)
+                    if (activityProfileKey(packageName, userId) !in normalizedActivityKeys) continue
                     val action = item.optString("action")
                     if (action != "allowed" && action != "silenced") throw IllegalArgumentException("Invalid Activity action")
                     val history = item.optBoolean("historyOnly")
@@ -890,7 +913,7 @@ class NotiflowDatabase private constructor(context: Context, prepared: PreparedD
                     val values = ContentValues().apply {
                         put("backup_id", backupId)
                         put("package_name", packageName)
-                        put("user_id", item.optInt("userId", 0))
+                        put("user_id", userId)
                         put("app_name", item.optString("appName"))
                         put("title", item.optString("title").take(MAX_TEXT_LENGTH))
                         put("message", item.optString("message").take(MAX_TEXT_LENGTH))
@@ -1222,11 +1245,11 @@ class NotiflowDatabase private constructor(context: Context, prepared: PreparedD
 
     /** Deletes History-source entries without touching this app's scheduled activity. */
     @Synchronized
-    fun deleteHistoryForApp(packageName: String): List<String> {
+    fun deleteHistoryForApp(packageName: String, userId: Int = 0): List<String> {
         val ids = mutableListOf<Long>()
         readableDatabase.rawQuery(
-            "SELECT id FROM notification_events WHERE package_name = ? AND history_only = 1",
-            arrayOf(packageName)
+            "SELECT id FROM notification_events WHERE package_name = ? AND user_id = ? AND history_only = 1",
+            arrayOf(packageName, userId.toString())
         ).use { c -> while (c.moveToNext()) ids.add(c.getLong(0)) }
         return deleteEvents(ids)
     }

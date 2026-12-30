@@ -582,10 +582,20 @@ Future<bool> importSelectiveBackupWithUi(
           final package = row['packageName'];
           final name = row['appName'];
           if (package is String && name is String && name.trim().isNotEmpty) {
-            appNamesByPackage.putIfAbsent(
-              package.toLowerCase(),
-              () => name.trim(),
-            );
+            final userId = section == 'activity'
+                ? ((row['userId'] as num?)?.toInt() ?? 0)
+                : 0;
+            final key = section == 'activity'
+                ? activityProfileKey(package, userId)
+                : package.toLowerCase();
+            final trimmed = name.trim();
+            final label =
+                section == 'activity' &&
+                    userId != 0 &&
+                    !trimmed.toLowerCase().contains('dual')
+                ? '$trimmed (Profile $userId)'
+                : trimmed;
+            appNamesByPackage.putIfAbsent(key, () => label);
           }
         }
       }
@@ -616,25 +626,32 @@ Future<bool> importSelectiveBackupWithUi(
         final data = backup.payload[section] as Map?;
         final rows = data?[rowsKey];
         if (rows is! List) return [];
+        final selectedLower = selected
+            .map((value) => value.trim().toLowerCase())
+            .toSet();
         final packages = <String, ImportAppInfo>{};
         for (final row in rows.whereType<Map>()) {
           final package = row['packageName'];
-          if (package is! String ||
-              !selected
-                  .map((value) => value.toLowerCase())
-                  .contains(package.toLowerCase())) {
+          if (package is! String) continue;
+          final rowKey = section == 'activity'
+              ? activityProfileKey(
+                  package,
+                  (row['userId'] as num?)?.toInt() ?? 0,
+                )
+              : package.toLowerCase();
+          if (!selectedLower.contains(rowKey)) {
             continue;
           }
           packages.putIfAbsent(
-            package.toLowerCase(),
-            () => appInfoFor(package),
+            rowKey,
+            () => appInfoFor(rowKey),
           );
         }
         return packages.values.toList();
       }
 
       final activityPackages = selection.activityPackages
-          .map((package) => package.toLowerCase())
+          .map((package) => package.trim().toLowerCase())
           .toSet();
       final activityRanges = <BackupReviewRange>[];
       final activityData = backup.payload['activity'] as Map?;
@@ -648,8 +665,14 @@ Future<bool> importSelectiveBackupWithUi(
           if (package is! String ||
               category is! String ||
               start is! int ||
-              end is! int ||
-              !activityPackages.contains(package.toLowerCase()) ||
+              end is! int) {
+            continue;
+          }
+          final rangeKey = activityProfileKey(
+            package,
+            (range['userId'] as num?)?.toInt() ?? 0,
+          );
+          if (!activityPackages.contains(rangeKey) ||
               !selection.activityCategories.contains(category)) {
             continue;
           }
@@ -662,7 +685,7 @@ Future<bool> importSelectiveBackupWithUi(
               '${localizations.formatTimeOfDay(TimeOfDay.fromDateTime(value))}';
           activityRanges.add(
             BackupReviewRange(
-              app: appInfoFor(package),
+              app: appInfoFor(rangeKey),
               description:
                   '$categoryName\n'
                   '${formatDateTime(from)} – ${formatDateTime(to)}',
@@ -842,9 +865,9 @@ Future<bool> importSelectiveBackupWithUi(
     List<ImportAppInfo> selectedApps(Set<String> packages) => [
       for (final package in packages)
         ImportAppInfo(
-          packageName: package,
+          packageName: package.split('#').first,
           displayName:
-              appNamesByPackage[package.toLowerCase()] ??
+              appNamesByPackage[package.trim().toLowerCase()] ??
               'App name unavailable',
         ),
     ];

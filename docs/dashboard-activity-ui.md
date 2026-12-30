@@ -155,7 +155,12 @@ Activity entry opens its details sheet. Tapping an expanded Digest
 entry attempts to launch the exact original notification target from the bounded
 in-memory `PendingIntentCache` (same session only, using API 34+
 background-activity launch options), falling back to opening the app's home
-screen when the cached intent is unavailable or expired. Each Digest entry
+screen for primary-profile entries when the cached intent is unavailable or
+expired. For Dual/cloned profiles (`userId != 0`), fallback attempts a
+profile-scoped `LauncherApps.startMainActivity` launch and never falls back to
+the primary profile; if that profile cannot be launched directly, Notiflow
+shows an informational toast explaining that the original notification is no
+longer active. Each Digest entry
 also has a **Notification details** icon that opens the same details sheet
 without launching the original. For entries without a valid positive event ID,
 the details remain readable, but deletion actions are unavailable.

@@ -1533,8 +1533,8 @@ class NativeScheduleStore(context: Context) {
         return deletion
     }
 
-    fun deleteHistoryForApp(packageName: String) {
-        val removedKeys = database.deleteHistoryForApp(packageName)
+    fun deleteHistoryForApp(packageName: String, userId: Int = 0) {
+        val removedKeys = database.deleteHistoryForApp(packageName, userId)
         PendingIntentCache.removeByKeys(removedKeys)
         DigestNotifier.onReviewed(appContext)
         notifyActivityUpdated(appContext)

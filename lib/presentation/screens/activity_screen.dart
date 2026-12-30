@@ -1059,6 +1059,29 @@ class ActivityScreenState extends State<ActivityScreen>
     );
   }
 
+  Future<void> _openNotificationTarget({
+    String? notificationKey,
+    required String packageName,
+    required int userId,
+  }) async {
+    final opened = await AndroidNotificationPlatform.openNotification(
+      notificationKey: notificationKey != null && notificationKey.isNotEmpty
+          ? notificationKey
+          : null,
+      packageName: packageName,
+      userId: userId,
+    );
+    if (!opened && mounted) {
+      AppToast.show(
+        context,
+        message: userId != 0
+            ? 'Could not open this Dual app directly because the original notification is no longer active.'
+            : 'Could not open this app.',
+        type: userId != 0 ? AppToastType.info : AppToastType.warning,
+      );
+    }
+  }
+
   bool _isVipBreakthrough(Map<String, dynamic> evt) =>
       (evt['reason'] as String? ?? '').trim() == 'Allowed: VIP breakthrough';
 
@@ -2090,12 +2113,15 @@ class ActivityScreenState extends State<ActivityScreen>
                                     ),
                                   ),
                                   onPressed: () {
+                                    final userId =
+                                        (evt['userId'] as num?)?.toInt() ?? 0;
                                     Navigator.pop(ctx);
-                                    AndroidNotificationPlatform.openNotification(
-                                      notificationKey: notificationKey.isNotEmpty
-                                          ? notificationKey
-                                          : null,
-                                      packageName: packageName,
+                                    unawaited(
+                                      _openNotificationTarget(
+                                        notificationKey: notificationKey,
+                                        packageName: packageName,
+                                        userId: userId,
+                                      ),
                                     );
                                   },
                                   icon: const Icon(
@@ -3333,10 +3359,17 @@ class ActivityScreenState extends State<ActivityScreen>
     return TactilePress(
       pressedScale: 0.98,
       child: InkWell(
-        onTap: () => AndroidNotificationPlatform.openNotification(
-          notificationKey: notificationKey.isNotEmpty ? notificationKey : null,
-          packageName: window.packageName,
-        ),
+        onTap: () {
+          final eventUserId =
+              (evt['userId'] as num?)?.toInt() ?? window.userId;
+          unawaited(
+            _openNotificationTarget(
+              notificationKey: notificationKey,
+              packageName: window.packageName,
+              userId: eventUserId,
+            ),
+          );
+        },
         child: Padding(
           padding: const EdgeInsets.fromLTRB(18, 10, 16, 6),
           child: Row(

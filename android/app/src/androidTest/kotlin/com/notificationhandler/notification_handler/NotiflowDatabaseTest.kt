@@ -1377,4 +1377,111 @@ class NotiflowDatabaseTest {
         database.setInsightsEnabled(true)
         assertTrue(database.isInsightsCollectionEnabled())
     }
+
+    @Test
+    fun deleteHistoryForAppRespectsProfileIdentity() {
+        val now = 2_000L
+        database.recordEvent(
+            event("hist-p0", now, "Primary History").copy(userId = 0, isHistoryOnly = true),
+            null,
+            now
+        )
+        database.recordEvent(
+            event("sched-p0", now + 100, "Primary Scheduled").copy(userId = 0, isHistoryOnly = false),
+            null,
+            now + 100
+        )
+        database.recordEvent(
+            event("hist-p10", now + 200, "Dual History").copy(userId = 10, isHistoryOnly = true),
+            null,
+            now + 200
+        )
+        database.recordEvent(
+            event("sched-p10", now + 300, "Dual Scheduled").copy(userId = 10, isHistoryOnly = false),
+            null,
+            now + 300
+        )
+
+        database.deleteHistoryForApp("com.example.chat", userId = 10)
+        val after = JSONArray(database.getEventsJson(0))
+        val titles = (0 until after.length()).map { after.getJSONObject(it).getString("title") }.toSet()
+        assertEquals(setOf("Primary History", "Primary Scheduled", "Dual Scheduled"), titles)
+    }
+
+    @Test
+    fun activityBackupRangesPreserveAndRespectProfileIdentity() {
+        val now = System.currentTimeMillis()
+        database.recordEvent(
+            event("p0", now - 1_000, "Primary Allowed").copy(userId = 0, isBlocked = false),
+            null,
+            now - 1_000
+        )
+        database.recordEvent(
+            event("p10", now - 500, "Dual Allowed").copy(userId = 10, isBlocked = false),
+            null,
+            now - 500
+        )
+
+        val snapshot = org.json.JSONObject(database.getBackupSnapshot(setOf("allowed"), false, now))
+        val ranges = snapshot.getJSONObject("activity").getJSONArray("ranges")
+        assertEquals(2, ranges.length())
+        val rangeUsers = (0 until ranges.length()).map { ranges.getJSONObject(it).getInt("userId") }.toSet()
+        assertEquals(setOf(0, 10), rangeUsers)
+
+        // Replacing only primary profile (user 0) must keep overlapping clone (user 10) events intact.
+        database.recordEvent(
+            event("p0-extra", now - 1_000, "Primary Extra").copy(userId = 0, isBlocked = false),
+            null,
+            now - 1_000
+        )
+        database.restoreBackupSnapshot(
+            snapshot.toString(),
+            setOf("com.example.chat"),
+            setOf("allowed"),
+            true,
+            emptySet(),
+            false,
+            now
+        )
+        val afterReplace = JSONArray(database.getEventsJson(0))
+        val titlesAfterReplace = (0 until afterReplace.length())
+            .map { afterReplace.getJSONObject(it).getString("title") }
+            .toSet()
+        assertTrue(titlesAfterReplace.contains("Dual Allowed"))
+        assertTrue(titlesAfterReplace.contains("Primary Allowed"))
+        assertFalse(titlesAfterReplace.contains("Primary Extra"))
+
+        // Legacy ranges lacking userId must fail fast on Replace but remain valid for Merge.
+        val legacySnapshot = org.json.JSONObject(snapshot.toString())
+        val legacyRanges = legacySnapshot.getJSONObject("activity").getJSONArray("ranges")
+        for (i in 0 until legacyRanges.length()) {
+            legacyRanges.getJSONObject(i).remove("userId")
+        }
+        var threw = false
+        try {
+            database.restoreBackupSnapshot(
+                legacySnapshot.toString(),
+                setOf("com.example.chat"),
+                setOf("allowed"),
+                true,
+                emptySet(),
+                false,
+                now
+            )
+        } catch (_: IllegalArgumentException) {
+            threw = true
+        }
+        assertTrue(threw)
+
+        // Merge still succeeds on legacy ranges without deleting existing records.
+        database.restoreBackupSnapshot(
+            legacySnapshot.toString(),
+            setOf("com.example.chat"),
+            setOf("allowed"),
+            false,
+            emptySet(),
+            false,
+            now
+        )
+    }
 }
