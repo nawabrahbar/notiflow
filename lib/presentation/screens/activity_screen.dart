@@ -298,6 +298,12 @@ class ActivityScreenState extends State<ActivityScreen>
   List<Map<String, dynamic>> _rawLogs = const [];
   List<DigestWindow> _rawDigest = const [];
   int _nativeLoadVersion = 0;
+  Future<void>? _activeLoadFuture;
+  bool _nativeLoadPending = false;
+  bool _pendingErrorNonSilent = false;
+  Exception? _lastNativeLoadError;
+  bool _nativeDirty = false;
+  bool _isForeground = true;
   bool _loadFailed = false;
   // Swiped away but not yet deleted natively (Undo is still possible), or
   // deleted natively and waiting for the reload that no longer has them.
@@ -329,11 +335,32 @@ class ActivityScreenState extends State<ActivityScreen>
     widget.repository.addListener(_onRepositoryChanged);
     activityFilters.addListener(_onFiltersChanged);
     _appsCache.addListener(_onAppsCacheChanged);
-    AndroidNotificationPlatform.addActivityUpdatedListener(_loadNativeEvents);
+    AndroidNotificationPlatform.addActivityUpdatedListener(
+      _onNativeActivityUpdated,
+    );
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _updateFilterIndicator();
     });
-    _loadNativeEvents();
+    if (widget.isActive) {
+      unawaited(_loadNativeEvents());
+    } else {
+      _nativeDirty = true;
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant ActivityScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.repository != widget.repository) {
+      oldWidget.repository.removeListener(_onRepositoryChanged);
+      widget.repository.addListener(_onRepositoryChanged);
+    }
+    if (!oldWidget.isActive &&
+        widget.isActive &&
+        _activeLoadFuture == null &&
+        (_nativeDirty || !_hasLoadedInitialEvents)) {
+      unawaited(_loadNativeEvents());
+    }
   }
 
   @override
@@ -358,9 +385,18 @@ class ActivityScreenState extends State<ActivityScreen>
     _appsCache.removeListener(_onAppsCacheChanged);
     _filterScrollController.dispose();
     AndroidNotificationPlatform.removeActivityUpdatedListener(
-      _loadNativeEvents,
+      _onNativeActivityUpdated,
     );
     super.dispose();
+  }
+
+  void _onNativeActivityUpdated() {
+    if (!mounted) return;
+    if (!widget.isActive || !_isForeground) {
+      _nativeDirty = true;
+      return;
+    }
+    unawaited(_loadNativeEvents());
   }
 
   void _onRepositoryChanged() {
@@ -369,7 +405,11 @@ class ActivityScreenState extends State<ActivityScreen>
       activityFilters.value = ActivityFilters();
       _search.reset();
     }
-    _loadNativeEvents();
+    if (!widget.isActive || !_isForeground) {
+      _nativeDirty = true;
+      return;
+    }
+    unawaited(_loadNativeEvents());
   }
 
   void _onFiltersChanged() {
@@ -605,8 +645,13 @@ class ActivityScreenState extends State<ActivityScreen>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    _isForeground = state == AppLifecycleState.resumed;
     if (state == AppLifecycleState.resumed) {
-      _loadNativeEvents();
+      if (widget.isActive) {
+        unawaited(_loadNativeEvents());
+      } else {
+        _nativeDirty = true;
+      }
     }
   }
 
@@ -621,10 +666,10 @@ class ActivityScreenState extends State<ActivityScreen>
   }
 
   /// Switches to the Digest filter (used by the Dashboard "review now" card).
-  void showDigest() {
+  void showDigest({bool refresh = true}) {
     if (!mounted) return;
     _selectFilter('digest');
-    _loadNativeEvents();
+    if (refresh) unawaited(_loadNativeEvents());
   }
 
   void showHistory() {
@@ -710,6 +755,37 @@ class ActivityScreenState extends State<ActivityScreen>
   }
 
   Future<void> _loadNativeEvents({bool throwOnDigestError = false}) async {
+    if (_activeLoadFuture != null) {
+      _nativeLoadPending = true;
+      if (!throwOnDigestError) _pendingErrorNonSilent = true;
+      await _activeLoadFuture;
+      if (throwOnDigestError && _lastNativeLoadError != null) {
+        throw _lastNativeLoadError!;
+      }
+      return;
+    }
+    _nativeDirty = false;
+    final completer = Completer<void>();
+    _activeLoadFuture = completer.future;
+    var suppressUiError = throwOnDigestError;
+    try {
+      do {
+        _nativeLoadPending = false;
+        _pendingErrorNonSilent = false;
+        _lastNativeLoadError = null;
+        await _fetchNativeEventsOnce(suppressUiError: suppressUiError);
+        suppressUiError = !_pendingErrorNonSilent;
+      } while (_nativeLoadPending && mounted);
+    } finally {
+      _activeLoadFuture = null;
+      completer.complete();
+    }
+    if (throwOnDigestError && _lastNativeLoadError != null) {
+      throw _lastNativeLoadError!;
+    }
+  }
+
+  Future<void> _fetchNativeEventsOnce({required bool suppressUiError}) async {
     // Log and digest load together; app names and icons come from the shared
     // cache so the list shows without waiting for the installed-apps scan.
     final version = ++_nativeLoadVersion;
@@ -731,10 +807,12 @@ class ActivityScreenState extends State<ActivityScreen>
       if (isInitialLoad) _triggerEntrance();
       _loadAppDetails();
     } on Exception catch (error) {
-      if (throwOnDigestError) rethrow;
-      debugPrint('Could not load Activity and Digest: $error');
-      if (mounted && version == _nativeLoadVersion) {
-        setState(() => _loadFailed = true);
+      _lastNativeLoadError = error;
+      if (!suppressUiError) {
+        debugPrint('Could not load Activity and Digest: $error');
+        if (mounted && version == _nativeLoadVersion) {
+          setState(() => _loadFailed = true);
+        }
       }
     }
   }

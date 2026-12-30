@@ -555,6 +555,156 @@ class NativeScheduleEvaluator {
         ).shouldBlock
     }
 
+    @Volatile
+    internal var lastWindowProbeCount: Int = 0
+        private set
+
+    private fun ruleIntervalsForDay(
+        rules: List<NativeScheduleRule>,
+        todayIso: Int,
+        yesterdayIso: Int
+    ): List<Pair<Int, Int>> {
+        val intervals = mutableListOf<Pair<Int, Int>>()
+        for (rule in rules) {
+            if (rule.mode == "allDayAllow" || rule.mode == "allDayBlock") {
+                if (rule.daysOfWeek.contains(todayIso)) intervals.add(0 to 1440)
+                continue
+            }
+            if (!rule.isOvernight) {
+                if (rule.daysOfWeek.contains(todayIso)) {
+                    val startMin = rule.startTime.hour * 60 + rule.startTime.minute
+                    val endMin = rule.endTime.hour * 60 + rule.endTime.minute
+                    if (startMin <= endMin) {
+                        intervals.add(startMin to (endMin + 1).coerceAtMost(1440))
+                    }
+                }
+            } else {
+                if (rule.daysOfWeek.contains(todayIso)) {
+                    val startMin = rule.startTime.hour * 60 + rule.startTime.minute
+                    intervals.add(startMin to 1440)
+                }
+                if (rule.daysOfWeek.contains(yesterdayIso)) {
+                    val endMin = rule.endTime.hour * 60 + rule.endTime.minute
+                    intervals.add(0 to (endMin + 1).coerceAtMost(1440))
+                }
+            }
+        }
+        return intervals
+    }
+
+    private fun mergeMinuteIntervals(intervals: List<Pair<Int, Int>>): List<Pair<Int, Int>> {
+        val valid = intervals.filter { it.first < it.second }.sortedBy { it.first }
+        if (valid.isEmpty()) return emptyList()
+        val merged = mutableListOf<Pair<Int, Int>>()
+        var curStart = valid[0].first
+        var curEnd = valid[0].second
+        for (i in 1 until valid.size) {
+            val (nextStart, nextEnd) = valid[i]
+            if (nextStart <= curEnd) {
+                curEnd = maxOf(curEnd, nextEnd)
+            } else {
+                merged.add(curStart to curEnd)
+                curStart = nextStart
+                curEnd = nextEnd
+            }
+        }
+        merged.add(curStart to curEnd)
+        return merged
+    }
+
+    private fun coversFullDay(merged: List<Pair<Int, Int>>): Boolean =
+        merged.size == 1 && merged[0].first <= 0 && merged[0].second >= 1440
+
+    private fun hasUncoveredMinute(
+        allowedIntervals: List<Pair<Int, Int>>,
+        mergedBlocked: List<Pair<Int, Int>>
+    ): Boolean {
+        for ((aStart, aEnd) in allowedIntervals) {
+            if (aStart >= aEnd) continue
+            if (mergedBlocked.none { (bStart, bEnd) -> bStart <= aStart && bEnd >= aEnd }) {
+                return true
+            }
+        }
+        return false
+    }
+
+    internal fun isScheduleBlocked24x7(packageName: String, userId: Int = 0): Boolean {
+        val app = findManagedApp(packageName, userId)
+        if (app == null) return !unmanagedAppsUntouched
+        if (!app.enabled || app.isHistoryOnly) return false
+        val activeRules = cachedRules.filter { it.appId == app.id && it.enabled }
+        if (activeRules.isEmpty()) return false
+        val blockRules = activeRules.filter { it.mode == "blockDuring" || it.mode == "allDayBlock" }
+        val allowRules = activeRules.filter { it.mode == "allowDuring" || it.mode == "allDayAllow" }
+        for (day in 1..7) {
+            val prevDay = if (day == 1) 7 else day - 1
+            val mergedBlocked = mergeMinuteIntervals(ruleIntervalsForDay(blockRules, day, prevDay))
+            if (coversFullDay(mergedBlocked)) continue
+            if (allowRules.isEmpty()) return false
+            val allowedIntervals = ruleIntervalsForDay(allowRules, day, prevDay)
+            if (hasUncoveredMinute(allowedIntervals, mergedBlocked)) return false
+        }
+        return true
+    }
+
+    private fun resolveOverridesFor(
+        packageName: String,
+        userId: Int
+    ): Triple<NativeManagedApp?, NativeOverride?, NativeOverride?> {
+        val appKey = appKeyFor(packageName, userId)
+        val app = findManagedApp(packageName, userId)
+        val appOverride = (if (app != null) cachedOverrides[app.id] ?: cachedOverrides[app.appKey] else null)
+            ?: cachedOverrides[appKey]
+        val globalOverride = cachedOverrides["global_mute"]
+            ?: cachedOverrides["global_allow"]
+            ?: cachedOverrides["global"]
+        return Triple(app, appOverride, globalOverride)
+    }
+
+    internal fun hasAnyAllowOverrideFor(packageName: String, userId: Int = 0): Boolean {
+        val (app, appOverride, globalOverride) = resolveOverridesFor(packageName, userId)
+        if (appOverride != null && appOverride.mode != "block" && appOverride.startMs < appOverride.endMs) {
+            return true
+        }
+        if (globalOverride != null &&
+            globalOverride.mode != "block" &&
+            app != null &&
+            app.enabled &&
+            globalOverride.startMs < globalOverride.endMs
+        ) {
+            return true
+        }
+        return false
+    }
+
+    private fun hasAllowOverrideOverlapping(
+        packageName: String,
+        userId: Int,
+        rangeStartMs: Long,
+        rangeEndMs: Long
+    ): Boolean {
+        val (app, appOverride, globalOverride) = resolveOverridesFor(packageName, userId)
+        if (appOverride != null &&
+            appOverride.mode != "block" &&
+            appOverride.startMs < appOverride.endMs &&
+            appOverride.startMs <= rangeEndMs &&
+            appOverride.endMs > rangeStartMs
+        ) {
+            return true
+        }
+        if (globalOverride != null &&
+            globalOverride.mode != "block" &&
+            app != null &&
+            app.enabled &&
+            globalOverride.startMs < globalOverride.endMs &&
+            globalOverride.startMs <= rangeEndMs &&
+            globalOverride.endMs > rangeStartMs
+        ) {
+            return true
+        }
+        return false
+    }
+
     /**
      * Finds the continuous silenced period around [timeMs] for [packageName] with the
      * current rules and overrides, so overlapping rules, overnight rules and temporary
@@ -570,15 +720,35 @@ class NativeScheduleEvaluator {
         maxScanDays: Int = 8,
         userId: Int = 0
     ): Pair<Long, Long>? {
+        lastWindowProbeCount = 0
         if (!evaluateNotification(packageName, timeMs, userId = userId).shouldBlock) return null
         val minuteMs = 60_000L
         val maxSteps = maxScanDays * 24 * 60
         val baseMinute = timeMs - Math.floorMod(timeMs, minuteMs)
+        val minProbeMs = baseMinute - maxSteps * minuteMs
+        val maxProbeMs = baseMinute + maxSteps * minuteMs
+
+        if (isScheduleBlocked24x7(packageName, userId)) {
+            val futureAllow = hasAllowOverrideOverlapping(
+                packageName,
+                userId,
+                baseMinute + minuteMs,
+                maxProbeMs
+            )
+            val pastAllow = hasAllowOverrideOverlapping(
+                packageName,
+                userId,
+                minProbeMs,
+                baseMinute - minuteMs
+            )
+            if (!futureAllow || !pastAllow) return null
+        }
 
         var end: Long? = null
         var probe = baseMinute
         for (i in 0 until maxSteps) {
             val next = probe + minuteMs
+            lastWindowProbeCount++
             if (!evaluateNotification(packageName, next, userId = userId).shouldBlock) {
                 end = probe
                 break
@@ -591,6 +761,7 @@ class NativeScheduleEvaluator {
         probe = baseMinute
         for (i in 0 until maxSteps) {
             val prev = probe - minuteMs
+            lastWindowProbeCount++
             if (!evaluateNotification(packageName, prev, userId = userId).shouldBlock) {
                 start = probe
                 break
@@ -705,8 +876,10 @@ class NativeScheduleStore(context: Context) {
     private var lastLoadedPayload: String? = null
 
     private data class CachedWindow(
-        val startMs: Long,
-        val endMs: Long,
+        val startMs: Long?,
+        val endMs: Long?,
+        val validFromMs: Long,
+        val validUntilMs: Long,
         val timeZoneId: String,
         val offsetMs: Int,
         val clockGen: Long
@@ -1425,14 +1598,40 @@ class NativeScheduleStore(context: Context) {
             if (cached.clockGen == currentClockGen &&
                 cached.timeZoneId == timeZoneId &&
                 cached.offsetMs == offsetMs &&
-                timeMs >= cached.startMs &&
-                timeMs < cached.endMs + 60_000L
+                timeMs >= cached.validFromMs &&
+                timeMs < cached.validUntilMs
             ) {
-                return cached.startMs to cached.endMs
+                return if (cached.startMs != null && cached.endMs != null) {
+                    cached.startMs to cached.endMs
+                } else {
+                    null
+                }
             }
         }
-        val window = evaluator.findSilencedWindow(packageName, timeMs, userId = userId) ?: return null
-        windowCache[cacheKey] = CachedWindow(window.first, window.second, timeZoneId, offsetMs, currentClockGen)
+        val window = evaluator.findSilencedWindow(packageName, timeMs, userId = userId)
+        if (window != null) {
+            windowCache[cacheKey] = CachedWindow(
+                startMs = window.first,
+                endMs = window.second,
+                validFromMs = window.first,
+                validUntilMs = window.second + 60_000L,
+                timeZoneId = timeZoneId,
+                offsetMs = offsetMs,
+                clockGen = currentClockGen
+            )
+        } else if (evaluator.isScheduleBlocked24x7(packageName, userId) &&
+            !evaluator.hasAnyAllowOverrideFor(packageName, userId)
+        ) {
+            windowCache[cacheKey] = CachedWindow(
+                startMs = null,
+                endMs = null,
+                validFromMs = Long.MIN_VALUE,
+                validUntilMs = Long.MAX_VALUE,
+                timeZoneId = timeZoneId,
+                offsetMs = offsetMs,
+                clockGen = currentClockGen
+            )
+        }
         return window
     }
 
@@ -1523,6 +1722,9 @@ class NativeScheduleStore(context: Context) {
 
     fun getActivityLogJson(): String =
         database.getEventsJson(System.currentTimeMillis() - NotiflowDatabase.RETENTION_MS)
+
+    fun getDashboardMetrics(): NotiflowDatabase.DashboardMetrics =
+        database.getDashboardMetrics(System.currentTimeMillis() - NotiflowDatabase.RETENTION_MS)
 
     fun getDigestJson(): String {
         return database.getDigestJson(System.currentTimeMillis())
@@ -1620,6 +1822,7 @@ class NativeScheduleStore(context: Context) {
         PendingIntentCache.clear()
         DualAppDetector.reset(appContext)
         windowCache.clear()
+        invalidateWindowCaches()
         DigestNotifier.reset(appContext)
     }
 }

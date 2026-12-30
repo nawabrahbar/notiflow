@@ -1588,4 +1588,95 @@ class NotiflowDatabaseTest {
         assertEquals(1, digestAfterThird.length())
         assertTrue(digestAfterThird.getJSONObject(0).getJSONArray("events").getJSONObject(0).getBoolean("digestRead"))
     }
+
+    @Test
+    fun dashboardMetricsCountsVisibleSilencedAllowedAndUnreadDigest() {
+        val now = System.currentTimeMillis()
+        val window = database.upsertWindow("com.example.chat", "Chat", "Work", now - 60_000, now + 60_000)
+        database.recordEvent(event("silenced-1", now - 40_000, "S1"), window, 0)
+        database.recordEvent(event("silenced-summary", now - 39_000, "Summary").copy(isGroupSummary = true), window, 0)
+        database.recordEvent(event("allowed-1", now - 30_000, "A1").copy(isBlocked = false), null, 0)
+        database.recordEvent(
+            event("history-allowed", now - 20_000, "H1").copy(isBlocked = false, isHistoryOnly = true),
+            null,
+            0
+        )
+
+        val metrics = database.getDashboardMetrics(now - 120_000)
+        assertEquals(1, metrics.silencedCount)
+        assertEquals(1, metrics.allowedCount)
+        assertEquals(1, metrics.unreviewedDigestCount)
+
+        database.markWindowsReviewed(listOf(window), now + 120_000)
+        val afterReview = database.getDashboardMetrics(now - 120_000)
+        assertEquals(1, afterReview.silencedCount)
+        assertEquals(1, afterReview.allowedCount)
+        assertEquals(0, afterReview.unreviewedDigestCount)
+    }
+
+    @Test
+    fun getDigestJsonGroupsMultipleWindowsAndPreservesOrderAcrossProfiles() {
+        val now = System.currentTimeMillis()
+        val base = now - 600_000
+        val windowIds = (0 until 5).map { idx ->
+            val userId = if (idx % 2 == 1) 10 else 0
+            val wId = database.upsertWindow(
+                "com.example.chat",
+                if (userId == 10) "Chat (Dual)" else "Chat",
+                "Rule $idx",
+                base + idx * 60_000,
+                base + idx * 60_000 + 30_000,
+                userId = userId
+            )
+            database.recordEvent(
+                event("w${idx}-old", base + idx * 60_000 + 1_000, "Old $idx").copy(
+                    userId = userId,
+                    category = if (idx == 2) "msg" else "status"
+                ),
+                wId,
+                0
+            )
+            database.recordEvent(
+                event("w${idx}-new", base + idx * 60_000 + 2_000, "New $idx").copy(
+                    userId = userId,
+                    category = "status"
+                ),
+                wId,
+                0
+            )
+            if (idx == 2) {
+                database.recordEvent(
+                    event("w2-summary", base + idx * 60_000 + 1_500, "Group summary").copy(
+                        userId = userId,
+                        isGroupSummary = true
+                    ),
+                    wId,
+                    0
+                )
+            }
+            wId
+        }
+        database.markWindowsReviewed(listOf(windowIds[0]), now)
+
+        val digest = JSONArray(database.getDigestJson(now))
+        assertEquals(5, digest.length())
+
+        // Ordered by end_ms DESC (idx 4 down to idx 0).
+        for (pos in 0 until 5) {
+            val expectedIdx = 4 - pos
+            val item = digest.getJSONObject(pos)
+            assertEquals(windowIds[expectedIdx], item.getLong("id"))
+            assertEquals(if (expectedIdx % 2 == 1) 10 else 0, item.getInt("userId"))
+            assertEquals(if (expectedIdx == 0) 0 else 2, item.getInt("unreadCount"))
+            assertEquals(expectedIdx == 0, item.getBoolean("reviewed"))
+            assertEquals(expectedIdx == 2, item.getBoolean("isPriority"))
+            val events = item.getJSONArray("events")
+            assertEquals(2, events.length())
+            assertEquals("New $expectedIdx", events.getJSONObject(0).getString("title"))
+            assertEquals("Old $expectedIdx", events.getJSONObject(1).getString("title"))
+            if (expectedIdx == 2) {
+                assertTrue(events.getJSONObject(0).getJSONArray("hiddenSummaryVersions").length() >= 1)
+            }
+        }
+    }
 }

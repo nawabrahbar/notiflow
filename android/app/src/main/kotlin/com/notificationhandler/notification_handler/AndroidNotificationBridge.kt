@@ -655,6 +655,26 @@ class AndroidNotificationBridge(
                     }
                 }
             }
+            "getDashboardMetrics" -> {
+                dbExecutor.execute {
+                    try {
+                        val metrics = scheduleStore.getDashboardMetrics()
+                        mainHandler.post {
+                            result.success(
+                                mapOf(
+                                    "silencedCount" to metrics.silencedCount,
+                                    "allowedCount" to metrics.allowedCount,
+                                    "unreviewedDigestCount" to metrics.unreviewedDigestCount
+                                )
+                            )
+                        }
+                    } catch (e: Exception) {
+                        mainHandler.post {
+                            result.error("DASHBOARD_METRICS_ERROR", "Could not load Dashboard metrics", e.message)
+                        }
+                    }
+                }
+            }
             "getBackupSnapshot" -> {
                 val categories = call.argument<List<String>>("categories")
                 val includeInsights = call.argument<Boolean>("includeInsights")

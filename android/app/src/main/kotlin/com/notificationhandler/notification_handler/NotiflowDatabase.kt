@@ -1372,6 +1372,32 @@ class NotiflowDatabase private constructor(context: Context, prepared: PreparedD
         arrayOf(startMs.toString(), nowMs.toString(), SUMMARY_SIBLING_MS.toString(), SUMMARY_SIBLING_MS.toString())
     ).use { it.moveToFirst(); it.getInt(0) }
 
+    data class DashboardMetrics(
+        val silencedCount: Int,
+        val allowedCount: Int,
+        val unreviewedDigestCount: Int
+    )
+
+    @Synchronized
+    internal fun getDashboardMetrics(sinceMs: Long): DashboardMetrics {
+        var silenced = 0
+        var allowed = 0
+        readableDatabase.rawQuery(
+            "SELECT " +
+                "COALESCE(SUM(CASE WHEN e.action != 'allowed' THEN 1 ELSE 0 END), 0), " +
+                "COALESCE(SUM(CASE WHEN e.action = 'allowed' AND e.history_only = 0 THEN 1 ELSE 0 END), 0) " +
+                "FROM notification_events e WHERE e.post_time_ms >= ? AND $visibleActivityRow",
+            arrayOf(sinceMs.toString(), SUMMARY_SIBLING_MS.toString(), SUMMARY_SIBLING_MS.toString())
+        ).use { c ->
+            if (c.moveToFirst()) {
+                silenced = c.getInt(0)
+                allowed = c.getInt(1)
+            }
+        }
+        val unreadDigest = widgetUnreadCount()
+        return DashboardMetrics(silenced, allowed, unreadDigest)
+    }
+
     /** Activity log JSON (newest first) in the shape the Flutter Activity screen expects. */
     @Synchronized
     fun getEventsJson(sinceMs: Long): String {
@@ -1451,9 +1477,22 @@ class NotiflowDatabase private constructor(context: Context, prepared: PreparedD
      */
     @Synchronized
     fun getDigestJson(nowMs: Long): String {
-        val windows = JSONArray()
         val db = readableDatabase
         val summaries = hiddenSummaryVersions(db, "e.window_id IS NOT NULL", emptyArray())
+        data class DigestWindowAcc(
+            val id: Long,
+            val packageName: String,
+            val userId: Int,
+            val appName: String,
+            val ruleName: String?,
+            val startMs: Long,
+            val endMs: Long,
+            val events: JSONArray = JSONArray(),
+            var priority: Boolean = false,
+            var unreadCount: Int = 0
+        )
+
+        val accumulators = LinkedHashMap<Long, DigestWindowAcc>()
         db.rawQuery(
             "SELECT w.id, w.package_name, w.app_name, w.rule_name, w.start_ms, w.end_ms, w.user_id " +
                 "FROM rule_windows w WHERE EXISTS (SELECT 1 FROM notification_events e " +
@@ -1462,41 +1501,55 @@ class NotiflowDatabase private constructor(context: Context, prepared: PreparedD
         ).use { c ->
             while (c.moveToNext()) {
                 val windowId = c.getLong(0)
-                val events = JSONArray()
-                var priority = false
-                var unreadCount = 0
-                db.rawQuery(
-                    "SELECT id, package_name, app_name, title, message, sub_text, category, post_time_ms, action, " +
-                        "reason, rule_name, time_window, window_id, conversation_key, delivery, history_only, digest_revision, digest_read, notification_key, user_id, activity_revision, " +
-                        "sender_name FROM notification_events " +
-                        "WHERE window_id = ? AND is_group_summary = 0 ORDER BY post_time_ms DESC, id DESC",
-                    arrayOf(windowId.toString())
-                ).use { ec ->
-                    while (ec.moveToNext()) {
-                        events.put(eventJson(ec).apply {
-                            put("digestRevision", ec.getLong(16))
-                            put("digestRead", ec.getInt(17) != 0)
-                            put("hiddenSummaryVersions", summaries[ec.getLong(0)] ?: JSONArray())
-                        })
-                        if (ec.getInt(17) == 0) unreadCount++
-                        if (isPriority(ec.getString(6) ?: "", ec.getString(13) ?: "")) priority = true
-                    }
-                }
-                windows.put(JSONObject().apply {
-                    put("id", windowId)
-                    put("packageName", c.getString(1))
-                    put("userId", c.getInt(6))
-                    put("appName", c.getString(2) ?: "")
-                    c.getString(3)?.takeIf { it.isNotBlank() }?.let { put("ruleName", it) }
-                    put("startMs", c.getLong(4))
-                    put("endMs", c.getLong(5))
-                    put("reviewed", unreadCount == 0)
-                    put("unreadCount", unreadCount)
-                    put("isPriority", priority)
-                    put("count", events.length())
-                    put("events", events)
-                })
+                accumulators[windowId] = DigestWindowAcc(
+                    id = windowId,
+                    packageName = c.getString(1),
+                    userId = c.getInt(6),
+                    appName = c.getString(2) ?: "",
+                    ruleName = c.getString(3)?.takeIf { it.isNotBlank() },
+                    startMs = c.getLong(4),
+                    endMs = c.getLong(5)
+                )
             }
+        }
+        if (accumulators.isEmpty()) return "[]"
+
+        db.rawQuery(
+            "SELECT id, package_name, app_name, title, message, sub_text, category, post_time_ms, action, " +
+                "reason, rule_name, time_window, window_id, conversation_key, delivery, history_only, digest_revision, digest_read, notification_key, user_id, activity_revision, " +
+                "sender_name FROM notification_events " +
+                "WHERE window_id IS NOT NULL AND is_group_summary = 0 ORDER BY post_time_ms DESC, id DESC",
+            null
+        ).use { ec ->
+            while (ec.moveToNext()) {
+                val acc = accumulators[ec.getLong(12)] ?: continue
+                acc.events.put(eventJson(ec).apply {
+                    put("digestRevision", ec.getLong(16))
+                    put("digestRead", ec.getInt(17) != 0)
+                    put("hiddenSummaryVersions", summaries[ec.getLong(0)] ?: JSONArray())
+                })
+                if (ec.getInt(17) == 0) acc.unreadCount++
+                if (isPriority(ec.getString(6) ?: "", ec.getString(13) ?: "")) acc.priority = true
+            }
+        }
+
+        val windows = JSONArray()
+        for (acc in accumulators.values) {
+            if (acc.events.length() == 0) continue
+            windows.put(JSONObject().apply {
+                put("id", acc.id)
+                put("packageName", acc.packageName)
+                put("userId", acc.userId)
+                put("appName", acc.appName)
+                acc.ruleName?.let { put("ruleName", it) }
+                put("startMs", acc.startMs)
+                put("endMs", acc.endMs)
+                put("reviewed", acc.unreadCount == 0)
+                put("unreadCount", acc.unreadCount)
+                put("isPriority", acc.priority)
+                put("count", acc.events.length())
+                put("events", acc.events)
+            })
         }
         return windows.toString()
     }
@@ -1822,7 +1875,15 @@ class NotiflowDatabase private constructor(context: Context, prepared: PreparedD
     )
 
     private fun queryDigestWindows(where: String, args: Array<String>): List<DueWindow> {
-        val result = mutableListOf<DueWindow>()
+        data class DueWindowAcc(
+            val id: Long,
+            val packageName: String,
+            val appName: String,
+            val endMs: Long,
+            val events: MutableList<DigestEventVersion> = mutableListOf()
+        )
+
+        val accumulators = LinkedHashMap<Long, DueWindowAcc>()
         readableDatabase.rawQuery(
             "SELECT w.id, w.package_name, w.app_name, w.end_ms, " +
                 "(SELECT COUNT(*) FROM notification_events e WHERE e.window_id = w.id AND e.is_group_summary = 0 AND e.digest_read = 0) AS cnt " +
@@ -1830,19 +1891,27 @@ class NotiflowDatabase private constructor(context: Context, prepared: PreparedD
             args
         ).use { c ->
             while (c.moveToNext()) {
-                val count = c.getInt(4)
-                if (count > 0) {
+                if (c.getInt(4) > 0) {
                     val id = c.getLong(0)
-                    val events = mutableListOf<DigestEventVersion>()
-                    readableDatabase.rawQuery(
-                        "SELECT id, digest_revision FROM notification_events WHERE window_id = ? AND is_group_summary = 0 AND digest_read = 0",
-                        arrayOf(id.toString())
-                    ).use { ec -> while (ec.moveToNext()) events.add(DigestEventVersion(ec.getLong(0), ec.getLong(1))) }
-                    result.add(DueWindow(id, c.getString(1), c.getString(2) ?: "", c.getLong(3), count, events))
+                    accumulators[id] = DueWindowAcc(id, c.getString(1), c.getString(2) ?: "", c.getLong(3))
                 }
             }
         }
-        return result
+        if (accumulators.isEmpty()) return emptyList()
+
+        readableDatabase.rawQuery(
+            "SELECT window_id, id, digest_revision FROM notification_events " +
+                "WHERE window_id IS NOT NULL AND is_group_summary = 0 AND digest_read = 0",
+            null
+        ).use { ec ->
+            while (ec.moveToNext()) {
+                val acc = accumulators[ec.getLong(0)] ?: continue
+                acc.events.add(DigestEventVersion(ec.getLong(1), ec.getLong(2)))
+            }
+        }
+        return accumulators.values
+            .filter { it.events.isNotEmpty() }
+            .map { DueWindow(it.id, it.packageName, it.appName, it.endMs, it.events.size, it.events) }
     }
 
     /** [state] is [DIGEST_SHOWN] or [DIGEST_SKIPPED] (toggle off or permission missing). */

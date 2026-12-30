@@ -656,6 +656,35 @@ class AndroidNotificationPlatform
     });
   }
 
+  /// Fetches aggregate Dashboard counts without transferring full Activity or Digest payloads.
+  static Future<DashboardMetrics?> fetchDashboardMetrics({
+    bool throwOnError = false,
+  }) async {
+    try {
+      final raw = await _channel.invokeMapMethod<Object?, Object?>(
+        'getDashboardMetrics',
+      );
+      if (raw == null) return null;
+      final silenced = (raw['silencedCount'] as num?)?.toInt();
+      final allowed = (raw['allowedCount'] as num?)?.toInt();
+      final unreadDigest = (raw['unreviewedDigestCount'] as num?)?.toInt();
+      if (silenced == null || allowed == null || unreadDigest == null) {
+        return null;
+      }
+      return DashboardMetrics(
+        silencedCount: silenced,
+        allowedCount: allowed,
+        unreviewedDigestCount: unreadDigest,
+      );
+    } on MissingPluginException {
+      return null;
+    } on Exception catch (error) {
+      if (throwOnError) rethrow;
+      debugPrint('Could not load Dashboard metrics: $error');
+      return null;
+    }
+  }
+
   /// Fetches the triage activity log JSON from the native Android store.
   static Future<List<Map<String, dynamic>>> fetchNativeActivityLog({
     bool throwOnError = false,
@@ -801,6 +830,18 @@ class AndroidNotificationPlatform
       // No-op when running in tests or non-Android platform
     }
   }
+}
+
+class DashboardMetrics {
+  const DashboardMetrics({
+    required this.silencedCount,
+    required this.allowedCount,
+    required this.unreviewedDigestCount,
+  });
+
+  final int silencedCount;
+  final int allowedCount;
+  final int unreviewedDigestCount;
 }
 
 class ActivityDeletionResult {

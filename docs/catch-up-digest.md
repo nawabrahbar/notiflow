@@ -73,6 +73,7 @@ When Notiflow silences an app during a rule window, the user has to open the Act
 - Stays completely silent when 0 unreviewed ended windows exist for that elapsed period. The former importance-only preference is ignored.
 - If **Daily Catch-up Summary** is toggled off or `POST_NOTIFICATIONS` is denied, non-empty due windows in that slot are marked `DIGEST_SKIPPED` (`2`) so they are not posted later, while still appearing in `Activity → Digest`. Otherwise Notiflow submits the notification on channel `catch_up_digest` (notification ID `7001`, `IMPORTANCE_DEFAULT`) and marks windows `DIGEST_SHOWN` (`1`) and advances the last-posted slot only after submission succeeds. Transient database or permission exceptions use bounded per-slot retries (`MAX_SLOT_RETRIES = 3`, cleared on Reset All) without consuming the slot prematurely.
 - Rescheduling daily or weekly summary alarms checks whether the most recent slot is overdue and eligible before replacing the pending alarm with the next future slot, and per-notification holds no longer reschedule summary alarms unnecessarily.
+- Digest loading batches window event reads into constant SQLite queries (`getDigestJson` and `queryDigestWindows`) instead of issuing one child query per rule window, and Dashboard fetches aggregate counts (`getDashboardMetrics`) while hidden tabs defer refreshes until opened.
 - Wording (`DigestPlanner.scheduledDigestText`, using `DateFormat.getTimeFormat(context)` for `<start> – <end>`):
   - Title: `Quiet summary · <start> – <end>`
   - Single app body: `<AppName>: <total> silenced`

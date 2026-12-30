@@ -303,7 +303,7 @@ class MainNavigationShellState extends State<MainNavigationShell>
   void _showPendingDigest() {
     openDigest();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _activityKey.currentState?.showDigest();
+      if (mounted) _activityKey.currentState?.showDigest(refresh: false);
     });
   }
 
@@ -378,8 +378,8 @@ class MainNavigationShellState extends State<MainNavigationShell>
 
   /// Opens the Activity tab with the Digest filter selected.
   void openDigest() {
+    _activityKey.currentState?.showDigest(refresh: false);
     switchTab(MainNavigationShell.activityTab);
-    _activityKey.currentState?.showDigest();
   }
 
   void openAllActivity() {

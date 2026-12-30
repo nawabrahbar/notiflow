@@ -469,6 +469,9 @@ class DashboardScreenState extends State<DashboardScreen>
   int? _allowedCount;
   bool _activityCountsUnavailable = false;
   int _activityLoadGeneration = 0;
+  bool _dashboardRefreshInFlight = false;
+  bool _dashboardRefreshPending = false;
+  bool _dashboardDirty = false;
   Insights? _insights;
   bool _fabExtended = true;
   bool _showHistoryApps = false;
@@ -500,15 +503,13 @@ class DashboardScreenState extends State<DashboardScreen>
     _scheduleRulesRefresh();
     if (_isHome) {
       AndroidNotificationPlatform.addActivityUpdatedListener(
-        _loadDigestSummary,
+        _onActivityUpdated,
       );
-      AndroidNotificationPlatform.addActivityUpdatedListener(_loadInsights);
-      AndroidNotificationPlatform.addActivityUpdatedListener(
-        _loadActivityCounts,
-      );
-      _loadDigestSummary();
-      _loadInsights();
-      _loadActivityCounts();
+      if (widget.isActive) {
+        unawaited(_requestDashboardRefresh());
+      } else {
+        _dashboardDirty = true;
+      }
     }
   }
 
@@ -519,13 +520,18 @@ class DashboardScreenState extends State<DashboardScreen>
     widget.repository.removeListener(_scheduleRulesRefresh);
     _rulesRefreshTimer?.cancel();
     AndroidNotificationPlatform.removeActivityUpdatedListener(
-      _loadDigestSummary,
-    );
-    AndroidNotificationPlatform.removeActivityUpdatedListener(_loadInsights);
-    AndroidNotificationPlatform.removeActivityUpdatedListener(
-      _loadActivityCounts,
+      _onActivityUpdated,
     );
     super.dispose();
+  }
+
+  void _onActivityUpdated() {
+    if (!_isHome || !mounted) return;
+    if (!widget.isActive || !_isForeground) {
+      _dashboardDirty = true;
+      return;
+    }
+    unawaited(_requestDashboardRefresh());
   }
 
   void _onInstalledAppsChanged() {
@@ -543,6 +549,13 @@ class DashboardScreenState extends State<DashboardScreen>
         oldWidget.isActive != widget.isActive ||
         oldWidget.view != widget.view) {
       _scheduleRulesRefresh();
+    }
+    if (_isHome &&
+        !oldWidget.isActive &&
+        widget.isActive &&
+        _dashboardDirty &&
+        !_dashboardRefreshInFlight) {
+      unawaited(_requestDashboardRefresh());
     }
   }
 
@@ -581,19 +594,85 @@ class DashboardScreenState extends State<DashboardScreen>
     if (state == AppLifecycleState.resumed) {
       _checkPermission();
       if (!_isHome && widget.isActive && mounted) setState(() {});
-      if (_isHome) _loadDigestSummary();
-      if (_isHome) _loadInsights();
-      if (_isHome) _loadActivityCounts();
+      if (_isHome) {
+        if (widget.isActive) {
+          unawaited(_requestDashboardRefresh());
+        } else {
+          _dashboardDirty = true;
+        }
+      }
     }
   }
 
   /// Reloads the digest overview, e.g. when the Dashboard tab is reselected.
-  Future<void> refreshDigest() async {
-    await Future.wait([
-      _loadDigestSummary(),
-      _loadInsights(),
-      _loadActivityCounts(),
-    ]);
+  Future<void> refreshDigest() => _requestDashboardRefresh();
+
+  Future<void> _requestDashboardRefresh() async {
+    if (!_isHome || !mounted) return;
+    if (_dashboardRefreshInFlight) {
+      _dashboardRefreshPending = true;
+      return;
+    }
+    _dashboardDirty = false;
+    _dashboardRefreshInFlight = true;
+    try {
+      do {
+        _dashboardRefreshPending = false;
+        await Future.wait([_loadDashboardMetrics(), _loadInsights()]);
+      } while (_dashboardRefreshPending &&
+          mounted &&
+          widget.isActive &&
+          _isForeground);
+      if (_dashboardRefreshPending &&
+          mounted &&
+          (!widget.isActive || !_isForeground)) {
+        _dashboardDirty = true;
+        _dashboardRefreshPending = false;
+      }
+    } finally {
+      _dashboardRefreshInFlight = false;
+    }
+  }
+
+  Future<void> _loadDashboardMetrics() async {
+    final activityGeneration = ++_activityLoadGeneration;
+    final digestVersion = ++_digestLoadVersion;
+    try {
+      final metrics = await AndroidNotificationPlatform.fetchDashboardMetrics(
+        throwOnError: true,
+      );
+      if (!mounted ||
+          activityGeneration != _activityLoadGeneration ||
+          digestVersion != _digestLoadVersion) {
+        return;
+      }
+      if (metrics != null) {
+        setState(() {
+          _silencedCount = metrics.silencedCount;
+          _allowedCount = metrics.allowedCount;
+          _activityCountsUnavailable = false;
+          _digestUnavailable = false;
+          _digestHasLoaded = true;
+          _unreviewedDigestCount = metrics.unreviewedDigestCount;
+        });
+        return;
+      }
+    } on Exception catch (error) {
+      debugPrint('Could not load Dashboard metrics: $error');
+      if (!mounted ||
+          activityGeneration != _activityLoadGeneration ||
+          digestVersion != _digestLoadVersion) {
+        return;
+      }
+      setState(() {
+        _silencedCount = null;
+        _allowedCount = null;
+        _activityCountsUnavailable = true;
+        _digestUnavailable = true;
+      });
+      return;
+    }
+    await Future.wait([_loadActivityCounts(), _loadDigestSummary()]);
   }
 
   Future<void> _loadActivityCounts() async {

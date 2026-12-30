@@ -473,7 +473,7 @@ These are low-effort changes, not substitutes for the higher-impact data work.
 
 #### AUD-PERF-001 — A single update can reload the entire Activity and Digest twice
 
-**Identified · High · L · Risk · High confidence in the work performed · Source + measured**
+**In progress (NF-043) · High · L · Risk · High confidence in the work performed · Source + measured**
 
 - **Trigger and impact:** Notification bursts with a long history. Dashboard
   and Activity can both fetch and decode complete histories even when hidden.
@@ -489,13 +489,23 @@ These are low-effort changes, not substitutes for the higher-impact data work.
 - **Recommendation:** Fetch aggregate Dashboard metrics, coalesce refreshes
   with at most one in flight and one trailing refresh, and mark inactive tabs
   dirty. Profile before adding paging or incremental indexes.
+- **Status update (`project-audit`, [NF-043](backlog.md#nf-043-reduce-redundant-activitydigest-refreshes-permanent-block-scanning-and-n1-digest-queries)):**
+  Added native aggregate `getDashboardMetrics` (`NotiflowDatabase` /
+  `AndroidNotificationBridge` / `AndroidNotificationPlatform`, falling back
+  when unmocked in legacy tests), collapsed Dashboard's three activity
+  listeners into one, marked hidden tabs dirty until activated/resumed,
+  coalesced Dashboard and Activity refreshes to at most one in flight plus one
+  trailing refresh, and avoided redundant reloads in `MainNavigationShell`
+  Digest opens. Added targeted Flutter and Android tests
+  (`batch7_performance_refresh_test.dart`, `NotiflowDatabaseTest.kt`);
+  automated execution and profiling remain pending.
 - **Verify:** Count bridge reads for a burst with Settings visible, then
   return to Activity. Compare frame times, memory and latest results against
   a full load, including unread pins, filters and version-safe deletion.
 
 #### AUD-PERF-002 — Permanent blocks can repeat an eight-day scan before hiding a notification
 
-**Identified · High · M · Risk · High confidence in operation count · Source**
+**In progress (NF-043) · High · M · Risk · High confidence in operation count · Source**
 
 - **Trigger and impact:** Repeated notifications for an always-blocked app.
   Each lookup can make 11,520 forward minute probes before Android is asked
@@ -508,12 +518,20 @@ These are low-effort changes, not substitutes for the higher-impact data work.
 - **Recommendation:** Short-circuit provably permanent cases or evaluate
   actual rule boundaries. Invalidate results on overrides, edits and clock
   changes. Preserve exceptions and Reset All synchronization.
+- **Status update (`project-audit`, [NF-043](backlog.md#nf-043-reduce-redundant-activitydigest-refreshes-permanent-block-scanning-and-n1-digest-queries)):**
+  Added 24×7 interval-coverage and allow-override overlap checks in
+  `NativeScheduleEvaluator.findSilencedWindow` to short-circuit provably
+  permanent blocks without minute scanning, updated `CachedWindow` in
+  `NativeScheduleStore` to cache provably permanent `null` windows when no
+  allow overrides exist, and invalidated shared window caches on Reset All.
+  Added targeted JVM tests (`SilencedWindowTest.kt`); automated execution and
+  latency measurement remain pending.
 - **Verify:** Count evaluations and separately measure callback-to-hide
   latency for permanent, overlapping, overnight and temporary-allow cases.
 
 #### AUD-PERF-003 — Digest issues one additional query per populated window
 
-**Identified · Medium · M · Risk · High confidence in query count · Source + SQLite model**
+**In progress (NF-043) · Medium · M · Risk · High confidence in query count · Source + SQLite model**
 
 - **Trigger and impact:** Even at the same event count, spreading messages
   across more rule windows adds cursor setup, sorting and serialization work
@@ -525,6 +543,13 @@ These are low-effort changes, not substitutes for the higher-impact data work.
 - **Recommendation:** Compare a single ordered read grouped by window with
   bounded batches. Retain event ordering, per-profile summary links, review
   revisions and unread counts. Measure before adding another index.
+- **Status update (`project-audit`, [NF-043](backlog.md#nf-043-reduce-redundant-activitydigest-refreshes-permanent-block-scanning-and-n1-digest-queries)):**
+  Batched `NotiflowDatabase.getDigestJson` into 3 constant queries and
+  `queryDigestWindows` into 2 constant queries using `LinkedHashMap` grouping,
+  preserving ordering, per-profile IDs, unread counts, priority flags, and
+  hidden summary versions. Added targeted Android test
+  (`NotiflowDatabaseTest.kt`); automated execution and query timing remain
+  pending.
 - **Verify:** Hold event count constant across 1, 50 and 500 windows. Compare
   query count, elapsed time, peak memory and complete JSON results.
 
@@ -1124,6 +1149,7 @@ and space constraints, not actual readability, focus order or OEM rendering.
 | 2026-12-30 | `project-audit` (NF-040) | Moved `AUD-A11Y-001`, `AUD-A11Y-003`, `AUD-SCALE-001`, `AUD-UI-001`, `AUD-UI-002`, `AUD-UX-001`, and `AUD-DOC-001` to **In progress (NF-040)** with accessibility, responsive layout, UI consistency, and doc fixes plus targeted Flutter tests awaiting automated/device verification. |
 | 2026-12-30 | `project-audit` (NF-041) | Moved `AUD-UX-002`, `AUD-A11Y-002`, `AUD-A11Y-004`, `AUD-SCALE-002`, and `AUD-SCALE-003` to **In progress (NF-041)** with App Details mute feedback/layout, switch hit bounds, tablet rail scrolling, and selection semantics plus targeted Flutter tests awaiting automated/device verification. |
 | 2026-12-30 | `project-audit` (NF-042) | Moved `AUD-TECH-001`, `AUD-TEST-001`, and `AUD-DOC-002` to **In progress (NF-042)** with startup recovery screen, CI native JVM test gate, and timing doc wording plus targeted Flutter tests awaiting automated/CI verification. |
+| 2026-12-30 | `project-audit` (NF-043) | Moved `AUD-PERF-001`, `AUD-PERF-002`, and `AUD-PERF-003` to **In progress (NF-043)** with coalesced tab refreshes, aggregate Dashboard metrics, permanent-block short-circuiting/null caching, and batched Digest queries plus targeted JVM/Android/Flutter tests awaiting automated/device verification. |
 
 **Lifecycle:** Identified → Approved → Backlogged → In progress → Resolved.
 Deferred and Rejected are explicit decisions, not deletion. Keep IDs stable.

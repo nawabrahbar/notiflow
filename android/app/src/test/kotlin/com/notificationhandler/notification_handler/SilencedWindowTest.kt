@@ -124,4 +124,117 @@ class SilencedWindowTest {
             java.util.TimeZone.setDefault(originalTz)
         }
     }
+
+    private fun utcAt(year: Int, month: Int, day: Int, hour: Int, minute: Int): Long =
+        Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC")).apply {
+            set(year, month, day, hour, minute, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+
+    @Test
+    fun permanentBlockShortCircuitsWithoutScanning() {
+        val originalTz = java.util.TimeZone.getDefault()
+        try {
+            java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("UTC"))
+            val wedTen = utcAt(2026, Calendar.JUNE, 10, 10, 0)
+
+            // 1. Single allDayBlock covering all 7 days
+            val allDayEv = evaluator(listOf(rule("r1", "allDayBlock", 0, 0, 23, 59)))
+            assertNull(allDayEv.findSilencedWindow("com.whatsapp", wedTen))
+            assertEquals(0, allDayEv.lastWindowProbeCount)
+
+            // 2. Overlapping blockDuring rules covering 24x7
+            val overlapEv = evaluator(
+                listOf(
+                    rule("r1", "blockDuring", 0, 0, 14, 0),
+                    rule("r2", "blockDuring", 13, 0, 23, 59)
+                )
+            )
+            assertNull(overlapEv.findSilencedWindow("com.whatsapp", wedTen))
+            assertEquals(0, overlapEv.lastWindowProbeCount)
+
+            // 3. Overnight + daytime pair covering 24x7
+            val overnightEv = evaluator(
+                listOf(
+                    rule("r1", "blockDuring", 20, 0, 8, 0),
+                    rule("r2", "blockDuring", 8, 0, 20, 0)
+                )
+            )
+            assertNull(overnightEv.findSilencedWindow("com.whatsapp", wedTen))
+            assertEquals(0, overnightEv.lastWindowProbeCount)
+
+            // 4. Strict Mode unmanaged app
+            val strictEv = NativeScheduleEvaluator().apply {
+                parsePayload("""{"unmanagedAppsUntouched": false, "managedApps": [], "schedules": [], "overrides": []}""")
+            }
+            assertNull(strictEv.findSilencedWindow("com.unmanaged.app", wedTen))
+            assertEquals(0, strictEv.lastWindowProbeCount)
+
+            // 5. allowDuring shadowed by a 24x7 block
+            val shadowedAllowEv = evaluator(
+                listOf(
+                    rule("r1", "allDayBlock", 0, 0, 23, 59),
+                    rule("r2", "allowDuring", 9, 0, 17, 0)
+                )
+            )
+            assertNull(shadowedAllowEv.findSilencedWindow("com.whatsapp", wedTen))
+            assertEquals(0, shadowedAllowEv.lastWindowProbeCount)
+        } finally {
+            java.util.TimeZone.setDefault(originalTz)
+        }
+    }
+
+    @Test
+    fun permanentBlockWithSurroundingAllowOverridesReturnsExactWindow() {
+        val originalTz = java.util.TimeZone.getDefault()
+        try {
+            java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("UTC"))
+            val wedEight = utcAt(2026, Calendar.JUNE, 10, 8, 0)
+            val wedNine = utcAt(2026, Calendar.JUNE, 10, 9, 0)
+            val wedTen = utcAt(2026, Calendar.JUNE, 10, 10, 0)
+            val wedElevenFiftyNine = utcAt(2026, Calendar.JUNE, 10, 11, 59)
+            val wedTwelve = utcAt(2026, Calendar.JUNE, 10, 12, 0)
+            val wedThirteen = utcAt(2026, Calendar.JUNE, 10, 13, 0)
+
+            val surroundedEv = evaluator(
+                listOf(rule("r1", "allDayBlock", 0, 0, 23, 59)),
+                overrides = """
+                    {"id": "ov1", "appId": "app_wa", "mode": "allow", "startMs": $wedEight, "endMs": $wedNine},
+                    {"id": "ov2", "appId": "global_allow", "mode": "allow", "startMs": $wedTwelve, "endMs": $wedThirteen}
+                """.trimIndent()
+            )
+            val window = surroundedEv.findSilencedWindow("com.whatsapp", wedTen)!!
+            assertEquals(wedNine, window.first)
+            assertEquals(wedElevenFiftyNine, window.second)
+
+            val futureOnlyEv = evaluator(
+                listOf(rule("r1", "allDayBlock", 0, 0, 23, 59)),
+                overrides = """{"id": "ov2", "appId": "global_allow", "mode": "allow", "startMs": $wedTwelve, "endMs": $wedThirteen}"""
+            )
+            assertNull(futureOnlyEv.findSilencedWindow("com.whatsapp", wedTen))
+            assertEquals(0, futureOnlyEv.lastWindowProbeCount)
+        } finally {
+            java.util.TimeZone.setDefault(originalTz)
+        }
+    }
+
+    @Test
+    fun partialWeekBlockStillReturnsFiniteWindow() {
+        val originalTz = java.util.TimeZone.getDefault()
+        try {
+            java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("UTC"))
+            val monToSat = """
+                {"id": "r1", "appId": "app_wa", "enabled": true, "mode": "allDayBlock",
+                 "startTime": {"hour": 0, "minute": 0}, "endTime": {"hour": 23, "minute": 59},
+                 "daysOfWeek": [1, 2, 3, 4, 5, 6]}
+            """.trimIndent()
+            val ev = evaluator(listOf(monToSat))
+            // 2026-06-10 is Wednesday; Monday is 2026-06-08; Saturday is 2026-06-13
+            val window = ev.findSilencedWindow("com.whatsapp", utcAt(2026, Calendar.JUNE, 10, 10, 0))!!
+            assertEquals(utcAt(2026, Calendar.JUNE, 8, 0, 0), window.first)
+            assertEquals(utcAt(2026, Calendar.JUNE, 13, 23, 59), window.second)
+        } finally {
+            java.util.TimeZone.setDefault(originalTz)
+        }
+    }
 }

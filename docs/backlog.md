@@ -882,6 +882,34 @@ TalkBack and manual device interaction were not exercised in this pass.
 - **Verification:** Targeted Flutter regression test (`startup_recovery_test.dart`)
   was added. Automated execution and CI run verification remain pending.
 
+### NF-043: Reduce redundant Activity/Digest refreshes, permanent-block scanning, and N+1 Digest queries
+
+- **Status:** In progress
+- **Priority:** High
+- **Audit findings:** [AUD-PERF-001](project-audit.md#aud-perf-001--a-single-update-can-reload-the-entire-activity-and-digest-twice),
+  [AUD-PERF-002](project-audit.md#aud-perf-002--permanent-blocks-can-repeat-an-eight-day-scan-before-hiding-a-notification),
+  [AUD-PERF-003](project-audit.md#aud-perf-003--digest-issues-one-additional-query-per-populated-window)
+- **Implemented on `project-audit`:**
+  - `AUD-PERF-001`: Added native aggregate `getDashboardMetrics` (silenced,
+    allowed, and unread Digest counts) and `DashboardMetrics` platform helper
+    with legacy fallback for existing tests. Consolidated Dashboard's three
+    activity listeners into one, deferred hidden-tab refreshes as dirty until
+    resumed/activated, coalesced both Dashboard and Activity reloads to at most
+    one in flight plus one trailing refresh, and removed redundant Digest
+    reloads in `MainNavigationShell`.
+  - `AUD-PERF-002`: Added 24×7 interval-coverage and allow-override checks in
+    `NativeScheduleEvaluator.findSilencedWindow` to short-circuit provably
+    permanent blocks without 8-day minute scans, cached provably permanent
+    `null` windows in `NativeScheduleStore.CachedWindow` (when no allow
+    overrides exist), and invalidated shared window caches on Reset All.
+  - `AUD-PERF-003`: Batched `NotiflowDatabase.getDigestJson` (3 constant
+    queries) and `queryDigestWindows` (2 constant queries) using
+    `LinkedHashMap` grouping while preserving window/event ordering, profile
+    IDs, unread counts, priority flags, and hidden summary versions.
+- **Verification:** Targeted JVM (`SilencedWindowTest.kt`), Android
+  (`NotiflowDatabaseTest.kt`), and Flutter (`batch7_performance_refresh_test.dart`)
+  tests were added. Automated execution and profiling on device remain pending.
+
 ## Feature roadmap (from Feature_To-Do_List)
 
 ### NF-029: Focus Sessions With Goal
