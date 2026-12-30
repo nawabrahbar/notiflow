@@ -38,6 +38,24 @@ class NativeSyncException implements Exception {
   String toString() => 'NativeSyncException: $cause';
 }
 
+/// Thrown when a selective backup restore failed and rolling back the
+/// partially written configuration also failed.
+class BackupRollbackException implements Exception {
+  final Object cause;
+  final Object rollbackCause;
+  const BackupRollbackException({
+    required this.cause,
+    required this.rollbackCause,
+  });
+
+  String get userMessage =>
+      'Import failed and previous settings could not be fully restored. Review your rules and settings.';
+
+  @override
+  String toString() =>
+      'BackupRollbackException: restore failed ($cause), rollback failed ($rollbackCause)';
+}
+
 class _MutationQueue {
   Future<void>? _pending;
 
@@ -572,59 +590,123 @@ class ScheduleRepository extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> deleteAppCategory(String id) async {
-    if (id == allAppsCategoryItem.id) {
-      throw ArgumentError('All apps cannot be deleted');
+  Future<void> _restoreOptionalPrefString(
+    SharedPreferences prefs,
+    String key,
+    String? previous,
+  ) async {
+    if (previous == null) {
+      await prefs.remove(key);
+    } else {
+      await prefs.setString(key, previous);
     }
-    final exists = _managedCategories.any((c) => c.id == id);
-    if (!exists) return;
-    final updatedCategories = _managedCategories
-        .where((c) => c.id != id)
-        .toList();
-    final updatedAssignments = Map<String, String>.of(_appCategories)
-      ..removeWhere((_, catId) => catId == id);
-    final prefs = await SharedPreferences.getInstance();
-    if (!await prefs.setString(
-      _keyManagedAppCategories,
-      jsonEncode(updatedCategories.map((c) => c.toJson()).toList()),
-    )) {
-      throw StateError('Could not save app categories');
-    }
-    if (!await prefs.setString(
-      _keyAppCategories,
-      jsonEncode(updatedAssignments),
-    )) {
-      throw StateError('Could not update app category assignments');
-    }
-    _managedCategories = updatedCategories;
-    _appCategories = updatedAssignments;
-    notifyListeners();
   }
 
-  Future<void> restoreDefaultAppCategories() async {
-    final defaults = List<AppCategoryItem>.of(defaultAssignableAppCategories);
-    final validIds = {for (final c in defaults) c.id};
-    final updatedAssignments = Map<String, String>.of(_appCategories)
-      ..removeWhere((_, catId) => !validIds.contains(catId));
-    final prefs = await SharedPreferences.getInstance();
-    if (!await prefs.remove(_keyManagedAppCategories)) {
-      throw StateError('Could not restore default app categories');
-    }
-    if (!await prefs.setString(
-      _keyAppCategories,
-      jsonEncode(updatedAssignments),
-    )) {
-      throw StateError('Could not update app category assignments');
-    }
-    if (!await prefs.remove(_keyCategorySort)) {
-      throw StateError('Could not restore default category order');
-    }
-    _categorySort = AppCategorySort.defaultOrder;
-    _customCategoryOrder = const [];
-    _managedCategories = defaults;
-    _appCategories = updatedAssignments;
-    notifyListeners();
-  }
+  Future<void> deleteAppCategory(String id) =>
+      _serializeConfigurationWrite(() async {
+        if (id == allAppsCategoryItem.id) {
+          throw ArgumentError('All apps cannot be deleted');
+        }
+        final exists = _managedCategories.any((c) => c.id == id);
+        if (!exists) return;
+        final updatedCategories = _managedCategories
+            .where((c) => c.id != id)
+            .toList();
+        final updatedAssignments = Map<String, String>.of(_appCategories)
+          ..removeWhere((_, catId) => catId == id);
+        final prefs = await SharedPreferences.getInstance();
+        final previousCategories = prefs.getString(_keyManagedAppCategories);
+        if (!await prefs.setString(
+          _keyManagedAppCategories,
+          jsonEncode(updatedCategories.map((c) => c.toJson()).toList()),
+        )) {
+          throw StateError('Could not save app categories');
+        }
+        try {
+          if (!await prefs.setString(
+            _keyAppCategories,
+            jsonEncode(updatedAssignments),
+          )) {
+            throw StateError('Could not update app category assignments');
+          }
+        } catch (_) {
+          try {
+            await _restoreOptionalPrefString(
+              prefs,
+              _keyManagedAppCategories,
+              previousCategories,
+            );
+          } catch (rollbackError) {
+            debugPrint(
+              'Could not roll back app categories after assignment failure: $rollbackError',
+            );
+          }
+          rethrow;
+        }
+        _managedCategories = updatedCategories;
+        _appCategories = updatedAssignments;
+        notifyListeners();
+      });
+
+  Future<void> restoreDefaultAppCategories() =>
+      _serializeConfigurationWrite(() async {
+        final defaults = List<AppCategoryItem>.of(
+          defaultAssignableAppCategories,
+        );
+        final validIds = {for (final c in defaults) c.id};
+        final updatedAssignments = Map<String, String>.of(_appCategories)
+          ..removeWhere((_, catId) => !validIds.contains(catId));
+        final prefs = await SharedPreferences.getInstance();
+        final previousCategories = prefs.getString(_keyManagedAppCategories);
+        final previousAssignments = prefs.getString(_keyAppCategories);
+        final previousSort = prefs.getString(_keyCategorySort);
+        if (!await prefs.remove(_keyManagedAppCategories)) {
+          throw StateError('Could not restore default app categories');
+        }
+        var assignmentsWritten = false;
+        try {
+          if (!await prefs.setString(
+            _keyAppCategories,
+            jsonEncode(updatedAssignments),
+          )) {
+            throw StateError('Could not update app category assignments');
+          }
+          assignmentsWritten = true;
+          if (!await prefs.remove(_keyCategorySort)) {
+            throw StateError('Could not restore default category order');
+          }
+        } catch (_) {
+          try {
+            await _restoreOptionalPrefString(
+              prefs,
+              _keyManagedAppCategories,
+              previousCategories,
+            );
+            if (assignmentsWritten) {
+              await _restoreOptionalPrefString(
+                prefs,
+                _keyAppCategories,
+                previousAssignments,
+              );
+            }
+            await _restoreOptionalPrefString(
+              prefs,
+              _keyCategorySort,
+              previousSort,
+            );
+          } catch (rollbackError) {
+            debugPrint(
+              'Could not roll back default app category restoration: $rollbackError',
+            );
+          }
+          rethrow;
+        }
+        _categorySort = AppCategorySort.defaultOrder;
+        _customCategoryOrder = const [];
+        _managedCategories = defaults;
+        _appCategories = updatedAssignments;
+        notifyListeners();
+      });
 
   /// Formats a [TimeOfDayValue] adhering to the user's 12h or 24h preference.
   String formatTime(TimeOfDayValue time) {
@@ -859,9 +941,11 @@ class ScheduleRepository extends ChangeNotifier {
 
   /// Updates whether 24-hour time format is used across the app.
   Future<void> setUse24HourFormat(bool value) async {
-    _use24HourFormat = value;
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool(_keyUse24HourFormat, value);
+    if (!await prefs.setBool(_keyUse24HourFormat, value)) {
+      throw StateError('Could not save time format preference.');
+    }
+    _use24HourFormat = value;
     notifyListeners();
   }
 
@@ -876,37 +960,57 @@ class ScheduleRepository extends ChangeNotifier {
         'Overnight start and end times must be valid minutes at least $minOvernightGapMinutes minutes apart.',
       );
     }
+    final prefs = await SharedPreferences.getInstance();
+    final previousStart = prefs.getInt(prefOvernightStartMinutesKey);
+    if (!await prefs.setInt(prefOvernightStartMinutesKey, startMinutes)) {
+      throw StateError('Could not save overnight start time.');
+    }
+    if (!await prefs.setInt(prefOvernightEndMinutesKey, endMinutes)) {
+      try {
+        if (previousStart == null) {
+          await prefs.remove(prefOvernightStartMinutesKey);
+        } else {
+          await prefs.setInt(prefOvernightStartMinutesKey, previousStart);
+        }
+      } catch (rollbackError) {
+        debugPrint('Could not roll back overnight start time: $rollbackError');
+      }
+      throw StateError('Could not save overnight end time.');
+    }
     _overnightStartMinutes = startMinutes;
     _overnightEndMinutes = endMinutes;
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setInt(prefOvernightStartMinutesKey, startMinutes);
-    await prefs.setInt(prefOvernightEndMinutesKey, endMinutes);
     notifyListeners();
   }
 
   /// Updates whether unmanaged apps pass through untouched.
   Future<void> setUnmanagedAppsUntouched(bool value) async {
-    _unmanagedAppsUntouched = value;
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool(_keyUnmanagedUntouched, value);
+    if (!await prefs.setBool(_keyUnmanagedUntouched, value)) {
+      throw StateError('Could not save unmanaged-apps preference.');
+    }
+    _unmanagedAppsUntouched = value;
     notifyListeners();
     await _syncToNative();
   }
 
   /// Updates emergency VIP bypass setting.
   Future<void> setVipEmergencyBypass(bool value) async {
-    _vipEmergencyBypass = value;
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool(_keyVipBypass, value);
+    if (!await prefs.setBool(_keyVipBypass, value)) {
+      throw StateError('Could not save VIP bypass preference.');
+    }
+    _vipEmergencyBypass = value;
     notifyListeners();
     await _syncToNative();
   }
 
   /// Updates default schedule mode for newly discovered apps.
   Future<void> setDefaultScheduleMode(String mode) async {
-    _defaultScheduleMode = mode;
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_keyDefaultScheduleMode, mode);
+    if (!await prefs.setString(_keyDefaultScheduleMode, mode)) {
+      throw StateError('Could not save default schedule mode.');
+    }
+    _defaultScheduleMode = mode;
     notifyListeners();
   }
 
@@ -2313,30 +2417,10 @@ class ScheduleRepository extends ChangeNotifier {
         _promoteHistoryApp(rule.appId);
       }
       _ensureDefaultTemplate();
-      await _persist();
-      if (selection.importAppCategories) {
-        if (!await prefs.setString(
-              _keyManagedAppCategories,
-              jsonEncode(
-                _managedCategories
-                    .map((category) => category.toJson())
-                    .toList(),
-              ),
-            ) ||
-            !await prefs.setString(
-              _keyAppCategories,
-              jsonEncode(_appCategories),
-            )) {
-          throw StateError('Could not persist restored App categories.');
-        }
-      }
-      await prefs.setBool(_keyUnmanagedUntouched, _unmanagedAppsUntouched);
-      await prefs.setBool(_keyVipBypass, _vipEmergencyBypass);
-      await prefs.setString(_keyDefaultScheduleMode, _defaultScheduleMode);
-      await prefs.setBool(_keyUse24HourFormat, _use24HourFormat);
-      await prefs.setInt(prefOvernightStartMinutesKey, _overnightStartMinutes);
-      await prefs.setInt(prefOvernightEndMinutesKey, _overnightEndMinutes);
-      await _syncToNative();
+
+      // Commit optional native Activity/Insights data before persisting or
+      // activating rules so a failed optional write never cancels or releases
+      // live held notifications.
       if (activityPackages.isNotEmpty || insightsPackages.isNotEmpty) {
         final snapshot = <String, dynamic>{};
         if (activity != null) snapshot['activity'] = activity;
@@ -2350,7 +2434,158 @@ class ScheduleRepository extends ChangeNotifier {
           insightsReplace: selection.insightsMode == BackupDataMode.replace,
         );
       }
+
+      final previousManagedCategoriesPref = prefs.getString(
+        _keyManagedAppCategories,
+      );
+      final previousAppCategoriesPref = prefs.getString(_keyAppCategories);
+      final previousUnmanagedPref = prefs.getBool(_keyUnmanagedUntouched);
+      final previousVipBypassPref = prefs.getBool(_keyVipBypass);
+      final previousDefaultModePref = prefs.getString(_keyDefaultScheduleMode);
+      final previousUse24HourPref = prefs.getBool(_keyUse24HourFormat);
+      final previousOvernightStartPref = prefs.getInt(
+        prefOvernightStartMinutesKey,
+      );
+      final previousOvernightEndPref = prefs.getInt(prefOvernightEndMinutesKey);
+
+      var wroteFlutterPrefs = false;
+      var attemptedNativeSync = false;
+      try {
+        await _serializeConfigurationWrite(() async {
+          wroteFlutterPrefs = true;
+          await _writeConfigurationPrefsUnlocked(prefs);
+          if (selection.importAppCategories) {
+            if (!await prefs.setString(
+                  _keyManagedAppCategories,
+                  jsonEncode(
+                    _managedCategories
+                        .map((category) => category.toJson())
+                        .toList(),
+                  ),
+                ) ||
+                !await prefs.setString(
+                  _keyAppCategories,
+                  jsonEncode(_appCategories),
+                )) {
+              throw StateError('Could not persist restored App categories.');
+            }
+          }
+          if (selection.importSettings) {
+            if (!await prefs.setBool(
+                  _keyUnmanagedUntouched,
+                  _unmanagedAppsUntouched,
+                ) ||
+                !await prefs.setBool(_keyVipBypass, _vipEmergencyBypass) ||
+                !await prefs.setString(
+                  _keyDefaultScheduleMode,
+                  _defaultScheduleMode,
+                ) ||
+                !await prefs.setBool(_keyUse24HourFormat, _use24HourFormat) ||
+                !await prefs.setInt(
+                  prefOvernightStartMinutesKey,
+                  _overnightStartMinutes,
+                ) ||
+                !await prefs.setInt(
+                  prefOvernightEndMinutesKey,
+                  _overnightEndMinutes,
+                )) {
+              throw StateError('Could not persist restored settings.');
+            }
+          }
+          notifyListeners();
+          attemptedNativeSync = true;
+          await _syncToNativeUnlocked();
+        });
+      } catch (error) {
+        _managedApps = oldApps;
+        _managedCategories = oldCategories;
+        _appCategories = oldAssignments;
+        _schedules = oldRules;
+        _ruleTemplates = oldTemplates;
+        _globalVips = oldGlobalVips;
+        _overrides = oldOverrides;
+        _unmanagedAppsUntouched = oldUnmanagedAppsUntouched;
+        _vipEmergencyBypass = oldVipEmergencyBypass;
+        _defaultScheduleMode = oldDefaultScheduleMode;
+        _use24HourFormat = oldUse24HourFormat;
+        _overnightStartMinutes = oldOvernightStartMinutes;
+        _overnightEndMinutes = oldOvernightEndMinutes;
+        if (wroteFlutterPrefs) {
+          try {
+            await _serializeConfigurationWrite(() async {
+              if (selection.importAppCategories) {
+                await _restoreOptionalPrefString(
+                  prefs,
+                  _keyManagedAppCategories,
+                  previousManagedCategoriesPref,
+                );
+                await _restoreOptionalPrefString(
+                  prefs,
+                  _keyAppCategories,
+                  previousAppCategoriesPref,
+                );
+              }
+              if (selection.importSettings) {
+                if (previousUnmanagedPref == null) {
+                  await prefs.remove(_keyUnmanagedUntouched);
+                } else {
+                  await prefs.setBool(
+                    _keyUnmanagedUntouched,
+                    previousUnmanagedPref,
+                  );
+                }
+                if (previousVipBypassPref == null) {
+                  await prefs.remove(_keyVipBypass);
+                } else {
+                  await prefs.setBool(_keyVipBypass, previousVipBypassPref);
+                }
+                await _restoreOptionalPrefString(
+                  prefs,
+                  _keyDefaultScheduleMode,
+                  previousDefaultModePref,
+                );
+                if (previousUse24HourPref == null) {
+                  await prefs.remove(_keyUse24HourFormat);
+                } else {
+                  await prefs.setBool(
+                    _keyUse24HourFormat,
+                    previousUse24HourPref,
+                  );
+                }
+                if (previousOvernightStartPref == null) {
+                  await prefs.remove(prefOvernightStartMinutesKey);
+                } else {
+                  await prefs.setInt(
+                    prefOvernightStartMinutesKey,
+                    previousOvernightStartPref,
+                  );
+                }
+                if (previousOvernightEndPref == null) {
+                  await prefs.remove(prefOvernightEndMinutesKey);
+                } else {
+                  await prefs.setInt(
+                    prefOvernightEndMinutesKey,
+                    previousOvernightEndPref,
+                  );
+                }
+              }
+              await _writeConfigurationPrefsUnlocked(prefs);
+              notifyListeners();
+              if (attemptedNativeSync) {
+                await _syncToNativeUnlocked();
+              }
+            });
+          } catch (rollbackError) {
+            throw BackupRollbackException(
+              cause: error,
+              rollbackCause: rollbackError,
+            );
+          }
+        }
+        rethrow;
+      }
     } catch (error) {
+      if (error is BackupRollbackException) rethrow;
       _managedApps = oldApps;
       _managedCategories = oldCategories;
       _appCategories = oldAssignments;
@@ -2364,37 +2599,6 @@ class ScheduleRepository extends ChangeNotifier {
       _use24HourFormat = oldUse24HourFormat;
       _overnightStartMinutes = oldOvernightStartMinutes;
       _overnightEndMinutes = oldOvernightEndMinutes;
-      try {
-        if (selection.importAppCategories) {
-          if (!await prefs.setString(
-                _keyManagedAppCategories,
-                jsonEncode(
-                  oldCategories.map((category) => category.toJson()).toList(),
-                ),
-              ) ||
-              !await prefs.setString(
-                _keyAppCategories,
-                jsonEncode(oldAssignments),
-              )) {
-            throw StateError('Could not roll back App categories.');
-          }
-        }
-        await _persist();
-        await prefs.setBool(_keyUnmanagedUntouched, oldUnmanagedAppsUntouched);
-        await prefs.setBool(_keyVipBypass, oldVipEmergencyBypass);
-        await prefs.setString(_keyDefaultScheduleMode, oldDefaultScheduleMode);
-        await prefs.setBool(_keyUse24HourFormat, oldUse24HourFormat);
-        await prefs.setInt(
-          prefOvernightStartMinutesKey,
-          oldOvernightStartMinutes,
-        );
-        await prefs.setInt(prefOvernightEndMinutesKey, oldOvernightEndMinutes);
-        await _syncToNative();
-      } catch (rollbackError) {
-        throw StateError(
-          'Restore failed ($error), and configuration rollback failed ($rollbackError).',
-        );
-      }
       rethrow;
     }
     return SelectiveBackupResult(
@@ -2802,21 +3006,20 @@ class ScheduleRepository extends ChangeNotifier {
 
   Future<void> _persist() => _serializeConfigurationWrite(_persistUnlocked);
 
-  Future<void> _persistUnlocked() async {
-    final prefs = await SharedPreferences.getInstance();
+  Future<void> _writeConfigurationPrefsUnlocked(SharedPreferences prefs) async {
     await _discardLegacySenderRules(prefs);
 
+    final previousManagedApps = prefs.getString(_keyManagedApps);
+    final previousSchedules = prefs.getString(_keySchedules);
+    final previousTemplates = prefs.getString(_keyRuleTemplates);
+    final previousOverrides = prefs.getString(_keyOverrides);
+    final previousVipState = prefs.getString(_keyVipState);
+
     final appsJson = jsonEncode(_managedApps.map((a) => a.toJson()).toList());
-    await prefs.setString(_keyManagedApps, appsJson);
-
     final rulesJson = jsonEncode(_schedules.map((r) => r.toJson()).toList());
-    await prefs.setString(_keySchedules, rulesJson);
-
     final templatesJson = jsonEncode(
       _ruleTemplates.map((t) => t.toJson()).toList(),
     );
-    await prefs.setString(_keyRuleTemplates, templatesJson);
-
     final overridesJson = jsonEncode(
       _overrides.values
           .where(
@@ -2828,11 +3031,72 @@ class ScheduleRepository extends ChangeNotifier {
           .map((o) => o.toJson())
           .toList(),
     );
-    await prefs.setString(_keyOverrides, overridesJson);
+    final vipJson = _encodeVipState(_globalVips);
 
-    if (!await prefs.setString(_keyVipState, _encodeVipState(_globalVips))) {
-      throw StateError('Could not save VIP data.');
+    var stage = 0;
+    try {
+      if (!await prefs.setString(_keyManagedApps, appsJson)) {
+        throw StateError('Could not save managed apps.');
+      }
+      stage = 1;
+      if (!await prefs.setString(_keySchedules, rulesJson)) {
+        throw StateError('Could not save schedule rules.');
+      }
+      stage = 2;
+      if (!await prefs.setString(_keyRuleTemplates, templatesJson)) {
+        throw StateError('Could not save rule templates.');
+      }
+      stage = 3;
+      if (!await prefs.setString(_keyOverrides, overridesJson)) {
+        throw StateError('Could not save temporary overrides.');
+      }
+      stage = 4;
+      if (!await prefs.setString(_keyVipState, vipJson)) {
+        throw StateError('Could not save VIP data.');
+      }
+    } catch (_) {
+      try {
+        if (stage >= 4) {
+          await _restoreOptionalPrefString(
+            prefs,
+            _keyOverrides,
+            previousOverrides,
+          );
+        }
+        if (stage >= 3) {
+          await _restoreOptionalPrefString(
+            prefs,
+            _keyRuleTemplates,
+            previousTemplates,
+          );
+        }
+        if (stage >= 2) {
+          await _restoreOptionalPrefString(
+            prefs,
+            _keySchedules,
+            previousSchedules,
+          );
+        }
+        if (stage >= 1) {
+          await _restoreOptionalPrefString(
+            prefs,
+            _keyManagedApps,
+            previousManagedApps,
+          );
+        }
+        await _restoreOptionalPrefString(prefs, _keyVipState, previousVipState);
+      } catch (rollbackError) {
+        debugPrint(
+          'Could not roll back partial configuration write: $rollbackError',
+        );
+      }
+      rethrow;
     }
+  }
+
+  Future<void> _persistUnlocked() async {
+    final prefs = await SharedPreferences.getInstance();
+    await _writeConfigurationPrefsUnlocked(prefs);
 
     notifyListeners();
     try {

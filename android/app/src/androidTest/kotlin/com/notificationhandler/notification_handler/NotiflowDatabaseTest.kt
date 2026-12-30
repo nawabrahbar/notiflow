@@ -1484,4 +1484,108 @@ class NotiflowDatabaseTest {
             now
         )
     }
+
+    @Test
+    fun suppressedGroupSummaryExcludedFromPortableBackupUntilNewRevision() {
+        val now = System.currentTimeMillis()
+        database.recordEvent(
+            event("sum-key", now - 2_000, "2 messages").copy(isGroupSummary = true),
+            null,
+            now - 2_000
+        )
+        database.recordEvent(
+            event("msg-key", now - 1_500, "Hello").copy(isGroupSummary = false),
+            null,
+            now - 1_500
+        )
+        val rows = JSONArray(database.getEventsJson(0))
+        val msgRow = (0 until rows.length()).map { rows.getJSONObject(it) }
+            .single { it.getString("title") == "Hello" }
+        val deletion = database.deleteActivityEventVersions(listOf(activityVersion(msgRow)))
+        assertEquals(1, deletion.deletedIds.size)
+
+        // Suppressed summary must be excluded from exported events and ranges.
+        val snapshot = org.json.JSONObject(database.getBackupSnapshot(setOf("silenced"), false, now))
+        val activity = snapshot.getJSONObject("activity")
+        assertEquals(0, activity.getJSONArray("events").length())
+        assertEquals(0, activity.getJSONArray("ranges").length())
+
+        // Restoring into an empty DB must not resurrect the hidden summary.
+        database.resetAllData()
+        database.restoreBackupSnapshot(
+            snapshot.toString(),
+            setOf("com.example.chat"),
+            setOf("silenced"),
+            false,
+            emptySet(),
+            false,
+            now
+        )
+        assertEquals(0, JSONArray(database.getEventsJson(0)).length())
+
+        // A genuinely newer summary revision is exported normally.
+        database.recordEvent(
+            event("sum-key-2", now - 500, "3 messages").copy(isGroupSummary = true),
+            null,
+            now - 500
+        )
+        val newerSnapshot = org.json.JSONObject(database.getBackupSnapshot(setOf("silenced"), false, now))
+        assertEquals(1, newerSnapshot.getJSONObject("activity").getJSONArray("events").length())
+    }
+
+    @Test
+    fun secondMergeRestoresMissingDigestAssociationWithoutOverwritingLocalReview() {
+        val now = System.currentTimeMillis()
+        val window = database.upsertWindow("com.example.chat", "Chat", "Work", now - 180_000, now - 120_000)
+        database.recordEvent(event("digest-msg", now - 150_000, "Silenced ping"), window, now - 150_000)
+
+        val snapshot = database.getBackupSnapshot(setOf("silenced", "digest"), false, now)
+        database.resetAllData()
+
+        // First merge: Silenced only (no Digest window link yet).
+        database.restoreBackupSnapshot(
+            snapshot,
+            setOf("com.example.chat"),
+            setOf("silenced"),
+            false,
+            emptySet(),
+            false,
+            now
+        )
+        assertEquals(1, JSONArray(database.getEventsJson(0)).length())
+        assertEquals(0, JSONArray(database.getDigestJson(now)).length())
+
+        // Second merge: Digest from the same snapshot reconnects the existing event.
+        database.restoreBackupSnapshot(
+            snapshot,
+            setOf("com.example.chat"),
+            setOf("digest"),
+            false,
+            emptySet(),
+            false,
+            now
+        )
+        assertEquals(1, JSONArray(database.getEventsJson(0)).length())
+        val digest = JSONArray(database.getDigestJson(now))
+        assertEquals(1, digest.length())
+        val digestEvents = digest.getJSONObject(0).getJSONArray("events")
+        assertEquals(1, digestEvents.length())
+        assertFalse(digestEvents.getJSONObject(0).getBoolean("digestRead"))
+
+        // Mark read locally, then merge a third time — local read state must survive.
+        val windowId = digest.getJSONObject(0).getLong("id")
+        database.markWindowsReviewed(listOf(windowId), now)
+        database.restoreBackupSnapshot(
+            snapshot,
+            setOf("com.example.chat"),
+            setOf("digest"),
+            false,
+            emptySet(),
+            false,
+            now
+        )
+        val digestAfterThird = JSONArray(database.getDigestJson(now))
+        assertEquals(1, digestAfterThird.length())
+        assertTrue(digestAfterThird.getJSONObject(0).getJSONArray("events").getJSONObject(0).getBoolean("digestRead"))
+    }
 }

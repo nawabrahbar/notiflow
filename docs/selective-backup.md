@@ -147,6 +147,15 @@ underlying event and relationship are required for an accurate restore.
 Digest exports retain each included event's read state. Older backups without
 that field use the window's reviewed state. Digest export continues to include
 ended windows only; an active window is not included until its release minute.
+Suppressed group-summary revisions are excluded from exported Activity events
+and coverage ranges so previously hidden summaries do not reappear on restore,
+while genuinely newer revisions export normally. Merging Digest from the same
+backup after an earlier Silenced-only import reconnects an existing unlinked
+event (`window_id IS NULL`) to its restored Digest window without overwriting
+existing links or newer local review state. Optional Activity and Insights
+writes commit before Flutter rule activation so a failed optional restore does
+not prematurely cancel or release live notifications, and Settings keys are
+written only when Settings is selected for import.
 
 Backup sheets share their heading, section heading, panel, and action styles
 with the applicable Clear Activity and Move In sheet elements.

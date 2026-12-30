@@ -979,7 +979,12 @@ Future<bool> importSelectiveBackupWithUi(
     return true;
   } catch (error, stackTrace) {
     debugPrint('Backup import failed (${error.runtimeType}).\n$stackTrace');
-    toastFailure(error is FormatException ? error.message : 'Import failed');
+    final message = error is BackupRollbackException
+        ? error.userMessage
+        : error is FormatException
+        ? error.message
+        : 'Import failed';
+    toastFailure(message);
     return false;
   }
 }

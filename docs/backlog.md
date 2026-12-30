@@ -724,6 +724,42 @@ TalkBack and manual device interaction were not exercised in this pass.
   Automated execution and device verification remain pending because the remote
   environment has no package-registry/device access.
 
+### NF-038: Improve backup and preference write recoverability
+
+- **Status:** In progress
+- **Priority:** High
+- **Audit findings:** [AUD-DATA-004](project-audit.md#aud-data-004--a-suppressed-group-summary-can-reappear-after-restore),
+  [AUD-DATA-005](project-audit.md#aud-data-005--failed-imports-can-already-have-changed-live-notifications),
+  [AUD-DATA-006](project-audit.md#aud-data-006--overnight-edits-can-be-lost-during-an-unrelated-import),
+  [AUD-DATA-007](project-audit.md#aud-data-007--a-second-merge-cannot-restore-a-missing-digest-association),
+  [AUD-DATA-008](project-audit.md#aud-data-008--category-deletion-and-restoration-can-partially-persist),
+  [AUD-DATA-009](project-audit.md#aud-data-009--configuration-writes-can-be-acknowledged-after-a-failed-preference-write)
+- **Implemented on `project-audit`:**
+  - `AUD-DATA-004`: Filtered suppressed group-summary revisions out of
+    `NotiflowDatabase.getBackupSnapshot` events and coverage ranges while
+    keeping genuinely newer revisions eligible.
+  - `AUD-DATA-005`: Reordered `_importSelectiveBackup` so optional native
+    Activity/Insights commits run before persisting or activating rules,
+    reconciling native schedules once after commit, and introduced
+    `BackupRollbackException` surfaced distinctly in `ImportRulesScreen`.
+  - `AUD-DATA-006`: Routed Settings Overnight edits through
+    `ScheduleRepository.setOvernightTimes` directly, limited import settings
+    writes to `selection.importSettings`, and preserved absent preference keys
+    (such as implicit 24-hour clock format) on import and rollback.
+  - `AUD-DATA-007`: Updated `NotiflowDatabase.restoreBackupSnapshot` to fill
+    missing `window_id` and compatible `digest_read` metadata when a repeat
+    Digest merge matches an existing unlinked silenced event by `backup_id`,
+    without overwriting existing links or local review state.
+  - `AUD-DATA-008`: Serialized `deleteAppCategory` and
+    `restoreDefaultAppCategories` with preference rollback on partial failure
+    and added error toasts with **Retry** in Settings.
+  - `AUD-DATA-009`: Checked every `SharedPreferences` boolean return in
+    `_writeConfigurationPrefsUnlocked` (with rollback) and settings setters
+    before calling `notifyListeners()` or syncing to native.
+- **Verification:** Targeted Flutter (`backup_and_write_recoverability_test.dart`)
+  and Android (`NotiflowDatabaseTest.kt`) tests were added. Automated execution
+  and device verification remain pending.
+
 ## Feature roadmap (from Feature_To-Do_List)
 
 ### NF-029: Focus Sessions With Goal

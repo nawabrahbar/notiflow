@@ -652,7 +652,9 @@ class NotiflowDatabase private constructor(context: Context, prepared: PreparedD
                         "w.backup_id, w.app_name, w.rule_name, w.start_ms, w.end_ms, " +
                         "CASE WHEN EXISTS (SELECT 1 FROM notification_events unread WHERE unread.window_id = w.id AND unread.is_group_summary = 0 AND unread.digest_read = 0) THEN 0 ELSE 1 END, e.digest_read, e.user_id, w.user_id " +
                         "FROM notification_events e LEFT JOIN rule_windows w ON e.window_id = w.id " +
-                        "WHERE e.post_time_ms >= ? AND e.post_time_ms <= ? ORDER BY e.post_time_ms, e.id",
+                        "WHERE e.post_time_ms >= ? AND e.post_time_ms <= ? " +
+                        "AND (e.is_group_summary = 0 OR e.suppressed_summary_revision IS NULL OR e.suppressed_summary_revision != e.activity_revision) " +
+                        "ORDER BY e.post_time_ms, e.id",
                     arrayOf(cutoff.toString(), nowMs.toString())
                 ).use { cursor ->
                     while (cursor.moveToNext()) {
@@ -934,7 +936,27 @@ class NotiflowDatabase private constructor(context: Context, prepared: PreparedD
                     if (db.insertWithOnConflict(
                             "notification_events", null, values, SQLiteDatabase.CONFLICT_IGNORE
                         ) == -1L
-                    ) skippedEvents++ else importedEvents++
+                    ) {
+                        val targetWindowId = if (isDigest) windowIds[backupWindow] else null
+                        var reconnected = false
+                        if (targetWindowId != null && action == "silenced" && !summary) {
+                            val digestReadVal =
+                                if (item.optBoolean("digestRead", windowReviewed[backupWindow] == true)) 1 else 0
+                            val updated = db.update(
+                                "notification_events",
+                                ContentValues().apply {
+                                    put("window_id", targetWindowId)
+                                    put("digest_read", digestReadVal)
+                                },
+                                "backup_id = ? AND package_name = ? AND user_id = ? AND action = 'silenced' AND is_group_summary = 0 AND window_id IS NULL",
+                                arrayOf(backupId, packageName, userId.toString())
+                            )
+                            reconnected = updated == 1
+                        }
+                        if (reconnected) importedEvents++ else skippedEvents++
+                    } else {
+                        importedEvents++
+                    }
                 }
                 for (id in windowIds.values) {
                         db.execSQL(

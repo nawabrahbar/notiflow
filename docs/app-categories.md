@@ -72,8 +72,10 @@
   - Cancel, Back and barrier dismissal do not save. Invalid input or save failure keeps the sheet open with an inline error; persistence failures are logged. Saving disables the input, icon choices and action buttons.
 - **Delete Category (`_showDeleteCategoryDialog`):**
   - Confirmation dialog (`AppConfirmationDialog`, destructive styling) explaining that assigned apps return to automatic or `Uncategorized`.
+  - Preference writes are serialized and rolled back on partial failure; Settings surfaces an error toast with **Retry** if persistence fails.
 - **Restore Default Categories (`_confirmRestoreDefaultCategories`):**
   - Visible when definitions differ from the defaults, not for sorting alone. Confirmation restores the nine built-in definitions and default order, clears the custom order and drops assignments to categories no longer present.
+  - Preference writes are serialized and rolled back on partial failure; Settings surfaces an error toast with **Retry** if persistence fails.
 
 ---
 

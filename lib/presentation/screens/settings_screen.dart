@@ -148,8 +148,8 @@ class _SettingsScreenState extends State<SettingsScreen>
   late final Future<void> _versionLoading;
   late DigestNotificationSettings? _digestSettings =
       widget.repository.cachedDigestSettings;
-  int _overnightStartMinutes = defaultOvernightStartMinutes;
-  int _overnightEndMinutes = defaultOvernightEndMinutes;
+  int get _overnightStartMinutes => widget.repository.overnightStartMinutes;
+  int get _overnightEndMinutes => widget.repository.overnightEndMinutes;
   final GlobalKey _overnightCardSplitKey = GlobalKey();
   final GlobalKey _overnightCardSubPageKey = GlobalKey();
   bool _notificationsSubPageOpen = false;
@@ -496,34 +496,27 @@ class _SettingsScreenState extends State<SettingsScreen>
 
   Future<void> _loadOvernightTimes() async {
     try {
-      final prefs = await SharedPreferences.getInstance();
-      final start =
-          prefs.getInt(prefOvernightStartMinutesKey) ??
-          defaultOvernightStartMinutes;
-      final end =
-          prefs.getInt(prefOvernightEndMinutesKey) ??
-          defaultOvernightEndMinutes;
+      await widget.repository.refreshOvernightTimes();
       if (!mounted) return;
-      _mutateState(() {
-        _overnightStartMinutes = start;
-        _overnightEndMinutes = end;
-      });
+      _mutateState(() {});
     } catch (error) {
       debugPrint('Could not load overnight Quick Mute times: $error');
     }
   }
 
   Future<void> _saveOvernightTimes(int startMinutes, int endMinutes) async {
-    _mutateState(() {
-      _overnightStartMinutes = startMinutes;
-      _overnightEndMinutes = endMinutes;
-    });
     try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setInt(prefOvernightStartMinutesKey, startMinutes);
-      await prefs.setInt(prefOvernightEndMinutesKey, endMinutes);
+      await widget.repository.setOvernightTimes(startMinutes, endMinutes);
+      if (mounted) _mutateState(() {});
     } catch (error) {
       debugPrint('Could not save overnight Quick Mute times: $error');
+      if (mounted) {
+        AppToast.show(
+          context,
+          message: 'Could not save overnight times. Please try again.',
+          type: AppToastType.error,
+        );
+      }
     }
   }
 
@@ -3010,6 +3003,45 @@ class _SettingsScreenState extends State<SettingsScreen>
     );
   }
 
+  Future<void> _runDeleteCategory(
+    BuildContext ctx,
+    AppCategoryItem category,
+  ) async {
+    try {
+      await widget.repository.deleteAppCategory(category.id);
+    } catch (error, stackTrace) {
+      debugPrint('Could not delete app category: $error\n$stackTrace');
+      if (!ctx.mounted) return;
+      final closed = await AppToast.show(
+        ctx,
+        message: 'Could not delete category. Please try again.',
+        type: AppToastType.error,
+        actionLabel: 'Retry',
+      );
+      if (closed == AppToastClosedReason.action && ctx.mounted) {
+        await _runDeleteCategory(ctx, category);
+      }
+    }
+  }
+
+  Future<void> _runRestoreDefaultCategories(BuildContext ctx) async {
+    try {
+      await widget.repository.restoreDefaultAppCategories();
+    } catch (error, stackTrace) {
+      debugPrint('Could not restore default categories: $error\n$stackTrace');
+      if (!ctx.mounted) return;
+      final closed = await AppToast.show(
+        ctx,
+        message: 'Could not restore default categories. Please try again.',
+        type: AppToastType.error,
+        actionLabel: 'Retry',
+      );
+      if (closed == AppToastClosedReason.action && ctx.mounted) {
+        await _runRestoreDefaultCategories(ctx);
+      }
+    }
+  }
+
   void _showDeleteCategoryDialog(BuildContext ctx, AppCategoryItem category) {
     showDialog<void>(
       context: ctx,
@@ -3022,7 +3054,7 @@ class _SettingsScreenState extends State<SettingsScreen>
         onCancel: () => Navigator.of(dialogCtx).pop(),
         onConfirm: () async {
           Navigator.of(dialogCtx).pop();
-          await widget.repository.deleteAppCategory(category.id);
+          await _runDeleteCategory(ctx, category);
         },
       ),
     );
@@ -3040,7 +3072,7 @@ class _SettingsScreenState extends State<SettingsScreen>
         onCancel: () => Navigator.of(dialogCtx).pop(),
         onConfirm: () async {
           Navigator.of(dialogCtx).pop();
-          await widget.repository.restoreDefaultAppCategories();
+          await _runRestoreDefaultCategories(ctx);
         },
       ),
     );

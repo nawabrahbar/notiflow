@@ -186,7 +186,7 @@ These are low-effort changes, not substitutes for the higher-impact data work.
 
 #### AUD-DATA-004 — A suppressed group summary can reappear after restore
 
-**Identified · High · M · Defect · High confidence · Source + SQLite model**
+**In progress (NF-038) · High · M · Defect · High confidence · Source + SQLite model**
 
 - **Trigger and impact:** Delete the last visible sibling of a group summary,
   then export Silenced and restore to an empty database. Previously hidden
@@ -198,12 +198,16 @@ These are low-effort changes, not substitutes for the higher-impact data work.
   checks reopening the same database, not a portable round trip.
 - **Recommendation:** Exclude matching suppressed revisions from portable
   Activity data and its coverage ranges. Do not suppress genuinely newer versions.
+- **Status update (`project-audit`, [NF-038](backlog.md#nf-038-improve-backup-and-preference-write-recoverability)):**
+  Added the suppressed-summary revision filter to `NotiflowDatabase.getBackupSnapshot`
+  so suppressed revisions are omitted from both exported `events` and `ranges`
+  while newer revisions export normally. Added native test; execution pending.
 - **Verify:** Delete, export, inspect the synthetic file, restore into an empty
   store and reopen. Check both an unchanged summary and a later update.
 
 #### AUD-DATA-005 — Failed imports can already have changed live notifications
 
-**Identified · High · L · Risk · High confidence in operation order · Source**
+**In progress (NF-038) · High · L · Risk · High confidence in operation order · Source**
 
 - **Trigger and impact:** Replace a timed mute with a permanent block, then
   fail the optional Activity or Insights write. A held notification may
@@ -215,13 +219,18 @@ These are low-effort changes, not substitutes for the higher-impact data work.
   does not distinguish rollback failure. This is separate from process death.
 - **Recommendation:** Stage and validate selected data before activation.
   Reconcile once after commit and report partial recovery distinctly.
+- **Status update (`project-audit`, [NF-038](backlog.md#nf-038-improve-backup-and-preference-write-recoverability)):**
+  Reordered `_importSelectiveBackup` to commit optional native Activity/Insights
+  data before persisting Flutter prefs or calling `_syncToNativeUnlocked()`,
+  syncing native once after commit, and added `BackupRollbackException` surfaced
+  distinctly in `ImportRulesScreen`. Added unit test; execution pending.
 - **Verify:** Inject a failing optional write with an active hold. Assert no
   premature release/cancellation, correct restored settings and explicit
   feedback if rollback also fails.
 
 #### AUD-DATA-006 — Overnight edits can be lost during an unrelated import
 
-**Identified · High · M · Defect · High confidence · Source**
+**In progress (NF-038) · High · M · Defect · High confidence · Source**
 
 - **Trigger and impact:** Edit Overnight, then go straight to Backup & Data
   without returning to Dashboard. Export can use old times. Import with
@@ -232,12 +241,17 @@ These are low-effort changes, not substitutes for the higher-impact data work.
   starting Overnight refresh them later, not before every export. NF-020, NF-024.
 - **Recommendation:** Use one repository-owned settings write and update the
   screen from it. Write only selected settings and preserve absent keys.
+- **Status update (`project-audit`, [NF-038](backlog.md#nf-038-improve-backup-and-preference-write-recoverability)):**
+  Backed `SettingsScreen` Overnight times directly by `ScheduleRepository`,
+  routed Overnight saves through `setOvernightTimes`, restricted import/rollback
+  settings writes to `selection.importSettings`, and preserved absent preference
+  keys. Added unit test; execution pending.
 - **Verify:** Edit → export immediately, import only rules, then simulate a
   failed import. Restart after a device clock-format change and compare values.
 
 #### AUD-DATA-007 — A second merge cannot restore a missing Digest association
 
-**Identified · Medium · M · Defect · High confidence · Source + SQLite model**
+**In progress (NF-038) · Medium · M · Defect · High confidence · Source + SQLite model**
 
 - **Trigger and impact:** Export Silenced and Digest together. Import Silenced
   alone, then merge Digest from the same file. The event exists but the
@@ -247,12 +261,17 @@ These are low-effort changes, not substitutes for the higher-impact data work.
   of filling the missing relationship. Display requires a linked event.
 - **Recommendation:** For a proven identity match, fill only missing links and
   compatible review metadata. Preserve newer local changes.
+- **Status update (`project-audit`, [NF-038](backlog.md#nf-038-improve-backup-and-preference-write-recoverability)):**
+  Updated `NotiflowDatabase.restoreBackupSnapshot` to reconnect an existing
+  unlinked silenced event (`window_id IS NULL`) matching `backup_id`,
+  `package_name`, and `user_id` on Digest merge without overwriting existing
+  links or local review state. Added native test; execution pending.
 - **Verify:** Compare both import orders and a third repeat against a combined
   import. Require one event, one linked window and the intended unread count.
 
 #### AUD-DATA-008 — Category deletion and restoration can partially persist
 
-**Identified · Medium · M · Risk · High confidence in write sequence · Source**
+**In progress (NF-038) · Medium · M · Risk · High confidence in write sequence · Source**
 
 - **Trigger and impact:** A later preference operation fails while deleting a
   category or restoring defaults. The open list and the next launch can disagree.
@@ -261,12 +280,16 @@ These are low-effort changes, not substitutes for the higher-impact data work.
   closes confirmation before awaiting the write without handling its failure.
 - **Recommendation:** Coordinate the writes with rollback or one versioned
   record. Handle failure in Settings and retain a retry path.
+- **Status update (`project-audit`, [NF-038](backlog.md#nf-038-improve-backup-and-preference-write-recoverability)):**
+  Serialized `deleteAppCategory` and `restoreDefaultAppCategories` with
+  `SharedPreferences` rollback on partial failure and added error toasts with
+  **Retry** in `SettingsScreen`. Added unit test; execution pending.
 - **Verify:** Fail each write in turn and reopen. Compare definitions, custom
   order, counts and manual assignments with the pre-action snapshot.
 
 #### AUD-DATA-009 — Configuration writes can be acknowledged after a failed preference write
 
-**Identified · Medium · M · Risk · High confidence in unchecked results · Source**
+**In progress (NF-038) · Medium · M · Risk · High confidence in unchecked results · Source**
 
 - **Trigger and impact:** A preference setter returns `false` rather than
   throwing. Runtime rules may be synced while restart loads older data.
@@ -275,6 +298,11 @@ These are low-effort changes, not substitutes for the higher-impact data work.
   notification and native synchronization follow the unchecked writes.
 - **Recommendation:** Check all outcomes consistently and separate failed
   persistence from failed native activation. Avoid exposing partial success.
+- **Status update (`project-audit`, [NF-038](backlog.md#nf-038-improve-backup-and-preference-write-recoverability)):**
+  Extracted `_writeConfigurationPrefsUnlocked` checking all 5 configuration
+  preference writes with rollback before `notifyListeners()` and
+  `_syncToNativeUnlocked()`, and checked boolean outcomes in settings setters.
+  Added unit test; execution pending.
 - **Verify:** Inject `false` and exceptions independently for each store.
   Compare UI, reloaded repository and native state after each outcome.
 
@@ -984,6 +1012,7 @@ and space constraints, not actual readability, focus order or OEM rendering.
 | 2026-12-29 | `1595baf` | Initial draft for review. No finding is approved or scheduled. |
 | 2026-12-29 | `b01804c` | Completed the source audit on merged `main` with the same tree. Expanded evidence, priorities and proposed verification. All findings remain Identified. |
 | 2026-12-30 | `project-audit` (NF-037) | Moved `AUD-DATA-001`, `AUD-DATA-002`, `AUD-DATA-003`, and `AUD-ANDROID-002` to **In progress (NF-037)** with profile-identity fixes and targeted tests awaiting automated/device verification. |
+| 2026-12-30 | `project-audit` (NF-038) | Moved `AUD-DATA-004` through `AUD-DATA-009` to **In progress (NF-038)** with backup/write recoverability fixes and targeted tests awaiting automated/device verification. |
 
 **Lifecycle:** Identified → Approved → Backlogged → In progress → Resolved.
 Deferred and Rejected are explicit decisions, not deletion. Keep IDs stable.
