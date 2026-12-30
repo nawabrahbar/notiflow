@@ -19,6 +19,7 @@ the current navigation and metric UI are described in
 ### Features and user flows
 
 - [Planning backlog](docs/backlog.md)
+- [Project audit and improvement register](docs/project-audit.md)
 - [Dashboard and Activity UI](docs/dashboard-activity-ui.md)
 - [Android home-screen widgets: Quick Mute, Quick Overview and Live Dashboard](docs/quick-mute-widget.md)
 - [Settings layout](docs/settings-layout.md)
