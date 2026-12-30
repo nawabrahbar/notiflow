@@ -11,6 +11,7 @@ import 'platform/android_notification_platform.dart';
 import 'presentation/screens/main_navigation_shell.dart';
 import 'presentation/screens/onboarding_screen.dart';
 import 'presentation/screens/permission_screen.dart';
+import 'presentation/screens/startup_recovery_screen.dart';
 import 'presentation/theme/app_theme.dart';
 import 'presentation/theme/presentation_motion.dart';
 import 'presentation/widgets/app_toast.dart';
@@ -96,11 +97,29 @@ void main() async {
   unawaited(AndroidNotificationPlatform.setAppThemeMode(savedTheme));
 
   final repository = ScheduleRepository();
-  final homeFuture = resolveStartScreen(repository, prefs);
-  await repository.initialize(deferStartupMaintenance: true);
-  final home = await homeFuture;
+  final home = await resolveStartupHome(repository, prefs);
 
   runApp(NotificationHandlerApp(repository: repository, home: home));
+}
+
+/// Initializes local settings and returns the start screen, or a recoverable
+/// startup screen when stored preference data cannot be decoded.
+Future<Widget> resolveStartupHome(
+  ScheduleRepository repository,
+  SharedPreferences prefs,
+) async {
+  try {
+    final homeFuture = resolveStartScreen(repository, prefs);
+    await repository.initialize(deferStartupMaintenance: true);
+    return await homeFuture;
+  } catch (error) {
+    debugPrint(
+      'Repository initialization failed (${error.runtimeType}); preserving local data.',
+    );
+    return StartupRecoveryScreen(
+      onRetry: () => resolveStartupHome(ScheduleRepository(), prefs),
+    );
+  }
 }
 
 /// Picks the first screen directly, with no intermediate splash screen.

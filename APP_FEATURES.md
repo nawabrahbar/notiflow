@@ -74,7 +74,7 @@ the current navigation and metric UI are described in
 
 ### Core Pillars
 1. **Zero Telemetry & Zero Network Access**: The application completely omits the `android.permission.INTERNET` permission in `AndroidManifest.xml`. Incoming notifications are inspected in volatile local memory in microseconds and never leave the device.
-2. **Deterministic Native Triage**: An on-device background service (`NotificationListenerService`) evaluates incoming notifications against user-defined rules in under 5 milliseconds.
+2. **Deterministic Native Triage**: An on-device background service (`NotificationListenerService`) evaluates incoming notifications directly in native Kotlin without booting Flutter. Fast local rule evaluation is a design goal; overall callback-to-hide latency also depends on Android callback dispatch, rule complexity, and OS cancellation handling.
 3. **Unmanaged Apps Untouched**: Only apps explicitly chosen by the user are monitored; all other apps pass through without delay.
 4. **Resilient Offline Architecture**: Operates reliably through reboots, offline/airplane mode, and without requiring any cloud account.
 5. **Rules Portability & Presets**: Export and import encoded `.notiflow` backups with selective restoration, optional app categories, and explicit unavailable-section warnings. Plain JSON import is no longer supported. Curated focus presets include *Deep Work Protocol*, *Mindful Evening*, and *Minimalist Default*.

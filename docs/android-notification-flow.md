@@ -76,7 +76,7 @@ The listener first leaves recognized call-like notifications untouched; not ever
 
 ## 4. Key Performance and Reliability Characteristics
 - **Zero Flutter Engine dependency**: The evaluation runs 100% in native Kotlin using locally cached preferences. No Flutter isolates or Dart runtimes are booted during notification arrival.
-- **Latency**: Evaluation completes in under 1-2 milliseconds, preventing notification sound/heads-up banner from lingering.
+- **Latency**: Fast in-memory rule evaluation is a design goal intended to minimize notification sound or heads-up banner flicker. Actual end-to-end callback-to-hide timing varies by device, rule set, cache state, and Android's callback dispatch and cancellation handling.
 - **Targeted Cancellation**: Only `snoozeNotification(key, …)` or `cancelNotification(key)` is invoked for the specific matching notification. System notifications, unmanaged apps, and allowed apps are strictly unaffected.
 - **Time-zone & clock-change safety**: Cached silenced windows in `NativeScheduleStore` record the time-zone ID, UTC offset, and a shared clock-change generation invalidated on `ACTION_TIME_CHANGED`, `ACTION_TIMEZONE_CHANGED`, and held-notification reconciliation so live listeners do not reuse obsolete release times.
 - **Ordered post and removal bookkeeping**: `NotificationHandlerListenerService.onNotificationRemoved` enqueues Insights key cleanup and held-notification removal on the same single-threaded worker used by `onNotificationPosted`, guarded by `NativeScheduleStore.resetGeneration`, so removals cannot overtake queued post writes or outlive Reset All.

@@ -933,7 +933,7 @@ rules without a separate decision.
 
 #### AUD-TECH-001 — One malformed preference can prevent the app from opening
 
-**Identified · High · M · Risk · High confidence in startup path · Source**
+**In progress (NF-042) · High · M · Risk · High confidence in startup path · Source**
 
 - **Trigger and impact:** Damaged category or VIP data can stop initialization
   before any Flutter recovery screen, including access to backup import.
@@ -944,6 +944,12 @@ rules without a separate decision.
 - **Recommendation:** Preserve original data and surface a recoverable
   startup state with retry and controlled restore. Do not silently replace
   VIPs or rules with defaults or sync an empty configuration.
+- **Status update (`project-audit`, [NF-042](backlog.md#nf-042-add-startup-recovery-screen-ci-native-jvm-test-gate-and-accurate-native-timing-wording)):**
+  Added `StartupRecoveryScreen` and `resolveStartupHome` in `lib/main.dart` to
+  catch malformed preference initialization errors without overwriting stored
+  data, logging private values, or syncing an empty configuration to native.
+  Added targeted Flutter test (`startup_recovery_test.dart`); automated
+  execution and device verification remain pending.
 - **Verify:** Corrupt one synthetic record at a time. Check recovery without
   losing healthy records, logging private values or changing active rules.
 
@@ -972,7 +978,7 @@ rules without a separate decision.
 
 #### AUD-TEST-001 — PR automation does not exercise native rule tests
 
-**Identified · Medium · M · Debt · High confidence · Source**
+**In progress (NF-042) · Medium · M · Debt · High confidence · Source**
 
 - **Trigger and impact:** An Android behavior regression can compile and
   pass the Flutter checks while breaking native schedule handling.
@@ -982,6 +988,10 @@ rules without a separate decision.
   already describes targeted native selectors.
 - **Recommendation:** Add affected JVM selectors and Android-test compilation
   to the proposed PR gate. Keep emulator/device verification separate.
+- **Status update (`project-audit`, [NF-042](backlog.md#nf-042-add-startup-recovery-screen-ci-native-jvm-test-gate-and-accurate-native-timing-wording)):**
+  Added `./gradlew :app:testDebugUnitTest :app:compileDebugAndroidTestKotlin --no-daemon`
+  to `.github/workflows/build-apk.yml` (no release signing required). Live CI
+  run verification remains pending.
 - **Verify:** Check the job reports a selected native test count, fails on
   a failing fixture and does not require release signing for PRs.
 
@@ -1008,7 +1018,7 @@ rules without a separate decision.
 
 #### AUD-DOC-002 — Native timing claims lack a defined workload
 
-**Identified · Low · S · Debt · High confidence in wording · Source**
+**In progress (NF-042) · Low · S · Debt · High confidence in wording · Source**
 
 - **Trigger and impact:** The guide can be read as promising that evaluation
   always finishes in under 5 ms or prevents a banner. Callback dispatch,
@@ -1018,6 +1028,10 @@ rules without a separate decision.
   percentile or cache state. AUD-PERF-002 identifies a worst-case path to time.
 - **Recommendation:** Present these as goals unless supported by a repeatable
   workload. Report evaluation and callback-to-hide latency separately.
+- **Status update (`project-audit`, [NF-042](backlog.md#nf-042-add-startup-recovery-screen-ci-native-jvm-test-gate-and-accurate-native-timing-wording)):**
+  Updated `APP_FEATURES.md` and `docs/android-notification-flow.md` to describe
+  fast native evaluation as a design goal and distinguish rule evaluation from
+  Android callback dispatch and cancellation latency.
 - **Verify:** Trace each number to measurements including cold and warm
   permanent, overlapping and timed rules. Do not use Dart search timings.
 
@@ -1109,6 +1123,7 @@ and space constraints, not actual readability, focus order or OEM rendering.
 | 2026-12-30 | `project-audit` (NF-039) | Moved `AUD-ANDROID-001`, `AUD-ANDROID-003`, `AUD-ANDROID-004`, and `AUD-ANDROID-005` to **In progress (NF-039)** with Android reliability fixes and targeted JVM tests awaiting automated/device verification. |
 | 2026-12-30 | `project-audit` (NF-040) | Moved `AUD-A11Y-001`, `AUD-A11Y-003`, `AUD-SCALE-001`, `AUD-UI-001`, `AUD-UI-002`, `AUD-UX-001`, and `AUD-DOC-001` to **In progress (NF-040)** with accessibility, responsive layout, UI consistency, and doc fixes plus targeted Flutter tests awaiting automated/device verification. |
 | 2026-12-30 | `project-audit` (NF-041) | Moved `AUD-UX-002`, `AUD-A11Y-002`, `AUD-A11Y-004`, `AUD-SCALE-002`, and `AUD-SCALE-003` to **In progress (NF-041)** with App Details mute feedback/layout, switch hit bounds, tablet rail scrolling, and selection semantics plus targeted Flutter tests awaiting automated/device verification. |
+| 2026-12-30 | `project-audit` (NF-042) | Moved `AUD-TECH-001`, `AUD-TEST-001`, and `AUD-DOC-002` to **In progress (NF-042)** with startup recovery screen, CI native JVM test gate, and timing doc wording plus targeted Flutter tests awaiting automated/CI verification. |
 
 **Lifecycle:** Identified → Approved → Backlogged → In progress → Resolved.
 Deferred and Rejected are explicit decisions, not deletion. Keep IDs stable.

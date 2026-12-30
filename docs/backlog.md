@@ -861,6 +861,27 @@ TalkBack and manual device interaction were not exercised in this pass.
   (`batch5_ux_scale_accessibility_test.dart`) were added. Automated execution
   and device verification remain pending.
 
+### NF-042: Add startup recovery screen, CI native JVM test gate, and accurate native timing wording
+
+- **Status:** In progress
+- **Priority:** High
+- **Audit findings:** [AUD-TECH-001](project-audit.md#aud-tech-001--one-malformed-preference-can-prevent-the-app-from-opening),
+  [AUD-TEST-001](project-audit.md#aud-test-001--pr-automation-does-not-exercise-native-rule-tests),
+  [AUD-DOC-002](project-audit.md#aud-doc-002--native-timing-claims-lack-a-defined-workload)
+- **Implemented on `project-audit`:**
+  - `AUD-TECH-001`: Added `StartupRecoveryScreen` and `resolveStartupHome` in
+    `lib/main.dart` to catch malformed preference initialization errors without
+    overwriting stored data, logging private values, or syncing an empty
+    configuration to native, with a **Retry Startup** action.
+  - `AUD-TEST-001`: Added `./gradlew :app:testDebugUnitTest :app:compileDebugAndroidTestKotlin --no-daemon`
+    to `.github/workflows/build-apk.yml` so PR builds exercise native JVM unit
+    tests and compile instrumentation tests without requiring release signing.
+  - `AUD-DOC-002`: Updated `APP_FEATURES.md` and `docs/android-notification-flow.md`
+    to present fast native evaluation as a design goal and distinguish rule
+    evaluation from Android callback-to-hide latency.
+- **Verification:** Targeted Flutter regression test (`startup_recovery_test.dart`)
+  was added. Automated execution and CI run verification remain pending.
+
 ## Feature roadmap (from Feature_To-Do_List)
 
 ### NF-029: Focus Sessions With Goal

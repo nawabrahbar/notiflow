@@ -50,6 +50,10 @@ jobs:
             exit $STATUS
           fi
 
+      - name: Run native Android JVM tests & compile Android tests
+        working-directory: android
+        run: ./gradlew :app:testDebugUnitTest :app:compileDebugAndroidTestKotlin --no-daemon
+
       - name: Verify Android debug build
         if: github.event_name != 'workflow_dispatch'
         run: flutter build apk --debug
