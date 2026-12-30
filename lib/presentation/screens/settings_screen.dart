@@ -2458,7 +2458,7 @@ class _SettingsScreenState extends State<SettingsScreen>
             'Add reusable rules here, or save them automatically from the Schedule Rule Editor.',
             style: GoogleFonts.plusJakartaSans(
               fontSize: 11.5,
-              color: p.outline,
+              color: p.textMuted,
             ),
           ),
         ),
@@ -2865,7 +2865,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                 'Category order applies across Notiflow. All apps always stays first.',
                 style: GoogleFonts.plusJakartaSans(
                   fontSize: 11.5,
-                  color: p.outline,
+                  color: p.textMuted,
                 ),
               ),
             ),
@@ -4873,19 +4873,23 @@ class _SettingsScreenState extends State<SettingsScreen>
                 'Crafted for Mindful Focus · Zero Cloud Tracking · All rights reserved © 2026',
                 style: GoogleFonts.plusJakartaSans(
                   fontSize: 11,
-                  color: p.outline,
+                  color: p.textMuted,
                 ),
               ),
               Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(Icons.lock_outline_rounded, size: 13, color: p.outline),
+                  Icon(
+                    Icons.lock_outline_rounded,
+                    size: 13,
+                    color: p.textMuted,
+                  ),
                   const SizedBox(width: 4),
                   Text(
                     'End-to-End Local',
                     style: GoogleFonts.plusJakartaSans(
                       fontSize: 11,
-                      color: p.outline,
+                      color: p.textMuted,
                     ),
                   ),
                 ],

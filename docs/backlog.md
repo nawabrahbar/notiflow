@@ -791,6 +791,46 @@ TalkBack and manual device interaction were not exercised in this pass.
   `SilencedWindowTest.kt`) were added. Automated execution and device
   verification remain pending.
 
+### NF-040: Fix permission contrast, weekday responsiveness, Settings hints, Insights names, Activity clock, and import docs
+
+- **Status:** In progress
+- **Priority:** High
+- **Audit findings:** [AUD-A11Y-001](project-audit.md#aud-a11y-001--permission-recovery-uses-low-contrast-text),
+  [AUD-A11Y-003](project-audit.md#aud-a11y-003--settings-hints-use-border-colors-for-small-text),
+  [AUD-SCALE-001](project-audit.md#aud-scale-001--seven-weekday-buttons-cannot-fit-the-recurrence-pane),
+  [AUD-UI-001](project-audit.md#aud-ui-001--insights-can-display-internal-app-identifiers),
+  [AUD-UI-002](project-audit.md#aud-ui-002--activity-changes-clock-convention-when-opening-details),
+  [AUD-UX-001](project-audit.md#aud-ux-001--reconnecting-access-can-stack-a-second-navigation-shell),
+  [AUD-DOC-001](project-audit.md#aud-doc-001--the-app-guide-still-recommends-pasting-plain-json)
+- **Implemented on `project-audit`:**
+  - `AUD-A11Y-001`: Switched `PermissionScreen` primary/secondary buttons,
+    footer caption, and numbered reconnection step circles to active
+    `Theme.of(context).colorScheme` paired tokens (`primary`/`onPrimary`,
+    `primaryContainer`/`onPrimaryContainer`, `onSurfaceVariant`) with
+    wrapping `Flexible` button labels.
+  - `AUD-A11Y-003`: Switched Saved Rules hint, App Categories hint, and
+    Settings footer captions in `settings_screen.dart` from `p.outline` to
+    `p.textMuted`.
+  - `AUD-SCALE-001`: Raised `ScheduleEditorScreen` two-column split threshold
+    to `760 dp`, wrapped the 7 weekday buttons via `LayoutBuilder`/`Wrap`
+    when pane width or text scale is tight, and added full weekday
+    `Semantics(button: true, selected: active, label: fullDayName)`.
+  - `AUD-UI-001`: Updated `InsightsScreen` Busiest apps aggregation to reject
+    blank/package-identifier labels, preserve the last valid display name,
+    and fall back to `App name unavailable`.
+  - `AUD-UI-002`: Added optional `includeSeconds` to `ActivityScreen._formatClock`
+    and reused it in `_formatFullDateTime` so Event Details matches the
+    in-app 12h/24h setting.
+  - `AUD-UX-001`: Changed `PermissionScreen._checkPermission` to clear the
+    route stack with `pushAndRemoveUntil(..., (route) => false)` instead of
+    `pushReplacement` so reconnecting from Dashboard cannot stack a second
+    `MainNavigationShell`.
+  - `AUD-DOC-001`: Aligned `APP_FEATURES.md` modal list and Page 4 tablet
+    import instructions with the encoded `.notiflow` backup workflow.
+- **Verification:** Targeted Flutter regression tests
+  (`batch4_usability_accessibility_test.dart`) were added. Automated execution
+  and device verification remain pending.
+
 ## Feature roadmap (from Feature_To-Do_List)
 
 ### NF-029: Focus Sessions With Goal

@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
@@ -556,7 +558,7 @@ class _ScheduleEditorScreenState extends State<ScheduleEditorScreen> {
       body: HeaderScrollTransition(
         child: LayoutBuilder(
           builder: (context, constraints) {
-            final isTablet = constraints.maxWidth >= 600;
+            final useTwoColumns = constraints.maxWidth >= 760;
 
             final templateAndNameColumn = Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1668,73 +1670,99 @@ class _ScheduleEditorScreenState extends State<ScheduleEditorScreen> {
                       const SizedBox(height: 12),
 
                       // 7 Day Toggle Squircle Buttons
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          _buildDayButton(
-                            1,
-                            'M',
-                            primaryCol,
-                            cardBg,
-                            borderCol,
-                            textMain,
-                            textMuted,
-                          ),
-                          _buildDayButton(
-                            2,
-                            'T',
-                            primaryCol,
-                            cardBg,
-                            borderCol,
-                            textMain,
-                            textMuted,
-                          ),
-                          _buildDayButton(
-                            3,
-                            'W',
-                            primaryCol,
-                            cardBg,
-                            borderCol,
-                            textMain,
-                            textMuted,
-                          ),
-                          _buildDayButton(
-                            4,
-                            'T',
-                            primaryCol,
-                            cardBg,
-                            borderCol,
-                            textMain,
-                            textMuted,
-                          ),
-                          _buildDayButton(
-                            5,
-                            'F',
-                            primaryCol,
-                            cardBg,
-                            borderCol,
-                            textMain,
-                            textMuted,
-                          ),
-                          _buildDayButton(
-                            6,
-                            'S',
-                            primaryCol,
-                            cardBg,
-                            borderCol,
-                            textMain,
-                            textMuted,
-                          ),
-                          _buildDayButton(
-                            7,
-                            'S',
-                            primaryCol,
-                            cardBg,
-                            borderCol,
-                            textMain,
-                            textMuted,
-                          ),
-                        ],
+                      LayoutBuilder(
+                        builder: (context, dayConstraints) {
+                          final dayButtons = [
+                            _buildDayButton(
+                              1,
+                              'M',
+                              'Monday',
+                              primaryCol,
+                              cardBg,
+                              borderCol,
+                              textMain,
+                              textMuted,
+                            ),
+                            _buildDayButton(
+                              2,
+                              'T',
+                              'Tuesday',
+                              primaryCol,
+                              cardBg,
+                              borderCol,
+                              textMain,
+                              textMuted,
+                            ),
+                            _buildDayButton(
+                              3,
+                              'W',
+                              'Wednesday',
+                              primaryCol,
+                              cardBg,
+                              borderCol,
+                              textMain,
+                              textMuted,
+                            ),
+                            _buildDayButton(
+                              4,
+                              'T',
+                              'Thursday',
+                              primaryCol,
+                              cardBg,
+                              borderCol,
+                              textMain,
+                              textMuted,
+                            ),
+                            _buildDayButton(
+                              5,
+                              'F',
+                              'Friday',
+                              primaryCol,
+                              cardBg,
+                              borderCol,
+                              textMain,
+                              textMuted,
+                            ),
+                            _buildDayButton(
+                              6,
+                              'S',
+                              'Saturday',
+                              primaryCol,
+                              cardBg,
+                              borderCol,
+                              textMain,
+                              textMuted,
+                            ),
+                            _buildDayButton(
+                              7,
+                              'S',
+                              'Sunday',
+                              primaryCol,
+                              cardBg,
+                              borderCol,
+                              textMain,
+                              textMuted,
+                            ),
+                          ];
+                          final scaledButtonWidth = math.max(
+                            42.0,
+                            MediaQuery.textScalerOf(context).scale(14) + 28.0,
+                          );
+                          final fitsSingleRow =
+                              dayConstraints.maxWidth >=
+                              scaledButtonWidth * 7 + 6.0 * 6;
+                          if (fitsSingleRow) {
+                            return Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: dayButtons,
+                            );
+                          }
+                          return Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: dayButtons,
+                          );
+                        },
                       ),
                     ],
                   ),
@@ -1757,7 +1785,7 @@ class _ScheduleEditorScreenState extends State<ScheduleEditorScreen> {
                   )
                 : null;
 
-            if (isTablet) {
+            if (useTwoColumns) {
               return ListView(
                 padding: const EdgeInsets.fromLTRB(28, 16, 28, 96),
                 children: [
@@ -1831,6 +1859,7 @@ class _ScheduleEditorScreenState extends State<ScheduleEditorScreen> {
   Widget _buildDayButton(
     int day,
     String label,
+    String fullDayName,
     Color primaryCol,
     Color cardBg,
     Color borderCol,
@@ -1840,29 +1869,36 @@ class _ScheduleEditorScreenState extends State<ScheduleEditorScreen> {
     final bool active = _daysOfWeek.contains(day);
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
-    return GestureDetector(
-      onTap: () => _toggleDay(day),
-      behavior: HitTestBehavior.opaque,
-      child: AnimatedContainer(
-        duration: PresentationMotion.reduce(context)
-            ? Duration.zero
-            : const Duration(milliseconds: 150),
-        width: 42,
-        height: 42,
-        decoration: BoxDecoration(
-          color: active ? primaryCol : cardBg,
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: active ? primaryCol : borderCol),
-        ),
-        alignment: Alignment.center,
-        child: Text(
-          label,
-          style: GoogleFonts.plusJakartaSans(
-            fontSize: 14,
-            fontWeight: FontWeight.w700,
-            color: active
-                ? (isDark ? const Color(0xFF482900) : Colors.white)
-                : textMuted,
+    return Semantics(
+      button: true,
+      selected: active,
+      label: fullDayName,
+      child: GestureDetector(
+        onTap: () => _toggleDay(day),
+        behavior: HitTestBehavior.opaque,
+        child: AnimatedContainer(
+          duration: PresentationMotion.reduce(context)
+              ? Duration.zero
+              : const Duration(milliseconds: 150),
+          constraints: const BoxConstraints(minWidth: 42, minHeight: 42),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+          decoration: BoxDecoration(
+            color: active ? primaryCol : cardBg,
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: active ? primaryCol : borderCol),
+          ),
+          alignment: Alignment.center,
+          child: ExcludeSemantics(
+            child: Text(
+              label,
+              style: GoogleFonts.plusJakartaSans(
+                fontSize: 14,
+                fontWeight: FontWeight.w700,
+                color: active
+                    ? (isDark ? const Color(0xFF482900) : Colors.white)
+                    : textMuted,
+              ),
+            ),
           ),
         ),
       ),

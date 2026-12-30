@@ -102,7 +102,7 @@ The **12 screens and entry points** below cover startup, onboarding and recovery
 
 ### Key Interactive Modals
 * **Android 13+ Restricted Settings Sheet (`RestrictedSettingsSheet`)**: 2-step guide modal for sideloaded APK unlocking.
-* **Paste JSON Rules Modal**: In-app modal dialog to paste raw `.notiflow` JSON directly.
+* **Paste Encoded Backup Modal**: In-app modal dialog to paste an encoded `.notiflow` backup directly (encoding is for format integrity, not encryption; plain JSON is not supported).
 * **Privacy & Security Audit Sheet**: Transparent on-device audit modal demonstrating zero network egress and zero tracking.
 * **Reset All Rules Confirmation Modal**: Destructive data wipe warning dialog with native cache sync.
 * **Apply Rules wizard & Rules applied sheet**: Full-screen wizard from the Rules tab's *Apply rules* button, then a result sheet with per-rule, per-app and Undo all actions ([`docs/apply-rules.md`](docs/apply-rules.md)).
@@ -235,7 +235,7 @@ flowchart TD
 
 * **Purpose**: Onboarding step three. Lets new users optionally restore a `.notiflow` backup before entering the app.
 * **Visual & Functional Elements**:
-  * `STEP 3 OF 3` pill, *"Import Rules"* headline, and a dashed `.notiflow` upload card that opens the system file picker (tablet also offers *"Or Paste Backup JSON"*).
+  * `STEP 3 OF 3` pill, *"Import Rules"* headline, and a dashed `.notiflow` upload card that opens the system file picker (tablet also offers *"Or Paste Encoded Backup"* for encoded `.notiflow` text; encoding is not encryption and plain JSON is rejected).
   * *"Done"* completes onboarding and opens the Main Navigation Shell.
 * **Settings import**: Settings → Import does not open this screen; it launches the system file picker directly and restores the selected `.notiflow` file in place.
 * **Uninstalled apps choice (before import)**: if the backup has apps that aren't installed, a bottom sheet asks to *Keep in Vault* (rules kept and applied when the app is installed) or *Exclude These Apps*.

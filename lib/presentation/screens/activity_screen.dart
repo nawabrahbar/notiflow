@@ -668,13 +668,15 @@ class ActivityScreenState extends State<ActivityScreen>
     return '${dt.day} ${months[dt.month - 1]}, ${_formatClock(dt)}';
   }
 
-  String _formatClock(DateTime dt) {
+  String _formatClock(DateTime dt, {bool includeSeconds = false}) {
     final mm = dt.minute.toString().padLeft(2, '0');
+    final ss = includeSeconds ? ':${dt.second.toString().padLeft(2, '0')}' : '';
     if (widget.repository.use24HourFormat) {
-      return '${dt.hour.toString().padLeft(2, '0')}:$mm';
+      return '${dt.hour.toString().padLeft(2, '0')}:$mm$ss';
     }
     final hour12 = dt.hour % 12 == 0 ? 12 : dt.hour % 12;
-    return '$hour12:$mm ${dt.hour >= 12 ? 'PM' : 'AM'}';
+    final hh = includeSeconds ? hour12.toString().padLeft(2, '0') : '$hour12';
+    return '$hh:$mm$ss ${dt.hour >= 12 ? 'PM' : 'AM'}';
   }
 
   /// "12 Sept, 9:00 AM – 5:00 PM", or both dates when the window crosses midnight.
@@ -703,10 +705,7 @@ class ActivityScreenState extends State<ActivityScreen>
       'Nov',
       'Dec',
     ];
-    final hour12 = dt.hour % 12 == 0 ? 12 : dt.hour % 12;
-    final period = dt.hour >= 12 ? 'PM' : 'AM';
-    final hm =
-        '${hour12.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}:${dt.second.toString().padLeft(2, '0')} $period';
+    final hm = _formatClock(dt, includeSeconds: true);
     return '${months[dt.month - 1]} ${dt.day}, ${dt.year} at $hm';
   }
 

@@ -133,17 +133,29 @@ class _InsightsScreenState extends State<InsightsScreen>
         silenced: buckets.fold<int>(0, (n, b) => n + b.silenced),
       );
     }).toList();
-    final apps = <String, (String, int)>{};
+    final apps = <String, (String?, int)>{};
     final hours = List<int>.filled(24, 0);
     for (final b in currentBuckets) {
       final old = apps[b.packageName];
+      final trimmedName = b.appName.trim();
+      final validName =
+          trimmedName.isNotEmpty && trimmedName != b.packageName
+          ? trimmedName
+          : old?.$1;
       apps[b.packageName] = (
-        b.appName.isNotEmpty ? b.appName : b.packageName,
+        validName,
         (old?.$2 ?? 0) + b.allowed + b.silenced,
       );
       hours[b.hour.hour] += b.silenced;
     }
-    final ranked = apps.entries.toList()
+    final ranked = apps.entries
+        .map(
+          (entry) => MapEntry(
+            entry.key,
+            (entry.value.$1 ?? 'App name unavailable', entry.value.$2),
+          ),
+        )
+        .toList()
       ..sort((a, b) => b.value.$2.compareTo(a.value.$2));
     final maxDay = totals.fold<int>(
       0,

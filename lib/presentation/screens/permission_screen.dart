@@ -66,13 +66,14 @@ class _PermissionScreenState extends State<PermissionScreen> with WidgetsBinding
 
     if (granted && mounted) {
       AppToast.show(context, message: 'Access Restored · Focus Shield Online');
-      Navigator.of(context).pushReplacement(
+      Navigator.of(context).pushAndRemoveUntil(
         AppPageRoute(
           builder: (_) => MainNavigationShell(
             repository: widget.repository,
             showRestorationBanner: true,
           ),
         ),
+        (route) => false,
       );
     }
   }
@@ -470,9 +471,12 @@ class _PermissionScreenState extends State<PermissionScreen> with WidgetsBinding
               pressedScale: 0.97,
               child: ElevatedButton(
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: AppTheme.primaryTeal,
-                  foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(vertical: 14),
+                  backgroundColor: Theme.of(context).colorScheme.primary,
+                  foregroundColor: Theme.of(context).colorScheme.onPrimary,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 14,
+                  ),
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(14),
                   ),
@@ -481,11 +485,14 @@ class _PermissionScreenState extends State<PermissionScreen> with WidgetsBinding
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: const [
-                    Text(
-                      'Open Android Settings',
-                      style: TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w700,
+                    Flexible(
+                      child: Text(
+                        'Open Android Settings',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
                     ),
                     SizedBox(width: 8),
@@ -499,32 +506,56 @@ class _PermissionScreenState extends State<PermissionScreen> with WidgetsBinding
               pressedScale: 0.97,
               child: OutlinedButton(
                 style: OutlinedButton.styleFrom(
-                  foregroundColor: AppTheme.onSurface,
-                  side: const BorderSide(color: AppTheme.outlineVariant),
-                  padding: const EdgeInsets.symmetric(vertical: 13),
+                  foregroundColor: Theme.of(context).colorScheme.onSurface,
+                  side: BorderSide(
+                    color: Theme.of(context).colorScheme.outlineVariant,
+                  ),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 13,
+                  ),
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(14),
                   ),
                 ),
                 onPressed: _checkPermission,
-              child: _isChecking
-                  ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: AppTheme.primaryTeal))
-                  : Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: const [
-                        Icon(Icons.refresh_rounded, size: 18),
-                        SizedBox(width: 8),
-                        Text('Re-check Permission Status', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
-                      ],
-                    ),
+                child: _isChecking
+                    ? SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Theme.of(context).colorScheme.primary,
+                        ),
+                      )
+                    : Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: const [
+                          Icon(Icons.refresh_rounded, size: 18),
+                          SizedBox(width: 8),
+                          Flexible(
+                            child: Text(
+                              'Re-check Permission Status',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
               ),
             ),
             const SizedBox(height: 12),
-            const Center(
+            Center(
               child: Text(
                 'Android NotificationListenerService API standard. You can manage or revoke access anytime from Android System Settings.',
                 textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 11, color: AppTheme.outline),
+                style: TextStyle(
+                  fontSize: 11,
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
               ),
             ),
             const SizedBox(height: 16),
@@ -536,6 +567,7 @@ class _PermissionScreenState extends State<PermissionScreen> with WidgetsBinding
   }
 
   Widget _buildReconnectionStep(String step, String title, String desc) {
+    final colorScheme = Theme.of(context).colorScheme;
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
@@ -550,13 +582,17 @@ class _PermissionScreenState extends State<PermissionScreen> with WidgetsBinding
             width: 24,
             height: 24,
             decoration: BoxDecoration(
-              color: AppTheme.primaryContainer,
+              color: colorScheme.primaryContainer,
               shape: BoxShape.circle,
             ),
             alignment: Alignment.center,
             child: Text(
               step,
-              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppTheme.primaryTeal),
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                color: colorScheme.onPrimaryContainer,
+              ),
             ),
           ),
           const SizedBox(width: 12),

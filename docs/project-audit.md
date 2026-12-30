@@ -565,7 +565,7 @@ These are low-effort changes, not substitutes for the higher-impact data work.
 
 #### AUD-SCALE-001 — Seven weekday buttons cannot fit the recurrence pane
 
-**Identified · High · M · Defect · High confidence · Layout arithmetic**
+**In progress (NF-040) · High · M · Defect · High confidence · Layout arithmetic**
 
 - **Trigger and impact:** A narrow phone or small tablet can put recurrence
   controls outside their allocated width.
@@ -575,6 +575,12 @@ These are low-effort changes, not substitutes for the higher-impact data work.
   phone width and about 217 dp in the 5-of-12 timing pane at 600 dp.
 - **Recommendation:** Choose the split by available pane width and wrap day
   controls when necessary. Announce full weekday names and selected state.
+- **Status update (`project-audit`, [NF-040](backlog.md#nf-040-fix-permission-contrast-weekday-responsiveness-settings-hints-insights-names-activity-clock-and-import-docs)):**
+  Raised the two-column split threshold to `760 dp`, wrapped weekday buttons
+  via `LayoutBuilder`/`Wrap` when pane width or text scale is tight, and added
+  full weekday `Semantics(button: true, selected: active, label: fullDayName)`.
+  Added targeted Flutter test (`batch4_usability_accessibility_test.dart`);
+  automated execution and device verification remain pending.
 - **Verify:** Exercise 320, 360, 600, 720 and 800 dp widths at 1× and 2×
   text. All seven days must remain selectable without overflow.
 
@@ -631,7 +637,7 @@ These are low-effort changes, not substitutes for the higher-impact data work.
 
 #### AUD-A11Y-001 — Permission recovery uses low-contrast text
 
-**Identified · High · S · Defect · High confidence · Source + color calculation**
+**In progress (NF-040) · High · S · Defect · High confidence · Source + color calculation**
 
 - **Trigger and impact:** The permission recovery screen is a necessary step
   for many users, but its main action and numbered steps are hard to read.
@@ -643,6 +649,12 @@ These are low-effort changes, not substitutes for the higher-impact data work.
   **1.35:1** respectively, not screenshot measurements.
 - **Recommendation:** Use the active theme's paired primary/on-primary and
   container/on-container colors. Let the button label wrap beside its icon.
+- **Status update (`project-audit`, [NF-040](backlog.md#nf-040-fix-permission-contrast-weekday-responsiveness-settings-hints-insights-names-activity-clock-and-import-docs)):**
+  Updated `PermissionScreen` buttons, footer caption, and numbered reconnection
+  steps to use active `Theme.of(context).colorScheme` paired tokens with
+  wrapping `Flexible` button labels. Added targeted Flutter test
+  (`batch4_usability_accessibility_test.dart`); automated execution and device
+  verification remain pending.
 - **Verify:** Check the resolved foreground/background pairs against 4.5:1
   for normal text in both themes and exercise the action at 2× text.
 
@@ -664,7 +676,7 @@ These are low-effort changes, not substitutes for the higher-impact data work.
 
 #### AUD-A11Y-003 — Settings hints use border colors for small text
 
-**Identified · Medium · S · Defect · High confidence · Source + color calculation**
+**In progress (NF-040) · Medium · S · Defect · High confidence · Source + color calculation**
 
 - **Trigger and impact:** Saved Rules and App Categories instructions are
   harder to read, particularly on a dark phone background.
@@ -674,6 +686,10 @@ These are low-effort changes, not substitutes for the higher-impact data work.
 - **Recommendation:** Use the existing secondary text colors instead.
   `#A7B2A9` and `#50453B` provide **8.48:1** and **8.85:1** respectively
   against those backgrounds.
+- **Status update (`project-audit`, [NF-040](backlog.md#nf-040-fix-permission-contrast-weekday-responsiveness-settings-hints-insights-names-activity-clock-and-import-docs)):**
+  Switched Saved Rules hint, App Categories hint, and Settings footer captions
+  in `settings_screen.dart` from `p.outline` to `p.textMuted`. Automated
+  execution and device verification remain pending.
 - **Verify:** Resolve the actual background and text pair for each theme and
   pane. Require 4.5:1 for these normal-size hints and no clipping at 2×.
 
@@ -698,7 +714,7 @@ These are low-effort changes, not substitutes for the higher-impact data work.
 
 #### AUD-UI-001 — Insights can display internal app identifiers
 
-**Identified · Medium · S · Defect · High confidence · Source**
+**In progress (NF-040) · Medium · S · Defect · High confidence · Source**
 
 - **Trigger and impact:** A missing display name in the last bucket can
   overwrite a valid earlier name in Busiest apps.
@@ -709,12 +725,18 @@ These are low-effort changes, not substitutes for the higher-impact data work.
   [component inventory](ui-component-inventory.md#known-differences-and-verification-gaps).
 - **Recommendation:** Reuse a common display-name resolver and keep the
   last valid name. Otherwise use “App name unavailable”.
+- **Status update (`project-audit`, [NF-040](backlog.md#nf-040-fix-permission-contrast-weekday-responsiveness-settings-hints-insights-names-activity-clock-and-import-docs)):**
+  Updated `InsightsScreen` Busiest apps aggregation to reject blank/whitespace
+  and package-identifier labels, preserve the last valid display name, and fall
+  back to `App name unavailable`. Added targeted Flutter test
+  (`batch4_usability_accessibility_test.dart`); automated execution and device
+  verification remain pending.
 - **Verify:** Feed valid, blank, whitespace and identifier-valued labels in
   both orders. Totals must remain unchanged.
 
 #### AUD-UI-002 — Activity changes clock convention when opening details
 
-**Identified · Low · S · Defect · High confidence · Source**
+**In progress (NF-040) · Low · S · Defect · High confidence · Source**
 
 - **Trigger and impact:** With 24-hour time enabled a row can read `14:30`
   while details for the same event say `02:30:00 PM`.
@@ -723,6 +745,10 @@ These are low-effort changes, not substitutes for the higher-impact data work.
   constructs a 12-hour value in the detail formatter.
 - **Recommendation:** Share one in-app formatter with optional seconds.
   Leave the [widget's device-clock convention](quick-mute-widget.md#L53) separate.
+- **Status update (`project-audit`, [NF-040](backlog.md#nf-040-fix-permission-contrast-weekday-responsiveness-settings-hints-insights-names-activity-clock-and-import-docs)):**
+  Added optional `includeSeconds` to `ActivityScreen._formatClock` and reused
+  it in `_formatFullDateTime`. Automated execution and device verification
+  remain pending.
 - **Verify:** Compare rows, details and ranges at midnight, noon and 14:30
   in both formats, including a cross-midnight range.
 
@@ -730,7 +756,7 @@ These are low-effort changes, not substitutes for the higher-impact data work.
 
 #### AUD-UX-001 — Reconnecting access can stack a second navigation shell
 
-**Identified · Medium · M · Defect · High confidence · Source**
+**In progress (NF-040) · Medium · M · Defect · High confidence · Source**
 
 - **Trigger and impact:** From Dashboard, reconnect Notification Access.
   Recovery can leave the original Dashboard below a new shell with another
@@ -741,6 +767,11 @@ These are low-effort changes, not substitutes for the higher-impact data work.
   needs different behavior because no shell is present yet.
 - **Recommendation:** Return success to an existing shell, and create one
   only when recovering from startup.
+- **Status update (`project-audit`, [NF-040](backlog.md#nf-040-fix-permission-contrast-weekday-responsiveness-settings-hints-insights-names-activity-clock-and-import-docs)):**
+  Changed `PermissionScreen._checkPermission` to use
+  `pushAndRemoveUntil(..., (route) => false)` so restoring access clears any
+  previous shell route and leaves a single `MainNavigationShell` mounted.
+  Automated execution and device verification remain pending.
 - **Verify:** Test both entry points and system Back. Count mounted shells
   including offstage routes and confirm a single restoration notice.
 
@@ -929,7 +960,7 @@ rules without a separate decision.
 
 #### AUD-DOC-001 — The app guide still recommends pasting plain JSON
 
-**Identified · Low · S · Defect · High confidence · Source**
+**In progress (NF-040) · Low · S · Defect · High confidence · Source**
 
 - **Trigger and impact:** Following the tablet import instructions leads
   users to provide a format the app rejects.
@@ -939,6 +970,10 @@ rules without a separate decision.
   rejects plain JSON.
 - **Recommendation:** Align both obsolete instructions with the encoded
   `.notiflow` workflow, retaining the explanation that encoding is not encryption.
+- **Status update (`project-audit`, [NF-040](backlog.md#nf-040-fix-permission-contrast-weekday-responsiveness-settings-hints-insights-names-activity-clock-and-import-docs)):**
+  Updated both `APP_FEATURES.md` modal and Page 4 import instructions to match
+  the encoded `.notiflow` workflow and explicitly note that encoding is not
+  encryption and plain JSON is rejected.
 - **Verify:** Check the file picker, paste label and invalid-format message
   against one set of instructions.
 
@@ -1043,6 +1078,7 @@ and space constraints, not actual readability, focus order or OEM rendering.
 | 2026-12-30 | `project-audit` (NF-037) | Moved `AUD-DATA-001`, `AUD-DATA-002`, `AUD-DATA-003`, and `AUD-ANDROID-002` to **In progress (NF-037)** with profile-identity fixes and targeted tests awaiting automated/device verification. |
 | 2026-12-30 | `project-audit` (NF-038) | Moved `AUD-DATA-004` through `AUD-DATA-009` to **In progress (NF-038)** with backup/write recoverability fixes and targeted tests awaiting automated/device verification. |
 | 2026-12-30 | `project-audit` (NF-039) | Moved `AUD-ANDROID-001`, `AUD-ANDROID-003`, `AUD-ANDROID-004`, and `AUD-ANDROID-005` to **In progress (NF-039)** with Android reliability fixes and targeted JVM tests awaiting automated/device verification. |
+| 2026-12-30 | `project-audit` (NF-040) | Moved `AUD-A11Y-001`, `AUD-A11Y-003`, `AUD-SCALE-001`, `AUD-UI-001`, `AUD-UI-002`, `AUD-UX-001`, and `AUD-DOC-001` to **In progress (NF-040)** with accessibility, responsive layout, UI consistency, and doc fixes plus targeted Flutter tests awaiting automated/device verification. |
 
 **Lifecycle:** Identified → Approved → Backlogged → In progress → Resolved.
 Deferred and Rejected are explicit decisions, not deletion. Keep IDs stable.
